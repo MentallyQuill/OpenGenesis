@@ -45,3 +45,40 @@ jobs:
       - run: |
           python -m pip install --require-hashes --only-binary=:all: -r tools/community/requirements.txt
       - run: python -B -m unittest discover -s tools/community
+      - name: Check first launch on Android 15 x86_64
+        if: startsWith(github.ref, 'refs/heads/release-prep/')
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image='system-images;android-35;default;x86_64'
+          sdkmanager "emulator" "$image" >/dev/null
+          echo no | avdmanager create avd -n release_test -k "$image"
+          if [[ ! -w /dev/kvm ]]; then sudo chgrp "$(id -gn)" /dev/kvm; sudo chmod g+rw /dev/kvm; fi
+          emulator -avd release_test -port 5580 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          export ANDROID_SERIAL=emulator-5580
+          for i in {1..120}; do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install owner/build/outputs/apk/debug/owner-debug.apk
+          adb shell am start -W -n org.opengenesis.owner/.MainActivity
+          for i in {1..15}; do
+            if adb shell uiautomator dump /sdcard/window.xml >/dev/null &&
+               adb exec-out cat /sdcard/window.xml >"$RUNNER_TEMP/window.xml" &&
+               grep -q 'package="org.opengenesis.owner"' "$RUNNER_TEMP/window.xml" &&
+               grep -q 'text="Password"' "$RUNNER_TEMP/window.xml"; then
+              echo 'Connected app reached the login form'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Login form did not appear'
+          adb logcat -b crash -d -t 30
+          exit 1
