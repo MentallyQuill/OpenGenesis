@@ -50,7 +50,7 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           image='system-images;android-35;default;x86_64'
           sdkmanager "emulator" "$image" >/dev/null
           echo no | avdmanager create avd -n release_test -k "$image"
