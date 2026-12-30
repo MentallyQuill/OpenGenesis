@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.opengenesis.core.EfficiencySample
 import org.opengenesis.core.LegOverride
+import org.opengenesis.core.MIN_EDITED_MILES
 import org.opengenesis.core.defaultUsableCapacity
 import kotlin.math.abs
 
@@ -113,7 +114,7 @@ internal class EfficiencyStore(context: Context) {
                     val ts = o.optLong("t", 0L)
                     if (ts <= 0L) continue
                     val del = o.optBoolean("d", false)
-                    val mi = if (o.has("m") && !o.isNull("m")) o.optDouble("m").takeIf { it.isFinite() && it >= 1.0 } else null
+                    val mi = if (o.has("m") && !o.isNull("m")) o.optDouble("m").takeIf { it.isFinite() && it >= MIN_EDITED_MILES } else null
                     val pct = if (o.has("p") && !o.isNull("p")) o.optInt("p").takeIf { it in 1..100 } else null
                     put(ts, LegOverride(timestampMs = ts, deleted = del, deltaMiles = mi, deltaPct = pct))
                 }

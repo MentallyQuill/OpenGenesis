@@ -76,6 +76,7 @@ internal class GarageBook(private val context: Context) {
         PreWarmScheduler.syncAll(scoped)
     }
     fun remove(id: String) {
+        VehicleActionJob.stopForVehicle(id)
         val scoped = CarContext(context, id)
         val edit = prefs.edit().putStringSet("keys", keys() - id).putBoolean("hidden$id", true).remove("odo$id")
         for ((key, value) in prefs.all) if (value == id) {

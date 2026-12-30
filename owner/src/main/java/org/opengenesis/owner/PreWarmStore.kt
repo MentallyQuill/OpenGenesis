@@ -188,6 +188,8 @@ internal class PreWarmStore(private val context: Context) {
     }
 
     fun saveSchedules(schedules: List<WeeklySchedule>) {
+        val retainedIds = schedules.mapTo(mutableSetOf()) { it.id }
+        val removed = loadSchedules().filterNot { it.id in retainedIds }
         val arr = JSONArray()
         for (s in schedules) {
             arr.put(JSONObject().apply {
@@ -200,6 +202,7 @@ internal class PreWarmStore(private val context: Context) {
             })
         }
         prefs.edit().putString(KEY_SCHEDULES, arr.toString()).apply()
+        removed.forEach { PreWarmScheduler.cancelSchedule(context, it) }
         PreWarmScheduler.syncAll(context)
     }
 
@@ -523,6 +526,10 @@ internal object PreWarmScheduler {
         } catch (_: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
         }
+    }
+
+    fun cancelSchedule(context: Context, schedule: WeeklySchedule) {
+        alarmManager(context).cancel(scheduleIntent(context, schedule, 0L))
     }
 
     fun cancelTimer(context: Context) {

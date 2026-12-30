@@ -8,6 +8,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+// The metric editor accepts trips as short as one kilometre.
+const val MIN_EDITED_MILES = 1.0 / 1.60934
+
 enum class EfficiencyRange(val id: String, val label: String, val days: Int?) {
     D7("7D", "7D", 7),
     D30("30D", "30D", 30),
@@ -161,7 +164,7 @@ object EfficiencyAnalyzer {
         fun emitLeg(timestampMs: Long, dMi: Double, dPct: Int, ev: ChargeRefuelEvent?) {
             val ov = overrides[timestampMs]
             if (ov?.deleted == true) return
-            val finalMi = ov?.deltaMiles?.takeIf { it.isFinite() && it >= 1.0 } ?: dMi
+            val finalMi = ov?.deltaMiles?.takeIf { it.isFinite() && it >= MIN_EDITED_MILES } ?: dMi
             val finalPct = ov?.deltaPct?.coerceIn(1, 100) ?: dPct
             val energy = (finalPct / 100.0) * safeCap
             if (energy <= 0.05 || finalMi <= 0.5) return

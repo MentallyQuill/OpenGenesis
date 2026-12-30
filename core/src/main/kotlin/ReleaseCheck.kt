@@ -75,15 +75,12 @@ object ReleaseCheck {
         }
 
         // Prefer matching ABI or single universal APK; fall back cleanly to the GitHub Release page
-        val chosenUrl = when {
-            apkAssets.size == 1 -> apkAssets.first().second
-            apkAssets.size > 1 -> {
-                apkAssets.firstOrNull { (name, _) -> name.contains(preferredAbi, ignoreCase = true) }?.second
-                    ?: apkAssets.firstOrNull { (name, _) -> name.contains("universal", ignoreCase = true) }?.second
-                    ?: htmlUrl
-            }
-            else -> htmlUrl
-        }
+        val chosenUrl = apkAssets.firstOrNull { (name, _) ->
+            preferredAbi.isNotBlank() && name.contains(preferredAbi, ignoreCase = true)
+        }?.second ?: apkAssets.firstOrNull { (name, _) ->
+            name.contains("universal", ignoreCase = true) ||
+                name.equals("OpenGenesis-$version.apk", ignoreCase = true)
+        }?.second ?: htmlUrl
 
         val rawBody = root.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
         val notes = summarizeNotes(rawBody)

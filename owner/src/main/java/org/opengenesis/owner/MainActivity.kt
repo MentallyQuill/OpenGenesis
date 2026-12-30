@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
     private var linkingGroup: String? = null
     private var group = ""
     private fun scoped(car: Vehicle) = CarContext(this, car.id)
-    private fun activate(car: Vehicle) {
+    private fun activate(car: Vehicle, controls: Controls) {
         carContext = scoped(car)
         store = PreWarmStore(carContext)
         presets = store.loadPresets()
@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
         schedules = store.loadSchedules()
         timer = store.loadTimer()
         val effStore = EfficiencyStore(carContext)
+        efficiencyCapacity = effStore.loadCapacity(controls.modelCode, controls.ev)
         efficiencySamples = effStore.loadSamples()
         efficiencyOverrides = effStore.loadOverrides()
         val global = vault.loadPrefs()
@@ -229,7 +230,7 @@ class MainActivity : ComponentActivity() {
         val cached = dashboards[car.id]?.copy(car = car.copy(name = book.name(car)))
         val id = ++epoch
         subScreen = SubScreen.HOME
-        if (cached != null) activate(car)
+        if (cached != null) activate(car, cached.controls)
         page = Page.Result((cached ?: old).copy(busy = "Opening ${book.name(car)}…"))
         job = scope.launch {
             var candidate: UsGarage? = null
@@ -279,7 +280,7 @@ class MainActivity : ComponentActivity() {
                         phone = null
                         page = Page.Result(cached.copy(notice = "Offline · Showing saved report."))
                     } else {
-                        activate(old.car)
+                        activate(old.car, old.controls)
                         page = Page.Result(old.copy(notice = (error as? Failure)?.reason ?: "Could not switch. Previous vehicle retained."))
                     }
                 }
@@ -465,6 +466,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signOut() {
+        book.keys().forEach(VehicleActionJob::stopForVehicle)
         end(Page.Login)
         try {
             vault.clearCredentials()
@@ -476,6 +478,7 @@ class MainActivity : ComponentActivity() {
         book.keys().forEach {
             val car = CarContext(this, it)
             PreWarmScheduler.forget(car)
+            EfficiencyStore(car).clear()
             Vault(car).clearPreferences()
         }
         PreWarmScheduler.forget(applicationContext)
@@ -607,7 +610,7 @@ class MainActivity : ComponentActivity() {
         beforeSwitch?.let { original ->
             beforeSwitch = null
             epoch++
-            activate(original.car)
+            activate(original.car, original.controls)
             page = Page.Result(original)
             return
         }
@@ -695,7 +698,7 @@ class MainActivity : ComponentActivity() {
                     ?.let { Vault(scoped(car)).saveCredentials(it) }
             }
         }
-        activate(car)
+        activate(car, controls)
         val savedSession = store.loadClimateSession()?.takeIf { report.climateOn != false || it.extendedArmed }
         if (savedSession == null && report.climateOn == false) store.clearClimateSession()
         val tripBoost = store.loadTripBoost()
@@ -1735,6 +1738,11 @@ class MainActivity : ComponentActivity() {
                         presets = next
                         store.savePresets(next)
                         val validIds = next.map { it.id }.toSet()
+                        val savedSchedules = store.loadSchedules()
+                        schedules = savedSchedules.map {
+                            if (it.presetId in validIds) it else it.copy(enabled = false)
+                        }
+                        if (schedules != savedSchedules) store.saveSchedules(schedules)
                         val cleanedSlots = homePresetSlots.map { id -> if (id != null && id in validIds) id else null }
                         if (cleanedSlots != homePresetSlots) {
                             homePresetSlots = cleanedSlots

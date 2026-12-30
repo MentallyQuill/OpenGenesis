@@ -3264,7 +3264,8 @@ private fun PreWarmScreen(
                                             style = TextStyle(fontFeatureSettings = "tnum")
                                         )
                                         Text(
-                                            "${preset?.name ?: "Climate"} · ${units.formatTemp(preset?.climate?.temperature ?: 72)}",
+                                            if (preset == null) "Choose a preset"
+                                            else "${preset.name} · ${units.formatTemp(preset.climate.temperature)}",
                                             color = if (sched.enabled) Silver else Color(0xFF555B63),
                                             fontSize = 12.sp
                                         )
@@ -3300,7 +3301,8 @@ private fun PreWarmScreen(
                                     }
                                 }
                                 LuxToggleSwitch(
-                                    checked = sched.enabled,
+                                    checked = sched.enabled && preset != null,
+                                    enabled = preset != null,
                                     onCheckedChange = { onToggleSchedule(sched.id) }
                                 )
                             }
@@ -3473,6 +3475,7 @@ private fun EditScheduleScreen(
         }
 
         Button(
+            enabled = presets.any { it.id == presetId },
             onClick = {
                 onSave(
                     WeeklySchedule(

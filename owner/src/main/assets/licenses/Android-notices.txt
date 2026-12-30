@@ -1,4 +1,4 @@
-OpenGenesis 0.8.0 uses the following Apache License 2.0 components.
+OpenGenesis uses the following Apache License 2.0 components.
 See Apache-2.0.txt in this directory for the license.
 
 AndroidX and Jetpack Compose — The Android Open Source Project

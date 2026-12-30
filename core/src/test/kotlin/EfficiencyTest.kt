@@ -131,5 +131,12 @@ class EfficiencyTest {
         assertTrue(edited.legs[0].edited)
         assertFalse(edited.legs[1].edited)
         assertEquals(4.0, edited.avgBaseEff!!, 0.01)
+
+        val oneKm = 1.0 / 1.60934
+        val metric = EfficiencyAnalyzer.compute(
+            samples, isEv = true, capacity = 74.0, nowMs = nowMs, zone = ZoneOffset.UTC,
+            overrides = mapOf(t1 to LegOverride(t1, deltaMiles = oneKm, deltaPct = 1))
+        )
+        assertEquals(oneKm, metric.legs.first().deltaMiles, 0.00001)
     }
 }

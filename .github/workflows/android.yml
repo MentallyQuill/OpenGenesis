@@ -41,5 +41,7 @@ jobs:
           git -C .tools/ha-usa checkout --detach 5ace3720a006276732336eb31724bd69b5a35555
       - run: ./gradlew -Powner :owner:verifyAdapter :owner:assembleDebug :owner:lintDebug :owner:testDebugUnitTest
       - run: python tools/check_owner_manifest.py
-      - run: python -m pip install --require-hashes --only-binary=:all: -r tools/community/requirements.txt
+      - run: python tools/check_owner_apk.py
+      - run: |
+          python -m pip install --require-hashes --only-binary=:all: -r tools/community/requirements.txt
       - run: python -B -m unittest discover -s tools/community

@@ -36,7 +36,8 @@ class Response:
 
 
 class Transport:
-    def __init__(self, *values):
+    def __init__(self, *values, refresh="false"):
+        self.refresh = refresh
         self.values = iter(values)
         self.calls = []
 
@@ -51,7 +52,7 @@ class Transport:
         assert kwargs["headers"]["brandIndicator"] == "G"
         if len(self.calls) == 2:
             assert kwargs["headers"]["vin"] == VIN
-            assert kwargs["headers"]["refresh"] == "false"
+            assert kwargs["headers"]["REFRESH" if self.refresh == "true" else "refresh"] == self.refresh
         self.last = (url, kwargs)
         self.calls.append(method)
         item = next(self.values)
@@ -92,6 +93,42 @@ class PhoneTest(unittest.TestCase):
                 owner_api._vehicle_key(email, VIN), "STATUS_CHECK"))
             self.assertEqual(result["status"], "OK")
             self.assertEqual(transport.last[1]["headers"]["vin"], VIN)
+
+    def test_stopped_job_cannot_submit_after_status_read(self):
+        email = "test@example.invalid"
+        key = owner_api._vehicle_key(email, VIN)
+        for runner, args in (
+                (owner_api.run_quick_action, ("LOCK",)),
+                (owner_api.run_quick_action, ("CHARGE_LIMIT",)),
+                (owner_api.run_scheduled_climate, (72, False, False, False, "2222")),
+                (owner_api.run_extended_climate, (72, False, False, False, "2222"))):
+            transport = Transport(LOGIN, GARAGE, STATUS,
+                                  refresh="true" if runner is owner_api.run_extended_climate else "false")
+            class Stopped:
+                def get(self):
+                    return len(transport.calls) >= 3
+            with self.subTest(runner=runner.__name__, args=args), patch("owner_api.session", return_value=transport):
+                result = json.loads(runner(email, "fake", "0000", key, *args, stopped=Stopped()))
+                self.assertEqual(result["status"], "HALTED")
+                self.assertEqual(transport.calls, ["POST", "GET", "GET"])
+
+    def test_job_stopped_while_waiting_keeps_submission_unconfirmed(self):
+        class Stopped:
+            value = False
+            def get(self):
+                return self.value
+        flag = Stopped()
+        with patch("owner_api.Garage") as garage, \
+                patch("owner_api._connect_background", return_value=(CAR, STATUS, None)), \
+                patch("owner_api.time.sleep", side_effect=lambda _: setattr(flag, "value", True)):
+            client = garage.return_value
+            client.command.return_value = "SUBMITTED"
+            result = json.loads(owner_api.run_quick_action(
+                "test@example.invalid", "fake", "0000", "fake-key", "LOCK", stopped=flag))
+            self.assertEqual(result["status"], "SUBMITTED")
+            client.command.assert_called_once()
+            client.progress.assert_not_called()
+            client.close.assert_called_once()
 
     def test_background_poll_interruption_is_not_rejection(self):
         email = "test@example.invalid"

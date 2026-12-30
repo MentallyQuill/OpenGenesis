@@ -9,13 +9,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlin.random.Random
 
 /** One short-lived job per broadcast. Never replay a possibly submitted command. */
 class VehicleActionJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val running = mutableMapOf<Int, Job>()
+    private class Work(val vehicle: String, val stopped: AtomicBoolean = AtomicBoolean())
+    private val running = mutableMapOf<Int, Work>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val item = params.dequeueWork() ?: return false
@@ -29,17 +31,21 @@ class VehicleActionJob : JobService() {
             interrupted(this)
             return false
         }
-        running[params.jobId] = scope.launch {
+        val work = Work(intent.data?.host ?: return false)
+        running[params.jobId] = work
+        active.add(work)
+        scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    PreWarmReceiver().execute(applicationContext, intent)
+                    if (!work.stopped.get()) PreWarmReceiver().execute(applicationContext, intent, work.stopped)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                interrupted(this@VehicleActionJob)
+                if (!work.stopped.get()) interrupted(this@VehicleActionJob)
             } finally {
-                if (isActive) {
+                active.remove(work)
+                if (isActive && running[params.jobId] === work) {
                     running.remove(params.jobId)
                     params.completeWork(item)
                     jobFinished(params, false)
@@ -50,17 +56,28 @@ class VehicleActionJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        running.remove(params.jobId)?.cancel()
+        running.remove(params.jobId)?.stopped?.set(true)
         interrupted(this)
         return false
     }
 
     override fun onDestroy() {
+        running.values.forEach { it.stopped.set(true) }
+        active.removeAll(running.values.toSet())
+        running.clear()
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
+        // JobService callbacks and garage changes run on the main thread. Only the
+        // atomic flag crosses into the blocking Python transport on an IO thread.
+        private val active = mutableSetOf<Work>()
+
+        internal fun stopForVehicle(key: String) {
+            active.filter { it.vehicle == key }.forEach { it.stopped.set(true) }
+        }
+
         private const val QUEUED = "org.opengenesis.queued"
 
         private fun interrupted(context: Context) {

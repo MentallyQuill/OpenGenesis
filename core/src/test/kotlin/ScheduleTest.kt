@@ -45,6 +45,28 @@ class ScheduleTest {
         assertNull(tuesdayNine.copy(enabled = false).nextTrigger(tuesdayMorning))
     }
 
+    @Test fun queuedAlarmMustStillMatchTheCurrentSchedule() {
+        val at = ZonedDateTime.of(2026, 12, 29, 9, 0, 0, 0, zone)
+        val schedule = WeeklySchedule("a", 9, 0, setOf(2), "warmup")
+        assertTrue(schedule.matchesAlarm(at, "warmup"))
+        assertTrue(schedule.copy(days = emptySet()).matchesAlarm(at, "warmup"))
+        assertFalse(schedule.copy(minute = 1).matchesAlarm(at, "warmup"))
+        assertFalse(schedule.copy(days = setOf(3)).matchesAlarm(at, "warmup"))
+        assertFalse(schedule.copy(enabled = false).matchesAlarm(at, "warmup"))
+        assertFalse(schedule.matchesAlarm(at, "cooldown"))
+        assertFalse(schedule.matchesAlarm(at.plusSeconds(1), "warmup"))
+    }
+
+    @Test fun alarmValidationUsesTheSameDaylightSavingRulesAsNextTrigger() {
+        val spring = WeeklySchedule("spring", 2, 30, setOf(0), "warmup")
+        val afterGap = ZonedDateTime.of(2026, 3, 8, 3, 30, 0, 0, zone)
+        assertTrue(spring.matchesAlarm(afterGap, "warmup"))
+        val fall = spring.copy(hour24 = 1)
+        val repeated = ZonedDateTime.of(2026, 11, 1, 1, 30, 0, 0, zone)
+        assertTrue(fall.matchesAlarm(repeated.withEarlierOffsetAtOverlap(), "warmup"))
+        assertFalse(fall.matchesAlarm(repeated.withLaterOffsetAtOverlap(), "warmup"))
+    }
+
     @Test fun formattingAndCountdown() {
         val weekdays = WeeklySchedule("s2", hour24 = 7, minute = 10, days = setOf(1, 2, 3, 4, 5), presetId = "warmup")
         assertEquals("7:10 AM", weekdays.formattedTime())

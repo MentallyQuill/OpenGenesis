@@ -918,12 +918,12 @@ internal fun EfficiencyScreen(
     editingLeg?.let { leg ->
         val isKm = units.dist == DistUnit.KM
         val initialDist = if (isKm) (leg.deltaMiles * 1.60934) else leg.deltaMiles
-        var distText by remember(leg.timestampMs) {
-            mutableStateOf(String.format(Locale.US, "%.1f", initialDist).removeSuffix(".0"))
-        }
+        val originalText = String.format(Locale.US, "%.1f", initialDist).removeSuffix(".0")
+        var distText by remember(leg.timestampMs, isKm) { mutableStateOf(originalText) }
         var pctVal by remember(leg.timestampMs) { mutableIntStateOf(leg.deltaPct.coerceIn(1, 100)) }
         val parsedDist = distText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 1.0 && it <= 5000.0 }
-        val editedMiles = parsedDist?.let { if (isKm) it / 1.60934 else it }
+        val editedMiles = if (distText == originalText) leg.deltaMiles
+            else parsedDist?.let { if (isKm) it / 1.60934 else it }
         val previewEnergy = (pctVal / 100.0) * capacity
         val previewEff = if (editedMiles != null && previewEnergy > 0.05) editedMiles / previewEnergy else null
 

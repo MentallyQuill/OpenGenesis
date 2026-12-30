@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.opengenesis.core.OwnerAccess
 import org.opengenesis.core.OwnerAccess.Source
@@ -57,7 +58,17 @@ class PreWarmReceiver : BroadcastReceiver() {
         VehicleActionJob.enqueue(context, intent)
     }
 
-    internal fun execute(context: Context, intent: Intent) {
+    // VehicleActionJob creates a fresh receiver for each work item.
+    private lateinit var stopped: AtomicBoolean
+
+    private fun runBackground(name: String, vararg args: Any): String? {
+        if (stopped.get()) return null
+        val result = Python.getInstance().getModule("owner_api").callAttr(name, *args, stopped)
+        return if (stopped.get()) null else result.toString()
+    }
+
+    internal fun execute(context: Context, intent: Intent, stopSignal: AtomicBoolean) {
+        stopped = stopSignal
         val action = intent.action ?: return
         val key = intent.data?.host ?: return
         val book = GarageBook(context)
@@ -282,29 +293,38 @@ class PreWarmReceiver : BroadcastReceiver() {
         val vault = Vault(context)
         val prefs = vault.loadPrefs()
         val expectedMs = intent.getLongExtra(PreWarmScheduler.EXTRA_EXPECTED_MS, 0L)
-        val presetId = intent.getStringExtra(PreWarmScheduler.EXTRA_PRESET_ID) ?: "warmup"
+        val presetId = intent.getStringExtra(PreWarmScheduler.EXTRA_PRESET_ID) ?: return
         val scheduleId = intent.getStringExtra(PreWarmScheduler.EXTRA_ID)
+        if (expectedMs <= 0L || expectedMs > System.currentTimeMillis()) return
 
         if (action == PreWarmScheduler.ACTION_TIMER) {
             if (!store.matchesTimer(expectedMs, presetId)) return
             store.clearTimer()
         } else {
-            if (scheduleId == null || expectedMs <= 0L) return
+            if (scheduleId == null) return
             val schedules = store.loadSchedules()
-            if (schedules.none { it.id == scheduleId && it.enabled && it.presetId == presetId }) return
+            val expected = java.time.Instant.ofEpochMilli(expectedMs).atZone(java.time.ZoneId.systemDefault())
+            if (schedules.none { it.id == scheduleId && it.matchesAlarm(expected, presetId) }) return
             val updated = schedules.map { s ->
                 if (s.id == scheduleId && s.days.isEmpty()) s.copy(enabled = false) else s
             }
             store.saveSchedules(updated)
         }
 
-        if (expectedMs > 0L && System.currentTimeMillis() - expectedMs > 15 * 60_000L) {
+        if (System.currentTimeMillis() - expectedMs > 15 * 60_000L) {
             if (prefs.scheduleAlerts) {
                 PreWarmNotifications.post(context, "Pre-Warm skipped", "Scheduled start window expired.")
             }
             return
         }
 
+        val preset = store.loadPresets().firstOrNull { it.id == presetId }
+        if (preset == null) {
+            if (prefs.scheduleAlerts) {
+                PreWarmNotifications.post(context, "Pre-Warm skipped", "The selected preset no longer exists.")
+            }
+            return
+        }
         val creds = vault.loadBackgroundCredentials()
         if (creds == null) {
             if (prefs.scheduleAlerts) {
@@ -313,18 +333,16 @@ class PreWarmReceiver : BroadcastReceiver() {
             return
         }
 
-        val preset = store.loadPresets().firstOrNull { it.id == presetId }
-            ?: store.loadPresets().first()
         val c = preset.climate
 
         val resultJson = try {
             ensurePython(context)
-            val raw = Python.getInstance().getModule("owner_api").callAttr(
+            val raw = runBackground(
                 "run_scheduled_climate",
                 creds.email, creds.password, creds.pin, context.carKey,
                 c.temperature, c.defrost, c.rearMirrorDefrost, c.steeringWheelHeat,
                 c.seats.joinToString("")
-            ).toString()
+            ) ?: return
             JSONObject(raw)
         } catch (_: Exception) {
             JSONObject().put("status", "FAILED").put("message", "Could not reach vehicle service.")
@@ -374,12 +392,12 @@ class PreWarmReceiver : BroadcastReceiver() {
 
         val resultJson = try {
             ensurePython(context)
-            val raw = Python.getInstance().getModule("owner_api").callAttr(
+            val raw = runBackground(
                 "run_extended_climate",
                 creds.email, creds.password, creds.pin, context.carKey,
                 session.temperature, session.defrost, session.rearMirrorDefrost,
                 session.steeringWheelHeat, session.seats.joinToString("")
-            ).toString()
+            ) ?: return
             JSONObject(raw)
         } catch (_: Exception) {
             JSONObject().put("status", "FAILED").put("message", "Could not extend climate.")
@@ -416,12 +434,12 @@ class PreWarmReceiver : BroadcastReceiver() {
         val confirmed = try {
             val creds = requireNotNull(Vault(context).loadBackgroundCredentials())
             ensurePython(context)
-            val result = Python.getInstance().getModule("owner_api").callAttr(
+            val result = runBackground(
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "CHARGE_LIMIT", boost.revertAcLimit, boost.revertDcLimit, false
-            )
-            JSONObject(result.toString()).optString("status") == "CONFIRMED"
+            ) ?: return
+            JSONObject(result).optString("status") == "CONFIRMED"
         } catch (_: Exception) {
             false
         }
@@ -450,11 +468,11 @@ class PreWarmReceiver : BroadcastReceiver() {
         val resultJson = try {
             ensurePython(context)
             // live = false strictly reads Genesis cloud cache (0 vehicle wakes)
-            val raw = Python.getInstance().getModule("owner_api").callAttr(
+            val raw = runBackground(
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "STATUS_CHECK", 80, 90, false
-            ).toString()
+            ) ?: return
             JSONObject(raw)
         } catch (_: Exception) {
             return
@@ -558,11 +576,11 @@ class PreWarmReceiver : BroadcastReceiver() {
         val creds = vault.loadBackgroundCredentials() ?: return
         val resultJson = try {
             ensurePython(context)
-            val raw = Python.getInstance().getModule("owner_api").callAttr(
+            val raw = runBackground(
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "STATUS_CHECK", 80, 90, false
-            ).toString()
+            ) ?: return
             JSONObject(raw)
         } catch (_: Exception) {
             return
@@ -607,7 +625,6 @@ class PreWarmReceiver : BroadcastReceiver() {
             return
         }
         ensurePython(context)
-        val api = Python.getInstance().getModule("owner_api")
         // Python startup can take time. Recheck the device before dispatch.
         if (!context.securelyUnlocked()) return
         fun confirmed(result: JSONObject): Boolean {
@@ -617,7 +634,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         }
         when (cmd) {
             "LOCK", "LOCK_NOW" -> {
-                val res = JSONObject(api.callAttr("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "LOCK", 80, 90, false).toString())
+                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "LOCK", 80, 90, false) ?: return)
                 val snap = store.loadWidgetSnapshot()
                 if (confirmed(res)) {
                     PreWarmScheduler.cancelDoorCheck(context)
@@ -629,7 +646,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                 }
             }
             "STOP_CLIMATE" -> {
-                val res = JSONObject(api.callAttr("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false).toString())
+                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
                 if (confirmed(res)) {
                     store.clearClimateSession()
                     PreWarmNotifications.updateLiveClimate(context, null)
@@ -638,7 +655,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                 }
             }
             "STOP_CHARGE" -> {
-                val res = JSONObject(api.callAttr("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "CHARGE_STOP", 80, 90, false).toString())
+                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "CHARGE_STOP", 80, 90, false) ?: return)
                 if (confirmed(res)) {
                     PreWarmNotifications.updateLiveCharging(context, null)
                     val snap = store.loadWidgetSnapshot()
@@ -658,7 +675,7 @@ class PreWarmReceiver : BroadcastReceiver() {
             "CLIMATE_TOGGLE", "WARMUP_PRESET" -> {
                 val snap = store.loadWidgetSnapshot()
                 if (cmd == "CLIMATE_TOGGLE" && snap.climateOn) {
-                    val res = JSONObject(api.callAttr("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false).toString())
+                    val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
                     if (confirmed(res)) {
                         store.clearClimateSession()
                         PreWarmNotifications.updateLiveClimate(context, null)
@@ -668,12 +685,12 @@ class PreWarmReceiver : BroadcastReceiver() {
                     val preset = store.loadPresets().first()
                     val c = preset.climate
                     val res = JSONObject(
-                        api.callAttr(
+                        runBackground(
                             "run_scheduled_climate",
                             creds.email, creds.password, creds.pin, context.carKey,
                             c.temperature, c.defrost, c.rearMirrorDefrost, c.steeringWheelHeat,
                             c.seats.joinToString("")
-                        ).toString()
+                        ) ?: return
                     )
                     updateSnapshotFromStatus(context, res.optJSONObject("vehicleStatus"))
                     if (confirmed(res)) {

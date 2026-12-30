@@ -50,7 +50,9 @@ internal object UpdateChecker {
                             val n = stream.read(buf)
                             if (n <= 0) break
                             total += n
-                            if (total > MAX_BODY_BYTES) break
+                            if (total > MAX_BODY_BYTES) return@withContext UpdateCheckState.Error(
+                                "GitHub's response was too large to check. Try again later."
+                            )
                             out.write(buf, 0, n)
                         }
                         out.toString(Charsets.UTF_8.name())
@@ -59,14 +61,14 @@ internal object UpdateChecker {
                         if (it.contains("arm64", ignoreCase = true)) "arm64" else it
                     } ?: "arm64"
                     val info = ReleaseCheck.parseGithubLatestRelease(body, preferredAbi = abi)
-                        ?: return@withContext UpdateCheckState.UpToDate(installedVersion)
+                        ?: return@withContext UpdateCheckState.Error("Couldn't read release details. Tap to retry.")
                     if (ReleaseCheck.isNewerVersion(installedVersion, info.versionName)) {
                         UpdateCheckState.Available(info)
                     } else {
                         UpdateCheckState.UpToDate(installedVersion)
                     }
                 }
-                404 -> UpdateCheckState.UpToDate(installedVersion) // Repo has no published GitHub Release yet
+                404 -> UpdateCheckState.Error("No public release was found. Try again later.")
                 403, 429 -> UpdateCheckState.Error("GitHub rate limit reached. Try again later.")
                 else -> UpdateCheckState.Error("GitHub unavailable (HTTP $code). Tap to retry.")
             }

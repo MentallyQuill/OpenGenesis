@@ -81,6 +81,10 @@ data class WeeklySchedule(
         return null
     }
 
+    /** A queued alarm may outlive an edit. Use the same zone and DST rules as scheduling. */
+    fun matchesAlarm(expected: ZonedDateTime, requestedPreset: String): Boolean =
+        requestedPreset == presetId && nextTrigger(expected.minusNanos(1)) == expected
+
     fun formattedTime(): String {
         val h12 = when (val m = hour24 % 12) { 0 -> 12; else -> m }
         val amPm = if (hour24 >= 12) "PM" else "AM"

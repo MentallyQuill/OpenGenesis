@@ -335,10 +335,20 @@ def preflight():
     return asyncio.run(check())
 
 
+class _JobCancellation(threading.Event):
+    """Share Android's stop signal with the existing request and replay guards."""
+    def __init__(self, stopped):
+        super().__init__()
+        self.stopped = stopped
+
+    def is_set(self):
+        return super().is_set() or (self.stopped is not None and self.stopped.get())
+
+
 class Garage:
-    def __init__(self):
+    def __init__(self, stopped=None):
         self.client = None
-        self.cancelled = threading.Event()
+        self.cancelled = _JobCancellation(stopped)
         self.expires = 0
         self.stage = "new"
         self.bound = None
@@ -1092,12 +1102,25 @@ def _safe_seat_codes(heat, caps):
     return "".join(safe_codes)
 
 
+def _job_stopped_during_wait(stopped, seconds):
+    if stopped is None:
+        time.sleep(seconds)
+        return False
+    for _ in range(seconds * 4):
+        if stopped.get():
+            return True
+        time.sleep(0.25)
+    return stopped.get()
+
+
 def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defrost,
-                          rear_mirror, steering_wheel, heat):
+                          rear_mirror, steering_wheel, heat, stopped=None):
     """One-shot background climate execution for armed timers, weekly schedules, and widgets."""
-    garage = Garage()
+    garage = Garage(stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=False)
+        if stopped is not None and stopped.get():
+            return json.dumps({"status": "HALTED", "message": "Job stopped before submission."})
         if err:
             return json.dumps({"status": "FAILED", "message": err})
         caps = json.loads(garage.controls())
@@ -1113,7 +1136,8 @@ def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defros
         if outcome != "SUBMITTED":
             return json.dumps({"status": "FAILED", "message": f"Climate request returned {outcome}."})
         for wait_s in (8, 10, 10, 12, 12):
-            time.sleep(wait_s)
+            if _job_stopped_during_wait(stopped, wait_s):
+                break
             prog = garage.progress("START")
             if prog == "SUCCESS":
                 return json.dumps({
@@ -1141,11 +1165,13 @@ def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defros
 
 
 def run_extended_climate(email, password, pin, vehicle_key, temperature, defrost,
-                         rear_mirror, steering_wheel, heat):
+                         rear_mirror, steering_wheel, heat, stopped=None):
     """Background +10m climate continuation after the first 10-minute session ends."""
-    garage = Garage()
+    garage = Garage(stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=True)
+        if stopped is not None and stopped.get():
+            return json.dumps({"status": "HALTED", "message": "Job stopped before submission."})
         if err:
             return json.dumps({"status": "FAILED", "message": err})
         vs = status_obj.get("vehicleStatus", {})
@@ -1168,7 +1194,8 @@ def run_extended_climate(email, password, pin, vehicle_key, temperature, defrost
         if outcome != "SUBMITTED":
             return json.dumps({"status": "FAILED", "message": f"Extension returned {outcome}."})
         for wait_s in (8, 10, 10, 12, 12):
-            time.sleep(wait_s)
+            if _job_stopped_during_wait(stopped, wait_s):
+                break
             prog = garage.progress("START")
             if prog == "SUCCESS":
                 return json.dumps({"status": "CONFIRMED", "message": "Climate extended for 10 more minutes."})
@@ -1183,11 +1210,13 @@ def run_extended_climate(email, password, pin, vehicle_key, temperature, defrost
         garage.close()
 
 
-def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_limit=90, live=False):
+def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_limit=90, live=False, stopped=None):
     """Background action runner for Widgets, Notification actions, Trip Boost revert, and Guards."""
-    garage = Garage()
+    garage = Garage(stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=bool(live))
+        if stopped is not None and stopped.get():
+            return json.dumps({"status": "HALTED", "message": "Job stopped before submission."})
         if err:
             return json.dumps({"status": "FAILED", "message": err})
         vs = status_obj.get("vehicleStatus", {})
@@ -1209,7 +1238,8 @@ def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_
         if outcome != "SUBMITTED":
             return json.dumps({"status": "FAILED", "message": f"Action returned {outcome}."})
         for wait_s in (8, 10, 10, 12, 12):
-            time.sleep(wait_s)
+            if _job_stopped_during_wait(stopped, wait_s):
+                break
             prog = garage.progress(prog_key)
             if prog == "SUCCESS":
                 return json.dumps({
