@@ -16,7 +16,7 @@ Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice
 
 ## Supported vehicles
 
-OpenGenesis requires active US Genesis Connected Services. Untested models are candidates for owner testing. [Compatibility details](docs/compatibility.md) · [Report your results](https://github.com/MentallyQuill/OpenGenesis/issues/new/choose)
+OpenGenesis requires active US Genesis Connected Services. Untested models are candidates for owner testing. [Compatibility details](docs/compatibility.md) · [Test your vehicle and report results](docs/vehicle-testing.md)
 
 | Genesis model | US model years | Status |
 | --- | --- | --- |

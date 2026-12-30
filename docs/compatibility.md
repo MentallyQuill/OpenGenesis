@@ -23,10 +23,4 @@ The year blocks follow US model updates, including the [GV70](https://www.genesi
 
 ## Help expand vehicle support
 
-Own a different Genesis model, year, or regional variant? Open an issue or pull request with:
-
-- Country/region, model, model year, and powertrain (EV or gasoline)
-- Android version
-- Which controls appeared, succeeded, failed, or were missing
-
-Never include VINs, account details, locations, screenshots of real accounts, or raw service payloads.
+[Follow the owner checklist and report your results](vehicle-testing.md). Successful checks and partial results both help us document support by model year and feature. Please send one report per vehicle and omit personal details.
