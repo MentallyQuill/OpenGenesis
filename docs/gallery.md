@@ -90,7 +90,7 @@ These images show the Android app with fictional vehicles and sample reports. Ea
 
 ![Set a one-time delay for climate. Choose which alerts appear.](media/0.8.1/timer.jpg)
 
-[Timer](media/0.8.1/screens/TIMER.png) · [Notifications & Sounds](media/0.8.1/screens/NOTIFICATIONS.png)
+[Timer](media/0.8.1/screens/TIMER.png) · [Notifications & Guards](media/0.8.1/screens/NOTIFICATIONS.png)
 
 ## Trip Boost
 

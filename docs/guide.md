@@ -1,42 +1,61 @@
-# Using the connected preview
+# OpenGenesis User Manual
 
-## First sign-in
+**Connected Android app · 0.8.1 · Build 15**
 
-Check [phone and vehicle requirements](compatibility.md). Use a device you control. Enter the account email, password and service PIN only in the installed app. Choose whether to save sign-in after reading [how background access works](privacy.md). Confirm the selected vehicle before enabling any shortcut.
+[Quick start PDF](user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Full PDF](user-manual/OpenGenesis-User-Manual-0.8.1.pdf) · [Offline manual ZIP](user-manual/OpenGenesis-Manual-0.8.1.zip) · [Full-size screens](gallery.md)
 
-Start with a status refresh. Compare the vehicle name, observation time and lock state with what you know about the car. A cached report can survive a network interruption. Missing readings mean unknown.
+For offline use, extract the ZIP and open `index.html` in your browser. The illustrations use sample data.
 
-## Everyday controls
+OpenGenesis is an independent, open-source Android companion for **US Genesis Connected Services**. It connects directly from your phone to Genesis with on-device encrypted storage and no OpenGenesis login server.
 
-- **Home** shows estimated range and recent state. A moving outline indicates a pending command. Wait for confirmation. If a request times out, verify the vehicle before trying again.
-- **Climate** lets you choose a target and save presets. The runtime countdown begins after confirmation. The extra ten minutes are a continuation request that can fail separately. Check the updated countdown.
-- **Pre-warm** offers a one-time delay or selected weekdays. A 20-minute delay means the system will attempt a start in 20 minutes. It says nothing about how long the cabin will run. Check the next scheduled time after travel or a reboot.
-- **Charging** opens from the range display. Check the AC and DC targets separately. Trip Boost temporarily requests 100% and schedules restoration the next morning. Verify restoration directly, particularly before signing out or switching phones.
-- **Vehicle Health** opens from the vehicle artwork in the Android preview. Check each tire and the reported openings. A missing sensor value is not an all-clear.
-- **Location** requires authentication. The compass uses your phone’s position and heading. A second authenticated tap passes vehicle coordinates to your maps app. Close the view when finished.
+---
 
-## Personalize the dashboard
+## What do you want to do?
 
-In **Settings → Manage Garage**, open a vehicle to set its nickname and paint. Check the selected vehicle before changing the default. Choosing a silhouette does not enable service features.
+Jump straight to step-by-step instructions for common tasks:
 
-- **Appearance** previews resting and active controls. Pick an accent, choose Carbon, Solid or Custom for the background, then adjust the rim and button fill. Solid includes OLED Black. Use Reset to return to the defaults.
-- **Home Controls** starts with Lock, Unlock and Climate. Reorder the buttons or add Flash Lights, Horn & Lights or EV charging where available. Five buttons use compact icons.
-- **Presets** lets you save a climate setup and pin frequent choices to Home. Check the delay before starting a preset.
+| What you want to do | Go straight to |
+| --- | --- |
+| Check if your car and Android phone are supported | [Account, vehicle & Android requirements](user-manual/01-getting-started.md#what-you-need-before-installing) |
+| Download, verify, install, or upgrade the APK | [Downloading, installing & upgrading](user-manual/01-getting-started.md#downloading-and-verifying-the-apk) |
+| Sign in for the first time & enable saved biometric access | [First sign-in & Save Login vs. Use Biometrics](user-manual/02-first-sign-in.md#save-login-versus-use-biometrics) |
+| Check when a lock reading was recorded and refresh it live | [Refreshing vehicle status](user-manual/03-home-and-everyday-controls.md#refreshing-vehicle-status) |
+| Lock or unlock doors and understand timeouts | [Locking, unlocking & command outcomes](user-manual/03-home-and-everyday-controls.md#locking-and-unlocking-doors) |
+| Warm or cool the cabin, save presets, or extend by `+10m` | [Cabin Climate, presets & +10m extensions](user-manual/04-climate.md#configuring-and-starting-cabin-climate) |
+| Change AC / DC charge limits, start charging, or use Trip Boost | [Charging limits & Trip Boost · 100%](user-manual/05-charging-and-range.md#viewing-and-changing-ac-and-dc-charge-limits) |
+| Track real-world efficiency, calibrate capacity, or fix a bad data point | [Efficiency chart, math & editing points](user-manual/06-efficiency.md#reading-the-chart-time-windows-and-units) |
+| Check tire pressures, open windows, 12V battery, compass, or 360° cameras | [Vehicle Status, Location & Surround View](user-manual/07-vehicle-reports-location-and-cameras.md#reading-vehicle-status) |
+| Switch vehicles, set nicknames/paint, customize theme, buttons, or units | [Garage, Appearance, Home Controls & Units](user-manual/08-garage-and-personalization.md#switching-and-managing-vehicles-in-garage) |
+| Set up Pre-Warm schedules, Walk-Away / Plug-In reminders, or Android widgets | [Schedules, reminders & home-screen widgets](user-manual/09-schedules-reminders-and-widgets.md#setting-up-pre-warm-timers-and-weekly-schedules) |
+| Check for updates, lock the app, sign out, or move to a new phone | [Updates, account & safe device transfer](user-manual/10-updates-account-and-privacy.md#locking-signing-out-and-moving-to-a-new-phone) |
+| Fix an error message, look up an icon, or file a safe bug report | [Troubleshooting, glossary & icon key](user-manual/11-troubleshooting-and-reference.md#troubleshooting-by-symptom) |
 
-![V097 settings, appearance preview and shortcut editor](media/details.jpg)
+---
 
-## Check a command or camera request
+## Manual chapters
 
-Open **Settings → Activity** to review recent commands. Compare the result with **Telemetry** and the report time before retrying. A request can reach the service before the car reports a change.
+1. **[Getting Started](user-manual/01-getting-started.md)** — What OpenGenesis does, independent status, supported US vehicles and Android phones, APK verification, installation prompts, upgrading, and first launch.
+2. **[First Sign-In](user-manual/02-first-sign-in.md)** — Entering email/password/PIN, **Save Login** vs. **Use Biometrics**, optional permissions, selecting your vehicle, and your first live refresh.
+3. **[Home and Everyday Controls](user-manual/03-home-and-everyday-controls.md)** — Reading Home, observation ages (`Cached` vs. `Live`), missing readings, Lock/Unlock, Flash Lights, Horn & Lights, pending/confirmed/rejected/unknown outcomes, cancelling, **Activity**, and **Telemetry**.
+4. **[Climate](user-manual/04-climate.md)** — Vehicle capability gating, temperature ruler, defrost/mirrors/wheel/seats, `10 min` vs. `20 min · Extended`, confirmed countdowns, `+10m` extensions, and creating, editing, delaying, and pinning up to 4 presets.
+5. **[Charging and Range](user-manual/05-charging-and-range.md)** — Battery %, range, AC/DC mirrored limit gauge (`50%–100%`), starting/stopping charging, and **Trip Boost · 100%** with 6:00 AM automatic restoration.
+6. **[Efficiency](user-manual/06-efficiency.md)** — How driving legs and parked drain are measured, verified worked example, usable battery / tank calibration, units, editing or deleting individual points, and clearing history.
+7. **[Vehicle Reports, Location, and Cameras](user-manual/07-vehicle-reports-location-and-cameras.md)** — **Vehicle Status** diagram (tires, openings, 12V, key fob, fluids), authenticated 3D **LOCATION** compass & Maps handoff, and **Surround View** 360° camera capture, dewarp, zoom, and privacy.
+8. **[Garage and Personalization](user-manual/08-garage-and-personalization.md)** — Switching vehicles in **MY GARAGE**, nicknames, model silhouettes, factory paints, custom images, **Appearance**, **Screen transitions**, **Home Controls**, **Units & Region**, and per-vehicle vs. app-wide settings.
+9. **[Schedules, Reminders, and Widgets](user-manual/09-schedules-reminders-and-widgets.md)** — **Pre-Warm** timers and weekly schedules, **Notifications & Guards** (Walk-Away, Evening Plug-In, 12V, TPMS, fluids/fob), Android battery & Bluetooth settings, and `4×2`, `2×2`, and `2×1` home-screen widgets.
+10. **[Updates, Account, and Privacy](user-manual/10-updates-account-and-privacy.md)** — Manual GitHub update checks, on-device storage and network boundaries, **Lock app** vs. **Sign out**, and transferring safely to a new phone.
+11. **[Troubleshooting and Reference](user-manual/11-troubleshooting-and-reference.md)** — Symptom-by-symptom recovery, glossary, icon key, FAQ, and a sanitized bug-report template.
 
-![V097 sample activity history and vehicle telemetry](media/reports.jpg)
+---
 
-Where available, open **Surround View** from vehicle status to request a still image. Check the capture time before relying on a cached view. Treat camera images and coordinates as private and keep them out of public issue reports.
+## Quick safety essentials
 
-## More than one vehicle
+- **Check observation age before acting:** A lock status reading with `3h · Cached` reflects what the car reported three hours ago. Tap **Live sync** on **Home** for a fresh reading.
+- **Timeouts leave outcomes unknown:** Never assume a timed-out command succeeded or failed. Always verify with **Live sync** or inspect the car directly before retrying.
+- **Enable saved access intentionally:** On the **Sign in** screen, **Save Login** saves only your email. Check **Use Biometrics** (Android 11+ with a secure lock) to save encrypted credentials for biometric unlock, schedules, `+10m` extensions, Trip Boost, guards, and widgets.
+- **Check Trip Boost before signing out or uninstalling:** **Lock app** keeps saved logins and schedules intact. **Sign out** clears saved access, garage entries, schedules, and presets across all vehicles — and stops Trip Boost's 6:00 AM AC limit restore.
 
-Review Garage before acting. Verify the target after changing accounts, hiding a car or changing the default. Long-press the Android home screen, choose Widgets, then select a 2×1, 2×2 or 4×2 OpenGenesis widget. Review its vehicle assignment and test that tapping a command prompts for authentication. Cancel the prompt to check the binding without sending anything.
+## Other editions & build guide
 
-Review Walk-Away, 12V and Plug-In reminders individually. Enable only the ones you need. Notifications, Bluetooth access and Android background restrictions affect delivery. A reminder cannot confirm that the vehicle is secured.
-
-**Lock app** keeps saved logins. **Sign out** removes saved access across the garage and clears scheduling data. Neither action recalls work already accepted by the service.
+- [Build the manual from source](user-manual/BUILD.md)
+- **Related repository docs:** [Installation](install.md) · [Compatibility](compatibility.md) · [Privacy](privacy.md) · [FAQ](faq.md) · [Security](../SECURITY.md) · [Third-party notices](../THIRD_PARTY.md)

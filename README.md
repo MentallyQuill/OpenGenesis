@@ -12,7 +12,7 @@ Requires Android 8 or newer, a 64-bit ARM or x86_64 device and an enrolled US ac
 
 Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice of measurement units. You can check GitHub for updates from the app.
 
-[Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [Owner guide](docs/guide.md) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
+[Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [User manual](docs/guide.md) · [Quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
 
 ## Supported vehicles
 
