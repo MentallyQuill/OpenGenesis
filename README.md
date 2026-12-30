@@ -4,9 +4,11 @@
 
 OpenGenesis is an open-source Android companion for Genesis vehicles. Check range and lock status, warm the cabin, or adjust charging limits from your phone. The connected app talks directly to Genesis Connected Services without a Home Assistant server.
 
-[**OpenGenesis 0.8.0 for Android**](https://github.com/MentallyQuill/OpenGenesis/releases) · [Installation guide](docs/install.md)
+[**Download OpenGenesis 0.8.1 for Android**](https://github.com/MentallyQuill/OpenGenesis/releases/download/v0.8.1/OpenGenesis-0.8.1.apk) · [Installation guide](docs/install.md) · [Release notes and checksum](docs/0.8.1.md)
 
 Requires Android 8 or newer, a 64-bit ARM or x86_64 device and an enrolled US account. You can also [build the offline demo](docs/build.md) with sample vehicles.
+
+Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice of measurement units. You can check GitHub for updates from the app.
 
 [Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [Owner guide](docs/guide.md) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
 
@@ -37,14 +39,14 @@ OpenGenesis requires active US Genesis Connected Services. Untested models are c
 
 ## What OpenGenesis does
 
-| When you want to… | Where to look |
+| Task | Screen or control |
 | --- | --- |
 | Check the car before leaving | **Home** shows vehicle status, battery, and range along with when the report was recorded. |
-| Get the cabin ready | **Climate** lets you set a target temperature, save presets, extend runtime, or schedule pre-warm starts. Countdowns wait for vehicle confirmation. |
-| Plan a longer drive | **Charging** gives you separate AC and DC charge limits and a temporary 100% Trip Boost on eligible EVs. |
-| Investigate a warning | **Vehicle Health** surfaces tire pressures, open windows/doors, 12V battery, and fluid indicators. |
+| Set cabin temperature | Use **Climate** to set a temperature, save presets or extend the run time. The countdown starts when the vehicle confirms. |
+| Set charge limits | On supported EVs, **Charging** lets you set separate AC and DC limits. Trip Boost temporarily sets the target to 100%. |
+| Check vehicle readings | **Vehicle Status** shows available tire pressures, open doors and windows, 12 V battery level and fluid warnings. |
 | Find your parking spot | **Location** points a live compass toward your car. Authenticate again to open the pin in Maps. |
-| Switch cars or skip opening the app | Manage multiple vehicles in **Garage** or pin 2×1, 2×2, and 4×2 home-screen widgets directly to a vehicle. |
+| Assign a widget to a vehicle | In **Garage**, choose which vehicle a 2×1, 2×2 or 4×2 widget follows. |
 | Customize the dashboard | Choose a vehicle silhouette and paint, adjust the accent and button finish, and arrange up to five **Home Controls**. |
 | Check a command | Open **Activity** for recent results or **Telemetry** for the vehicle report. |
 | Get a reminder | Enable Walk-Away, 12V or Evening Plug-In alerts individually in **Settings**. |
@@ -53,7 +55,7 @@ Available controls depend on your vehicle, enrollment, and phone. [Walk through 
 
 ## Interface preview
 
-These **V097 design previews** use sample data. The [Android preview](docs/owner-trial.md) is version 0.7.3-owner. Available controls vary by vehicle.
+These earlier design previews use sample data. The current app may look different. Available controls vary by vehicle.
 
 ### Before you drive
 

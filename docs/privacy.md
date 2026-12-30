@@ -21,7 +21,15 @@ Review permissions in Android Settings under Apps → OpenGenesis. Widget inform
 
 Surround View can request a new camera image or retrieve a previous capture from the connected service. A cached image can show an earlier location. Keep people, license plates and surroundings out of public reports. When reporting a failure, share the model year and result instead of a camera image, VIN, map pin or raw telemetry.
 
+## Efficiency and updates
+
+Each vehicle has its own local efficiency history of up to 400 readings. Readings can include time, odometer, energy level, estimated range, charging, plug and climate status. Clearing history removes the readings and your edits while keeping the capacity setting. Removing a vehicle clears its efficiency data and capacity. Signing out clears them for all registered vehicles.
+
+When you check for updates, the app requests the latest public release from GitHub. The request includes the installed app version. It does not send your vehicle readings or Genesis credentials. Downloads open in your browser.
+
 ## Removing access
+
+Signing out or removing a vehicle tells running background jobs for that vehicle to stop. A command already sent to Genesis can still take effect. Check the vehicle before repeating a command.
 
 Verify charge targets and pending commands. Sign out to clear saved logins, garage and scheduling data. Remove widgets and clear app storage to discard remaining local preferences. This does not delete records held by Genesis or Maps. Manage those accounts separately.
 

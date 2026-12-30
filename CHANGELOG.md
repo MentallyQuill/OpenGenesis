@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.1) — 2026-12-30
+
+- Deleting a climate preset disables schedules that used it. Select another preset before turning those schedules back on. Queued alarms check the current schedule before starting climate control.
+
+- Added per-vehicle efficiency history, editable data points and adjustable battery or fuel capacity.
+- Added US, Canadian, European and custom measurement preferences.
+- Added manual GitHub release checks with browser downloads. Unreadable responses and missing releases are reported separately from a successful version check.
+- Restored the selected vehicle's capacity when switching cached dashboards and cleared saved efficiency history on sign-out.
+- Changed the project license to AGPL-3.0-only for this version. Third-party notices remain in effect.
+
 ## 0.8.0
 
 - Introduced the production signing certificate for connected Android builds.
