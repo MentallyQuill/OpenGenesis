@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GV70 · Paint study</title>
+<style>
+body{background:black;color:#f8e8d4;margin:4vh auto;padding:0 5vw;max-width:1080px;font:15px system-ui}
+header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header,footer{color:#c6b9ab;font-size:12px;letter-spacing:.13em}
+h1{font:normal 32px Georgia;margin:0}
+svg{width:100%;display:block;background:black;isolation:isolate}
+section{border-top:1px solid #392f29;padding:24px 0}
+nav{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 26px}
+button,input{cursor:pointer;accent-color:#ebcbaa}
+button{width:36px;height:36px;border:1px solid #ffffff45;border-radius:50%;background:linear-gradient(150deg,#ffffff66,transparent 48%,#0007),var(--c)}
+button[aria-pressed=true]{outline:1px solid #ffe2bd;outline-offset:4px}
+label{display:flex;align-items:center;gap:10px}
+footer{letter-spacing:0;color:#a49d95}a{color:inherit}
+</style>
+<header><span>OPEN GENESIS &nbsp; / &nbsp; GV70</span><span>2024 &nbsp; · &nbsp; US</span></header>
+<svg viewBox="0 60 1774 640" role="img" aria-label="Right-facing GV70 in champagne calligraphy with top-lit paint">
+<defs>
+  <mask id="illumination" maskUnits="userSpaceOnUse" x="0" y="0" width="1774" height="887">
+    <image href="illumination.png" width="1774" height="887"/>
+  </mask>
+</defs>
+<rect id="paint" width="1774" height="887" fill="currentColor" mask="url(#illumination)"/>
+<image href="highlights.png" width="1774" height="887"/>
+</svg>
+<section><h1 aria-live="polite"></h1><label>Paint intensity <input type="range" min="0" max="100" value="88"></label></section>
+<nav aria-label="Exterior colors"></nav>
+<footer><span>Approximate display colors · Slide to zero for the original</span><a href="https://www.genesis.com/content/dam/genesis/us/com/pdf/2024/2024%20GV70%20Specs%20Sheet_vfin.pdf#page=5">Genesis color guide ↗</a></footer>
+<script>
+const palette = {
+'Capri Blue':'#235ca5','Cardiff Green':'#20685e','Mauna Red':'#c0293f',
+'Alta White':'#fafafa','Uyuni White':'#ece5db','Savile Silver':'#b2b6bd',
+'Makalu Gray':'#67696f','Vik Black':'#24242b','Matterhorn White Matte':'#dad7d1',
+'Makalu Gray Matte':'#56575a','Brunswick Green Matte':'#344e45'
+};
+const svg=document.querySelector('svg'), slider=document.querySelector('input');
+function selectPaint(name){
+ const hex=palette[name];
+ svg.style.color=hex;
+ document.querySelector('h1').textContent=name;
+ for(const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',b.title===name);
+}
+for(const [name,hex] of Object.entries(palette)){
+ const b=document.createElement('button');
+ b.title=name;b.setAttribute('aria-label',name);b.style.setProperty('--c',hex);
+ b.onclick=()=>selectPaint(name);
+ document.querySelector('nav').append(b);
+}
+slider.oninput=()=>document.querySelector('#paint').style.opacity=slider.value/100;
+slider.oninput();selectPaint('Capri Blue');
+</script>

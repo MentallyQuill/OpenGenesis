@@ -1,0 +1,121 @@
+package org.opengenesis.core
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+data class ClimatePreset(
+    val id: String,
+    val name: String,
+    val climate: Climate,
+    val delayMinutes: Int = 0
+) {
+    init {
+        require(id.isNotBlank() && name.isNotBlank() && delayMinutes in 0..120)
+    }
+
+    companion object {
+        fun defaults(): List<ClimatePreset> = listOf(
+            ClimatePreset(
+                id = "warmup",
+                name = "Heat-Up",
+                climate = Climate(
+                    temperature = 82,
+                    defrost = true,
+                    seats = listOf(8, 8, 2, 2),
+                    rearMirrorDefrost = true,
+                    steeringWheelHeat = true,
+                    extended = true
+                ),
+                delayMinutes = 0
+            ),
+            ClimatePreset(
+                id = "cooldown",
+                name = "Cool-Down",
+                climate = Climate(temperature = 62),
+                delayMinutes = 0
+            ),
+            ClimatePreset(
+                id = "defrost",
+                name = "Defrost",
+                climate = Climate(
+                    temperature = 78,
+                    defrost = true,
+                    seats = listOf(2, 2, 2, 2),
+                    rearMirrorDefrost = true,
+                    steeringWheelHeat = true
+                ),
+                delayMinutes = 0
+            )
+        )
+    }
+}
+
+/**
+ * Repeating or one-time local schedule.
+ * [days] uses Sunday = 0 .. Saturday = 6. Empty [days] means next occurrence (one-time).
+ */
+data class WeeklySchedule(
+    val id: String,
+    val hour24: Int,
+    val minute: Int,
+    val days: Set<Int>,
+    val presetId: String,
+    val enabled: Boolean = true
+) {
+    init {
+        require(id.isNotBlank() && hour24 in 0..23 && minute in 0..59 && days.all { it in 0..6 })
+    }
+
+    fun nextTrigger(now: ZonedDateTime): ZonedDateTime? {
+        if (!enabled) return null
+        val target = LocalTime.of(hour24, minute)
+        for (offset in 0L..7L) {
+            val candidateDate = now.toLocalDate().plusDays(offset)
+            val sunZeroDay = candidateDate.dayOfWeek.toSunZero()
+            if (days.isNotEmpty() && sunZeroDay !in days) continue
+            val candidate = ZonedDateTime.of(candidateDate, target, now.zone)
+            if (candidate.isAfter(now)) return candidate
+        }
+        return null
+    }
+
+    fun formattedTime(): String {
+        val h12 = when (val m = hour24 % 12) { 0 -> 12; else -> m }
+        val amPm = if (hour24 >= 12) "PM" else "AM"
+        return "$h12:${minute.toString().padStart(2, '0')} $amPm"
+    }
+
+    fun formattedDays(): String {
+        if (days.isEmpty()) return "Once"
+        if (days.size == 7) return "Daily"
+        if (days == setOf(1, 2, 3, 4, 5)) return "Weekdays"
+        if (days == setOf(0, 6)) return "Weekends"
+        val labels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        return days.sorted().joinToString(" · ") { labels[it] }
+    }
+}
+
+data class CountdownTimer(
+    val targetEpochMs: Long,
+    val durationMinutes: Int,
+    val presetId: String
+) {
+    fun remainingMinutes(now: Instant): Int {
+        val secs = (targetEpochMs - now.toEpochMilli()) / 1000L
+        return if (secs <= 0L) 0 else ((secs + 59L) / 60L).toInt()
+    }
+
+    fun isActiveAt(now: Instant): Boolean = targetEpochMs > now.toEpochMilli()
+}
+
+fun DayOfWeek.toSunZero(): Int = when (this) {
+    DayOfWeek.SUNDAY -> 0
+    DayOfWeek.MONDAY -> 1
+    DayOfWeek.TUESDAY -> 2
+    DayOfWeek.WEDNESDAY -> 3
+    DayOfWeek.THURSDAY -> 4
+    DayOfWeek.FRIDAY -> 5
+    DayOfWeek.SATURDAY -> 6
+}

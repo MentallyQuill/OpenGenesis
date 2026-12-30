@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginEnd="6dp">
+
+            <TextView
+                android:id="@+id/w_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="GV70 EV"
+                android:textColor="#858B92"
+                android:textSize="11sp"
+                android:singleLine="true"
+                android:ellipsize="end"/>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="2dp"
+                android:gravity="bottom">
+
+                <TextView
+                    android:id="@+id/w_range"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="—"
+                    android:textColor="#F2F4F6"
+                    android:textSize="24sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"/>
+
+                <TextView
+                    android:id="@+id/w_battery"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:text="mi · —%"
+                    android:textColor="#C2C7CD"
+                    android:textSize="12sp"/>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/w_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Locked · Climate off"
+                android:textColor="#858B92"
+                android:textSize="10.5sp"
+                android:singleLine="true"
+                android:ellipsize="end"/>
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/w_vehicle_img"
+            android:layout_width="112dp"
+            android:layout_height="52dp"
+            android:src="@drawable/veh_gv70_car"
+            android:scaleType="fitCenter"
+            android:contentDescription="Genesis vehicle"/>
+    </LinearLayout>
+
+    <!-- Genesis Twin Parallel Lines (Normal) -->
+    <LinearLayout
+        android:id="@+id/w_twin_normal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="10dp">
+
+        <ProgressBar
+            android:id="@+id/w_bar1_normal"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_normal"/>
+
+        <ProgressBar
+            android:id="@+id/w_bar2_normal"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:layout_marginTop="3dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_normal"/>
+    </LinearLayout>
+
+    <!-- Genesis Twin Parallel Lines (Low Energy Champagne) -->
+    <LinearLayout
+        android:id="@+id/w_twin_low"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="10dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/w_bar1_low"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_low"/>
+
+        <ProgressBar
+            android:id="@+id/w_bar2_low"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:layout_marginTop="3dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_low"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/w_btn_lock"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/w_ico_lock"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:src="@drawable/ic_w_lock"
+                android:contentDescription="Lock"/>
+
+            <TextView
+                android:id="@+id/w_lbl_lock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="Lock"
+                android:textColor="#858B92"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:singleLine="true"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_btn_climate"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/w_ico_climate"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:src="@drawable/ic_w_fan"
+                android:contentDescription="Climate"/>
+
+            <TextView
+                android:id="@+id/w_lbl_climate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="Climate"
+                android:textColor="#858B92"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:singleLine="true"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_btn_warmup"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/w_ico_warmup"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:src="@drawable/ic_w_play"
+                android:contentDescription="Warm-up"/>
+
+            <TextView
+                android:id="@+id/w_lbl_warmup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="Warm-up"
+                android:textColor="#C2C7CD"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:singleLine="true"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

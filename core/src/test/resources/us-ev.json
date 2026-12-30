@@ -1,0 +1,13 @@
+{
+  "errorCode": 200,
+  "vehicleStatus": {
+    "dateTime": "2026-01-01T01:00:00Z",
+    "vehicleLocation": {"coord": "private"},
+    "doorLock": false,
+    "airCtrlOn": true,
+    "evStatus": {
+      "batteryStatus": 70,
+      "drvDistance": [{"rangeByFuel": {"evModeRange": {"unit": 3, "value": 180}}}]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+OpenGenesis 0.8.0 uses the following Apache License 2.0 components.
+See Apache-2.0.txt in this directory for the license.
+
+AndroidX and Jetpack Compose — The Android Open Source Project
+Kotlin, kotlinx.coroutines and JetBrains annotations — JetBrains and contributors
+Gson and Guava ListenableFuture — Google and contributors
+
+Python dependency licenses and notices are retained in the packages under
+assets/chaquopy/requirements-common.imy (ZIP format). The embedded interpreter
+and bridge licenses are in Python.txt and Chaquopy.txt.

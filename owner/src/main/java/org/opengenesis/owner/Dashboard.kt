@@ -1,0 +1,4650 @@
+package org.opengenesis.owner
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.opengenesis.core.*
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.util.UUID
+import kotlin.math.roundToInt
+
+internal data class Controls(
+    val supported: Boolean = true,
+    val ev: Boolean,
+    val climate: Boolean,
+    val charging: Boolean = ev,
+    val generation: Int,
+    val heat: List<List<Int>>,
+    val enrolledHeat: List<List<Int>> = heat,
+    val steeringWheel: Boolean = true,
+    val rearMirror: Boolean = true,
+    val vent: List<Boolean> = List(4) { false },
+    val modelCode: String = ""
+)
+
+internal enum class SubScreen(val depth: Int, val order: Int) {
+    HOME(0, 0),
+    CHARGING(1, 1),
+    HEALTH(1, 2),
+    CLIMATE(1, 3),
+    PRESETS(1, 4),
+    PREWARM(1, 5),
+    SETTINGS(1, 6),
+    SURROUND_VIEW(2, 7),
+    EDIT_PRESET(2, 8),
+    EDIT_SCHEDULE(2, 9),
+    NOTIFICATIONS(2, 10),
+    APPEARANCE(2, 11),
+    HOME_CONTROLS(2, 12),
+    ACTIVITY(2, 13),
+    TELEMETRY(2, 14),
+    ABOUT(2, 15),
+    EFFICIENCY(2, 16),
+    UNITS(2, 17)
+}
+
+internal const val OPENGENESIS_GITHUB_URL = "https://github.com/MentallyQuill/OpenGenesis"
+
+internal fun appVersionName(context: android.content.Context): String = runCatching {
+    val pm = context.packageManager
+    val info = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(context.packageName, 0)
+    }
+    info.versionName?.takeIf { it.isNotBlank() } ?: "0.8.1"
+}.getOrDefault("0.8.1")
+
+internal fun appVersionLabel(context: android.content.Context): String = "v${appVersionName(context)}"
+
+internal data class DiagnosticMessage(
+    val header: String,
+    val rawMessage: String,
+    val plainExplanation: String,
+    val isError: Boolean
+)
+
+internal data class Dashboard(
+    val car: Vehicle,
+    val report: Report,
+    val controls: Controls,
+    val climate: Climate = Climate(),
+    val activePresetId: String? = null,
+    val history: List<Request> = emptyList(),
+    val retrieved: Instant = Instant.now(),
+    val lastSyncWasLive: Boolean = false,
+    val busy: String? = null,
+    val pendingAction: Remote? = null,
+    val syncing: Boolean = false,
+    val locating: Boolean = false,
+    val notice: String? = null,
+    val diagnostic: DiagnosticMessage? = null,
+    val climateSession: ClimateSessionState? = null,
+    val tripBoost: TripBoostState = TripBoostState(),
+    val locationUntilMs: Long = 0L,
+    val locatedCoord: Pair<Double, Double>? = null,
+    val svm: SvmUiState = SvmUiState()
+) {
+    fun blocked(now: Instant): Set<Remote> = history.blockedActions(report, now)
+    val locationVisible get() = android.os.SystemClock.elapsedRealtime() < locationUntilMs
+    fun effectiveCoords(): Pair<Double, Double>? =
+        if (!locationVisible) null else locatedCoord ?: if (report.lat != null && report.lon != null) report.lat!! to report.lon!! else null
+}
+
+private val dayLetters = listOf("S", "M", "T", "W", "T", "F", "S")
+
+private fun seatLevelIndex(code: Int, choices: List<Int>): Int {
+    if (code == 2) return 0
+    val idx = choices.indexOf(code)
+    return if (idx >= 0) idx + 1 else when (code) {
+        6 -> 1; 7 -> 2; 8 -> 3; else -> 0
+    }
+}
+
+internal fun nextSeatCode(current: Int, choices: List<Int>, isRear: Boolean): Int {
+    if (choices.isEmpty()) return 2
+    if (isRear) return if (current == 2) choices.last() else 2
+    val cycle = listOf(2) + choices
+    val nextIdx = (cycle.indexOf(current) + 1) % cycle.size
+    return cycle[nextIdx]
+}
+
+private fun heatLabel(code: Int?) = when (code) {
+    0, 2 -> "Off"
+    6 -> "Low"
+    7 -> "Med"
+    8 -> "High"
+    in 3..5 -> "Vent"
+    else -> "—"
+}
+
+internal fun Climate.sanitizeFor(controls: Controls): Climate {
+    val safeSeats = seats.mapIndexed { i, code ->
+        val avail = controls.heat.getOrNull(i).orEmpty()
+        when {
+            code == 2 -> 2
+            code in avail -> code
+            avail.isNotEmpty() -> avail.last()
+            else -> 2
+        }
+    }
+    return copy(
+        seats = safeSeats,
+        rearMirrorDefrost = rearMirrorDefrost && controls.rearMirror,
+        steeringWheelHeat = steeringWheelHeat && controls.steeringWheel
+    )
+}
+
+internal data class EnergyEscalation(
+    val isLow: Boolean,
+    val isCritical: Boolean,
+    val numColor: Color,
+    val unitColor: Color,
+    val barColor: Color,
+    val tag: String?
+)
+
+internal fun energyEscalation(r: Report, isEv: Boolean, accent: Color): EnergyEscalation {
+    val pct = r.energyPercent()
+    val range = r.rangeMiles
+    val isCritical = (pct != null && pct <= 10) || (range != null && range <= 25)
+    if (isCritical) {
+        return EnergyEscalation(
+            isLow = true,
+            isCritical = true,
+            numColor = accent,
+            unitColor = accent,
+            barColor = accent,
+            tag = if (isEv) "Charge soon" else "Refuel soon"
+        )
+    }
+    val isLow = r.isLowEnergy()
+    if (isLow) {
+        return EnergyEscalation(
+            isLow = true,
+            isCritical = false,
+            numColor = Platinum,
+            unitColor = Titanium,
+            barColor = accent,
+            tag = if (isEv) "Low battery" else "Low fuel"
+        )
+    }
+    return EnergyEscalation(
+        isLow = false,
+        isCritical = false,
+        numColor = Platinum,
+        unitColor = Titanium,
+        barColor = Platinum,
+        tag = null
+    )
+}
+
+internal fun buildHealthCautions(r: Report, units: UnitPrefs = UnitPrefs()): List<String> = buildList {
+    val tireNames = listOf("Front left", "Front right", "Rear left", "Rear right")
+    for (i in 0..3) {
+        val warn = r.tireWarnings.getOrNull(i) == true
+        val psi = r.tirePsi.getOrNull(i)
+        if (warn) {
+            add(
+                if (psi != null) {
+                    val (num, unit) = units.formatPressure(psi)
+                    "${tireNames[i]} tire · $num $unit"
+                } else "${tireNames[i]} tire low"
+            )
+        }
+    }
+    val winNames = listOf("Front left", "Front right", "Rear left", "Rear right")
+    for (i in 0..3) {
+        if (r.windowsOpen.getOrNull(i) == true) add("${winNames[i]} window open")
+    }
+    val doorNames = listOf("Front left", "Front right", "Rear left", "Rear right")
+    for (i in 0..3) {
+        if (r.doorsOpen.getOrNull(i) == true) add("${doorNames[i]} door open")
+    }
+    if (r.trunkOpen == true) add("Tailgate open")
+    if (r.hoodOpen == true) add("Hood open")
+    if (r.locked == false) add("Doors unlocked")
+    if (r.battery12v != null && r.battery12v!! < 65) add("12V aux battery low · ${r.battery12v}%")
+    if (r.washerFluidLow == true) add("Washer fluid low")
+    if (r.brakeFluidWarning == true) add("Brake fluid check")
+    if (r.keyFobLow == true) add("Key fob battery low")
+}
+
+@Composable
+internal fun VehicleApp(
+    fleet: List<Vehicle>,
+    onSwitch: (Vehicle) -> Unit,
+    onReload: () -> Unit,
+    onConnect: () -> Unit,
+    onGarageChange: () -> Unit,
+    visible: Boolean,
+    d: Dashboard,
+    presets: List<ClimatePreset>,
+    homePresetSlots: List<String?>,
+    schedules: List<WeeklySchedule>,
+    timer: CountdownTimer?,
+    prefs: AppPrefs,
+    appearance: AppearanceSettings,
+    onUpdateAppearance: (AppearanceSettings) -> Unit,
+    efficiencySamples: List<EfficiencySample>,
+    efficiencyOverrides: Map<Long, LegOverride>,
+    efficiencyCapacity: Double,
+    onUpdateEfficiencyCapacity: (Double) -> Unit,
+    onEditEfficiencyLeg: (Long, Double, Int) -> Unit,
+    onDeleteEfficiencyLeg: (Long) -> Unit,
+    onClearEfficiencyHistory: () -> Unit,
+    hasSavedCreds: Boolean,
+    locationPermTick: Int,
+    subScreen: SubScreen,
+    onNavigate: (SubScreen) -> Unit,
+    updateDashboard: (Dashboard) -> Unit,
+    onSavePresets: (List<ClimatePreset>) -> Unit,
+    onSaveHomePresetSlots: (List<String?>) -> Unit,
+    onSaveSchedules: (List<WeeklySchedule>) -> Unit,
+    onStartTimer: (Int, String) -> Unit,
+    onCancelTimer: () -> Unit,
+    onUpdatePrefs: (AppPrefs) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+    onRefresh: (Dashboard, Boolean) -> Unit,
+    onConfirmCommand: (Dashboard, Remote) -> Unit,
+    onRunPreset: (Dashboard, ClimatePreset) -> Unit,
+    onExtendClimate: (Dashboard) -> Unit,
+    onSetChargeLimits: (Dashboard, Int, Int) -> Unit,
+    onToggleTripBoost: (Dashboard) -> Unit,
+    onLocateAndOpenMaps: (Dashboard) -> Unit,
+    onSvmReadCached: (Dashboard) -> Unit,
+    onSvmTriggerCapture: (Dashboard) -> Unit,
+    onCancelWork: () -> Unit,
+    onSignOut: () -> Unit,
+    onClearVault: () -> Unit
+) {
+    var garageMode by remember(d.car.id) { mutableStateOf<String?>(null) }
+    var editingPresetId by remember { mutableStateOf<String?>(null) }
+    var editingScheduleId by remember { mutableStateOf<String?>(null) }
+    var homeControlsOrigin by remember { mutableStateOf(SubScreen.SETTINGS) }
+    var dialogAction by remember { mutableStateOf<Remote?>(null) }
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        while (true) {
+            now = Instant.now()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+
+    val liveLocation = rememberLiveLocationState(
+        active = visible && subScreen == SubScreen.HEALTH && d.effectiveCoords() != null,
+        permissionTick = locationPermTick
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .appBackdrop(appearance)
+            .safeDrawingPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        // Subtle horizontal slide + crossfade with native Compose mid-flight interruptibility.
+        // Stationary gradient canvas remains still beneath gliding screens.
+        AnimatedContent(
+            targetState = subScreen,
+            transitionSpec = {
+                val forward = if (targetState.depth != initialState.depth) {
+                    targetState.depth > initialState.depth
+                } else {
+                    targetState.order >= initialState.order
+                }
+                when (appearance.motionMode) {
+                    MotionMode.OFF -> EnterTransition.None togetherWith ExitTransition.None
+                    MotionMode.REDUCED -> {
+                        fadeIn(tween(130, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(130, easing = FastOutSlowInEasing))
+                    }
+                    MotionMode.SMOOTH -> {
+                        val enterShift = if (forward) 1 else -1
+                        val exitShift = if (forward) -1 else 1
+                        (fadeIn(tween(265, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(265, easing = FastOutSlowInEasing)) { w -> (w * 0.085f).roundToInt() * enterShift }) togetherWith
+                            (fadeOut(tween(165, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(165, easing = FastOutSlowInEasing)) { w -> (w * 0.06f).roundToInt() * exitShift })
+                    }
+                }
+            },
+            label = "screenTransition"
+        ) { targetScreen ->
+            when (targetScreen) {
+                SubScreen.HOME -> HomeScreen(
+                    garageMenu = {
+                        garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
+                    },
+                    garageOpen = garageMode == "Garage",
+                    onGarage = {
+                        if (d.busy == null) {
+                            garageMode = if (garageMode == "Garage") null else "Garage"
+                        }
+                    },
+                    d = d,
+                    now = now,
+                    prefs = prefs,
+                    presets = presets,
+                    homePresetSlots = homePresetSlots,
+                    schedules = schedules,
+                    timer = timer,
+                    onSync = { onRefresh(d, true) },
+                    onSettings = { onNavigate(SubScreen.SETTINGS) },
+                    onOpenCharging = { if (d.controls.charging) onNavigate(SubScreen.CHARGING) else onNavigate(SubScreen.EFFICIENCY) },
+                    onOpenHealth = { onNavigate(SubScreen.HEALTH) },
+                    onLock = { dialogAction = Remote.LOCK },
+                    onUnlock = { dialogAction = Remote.UNLOCK },
+                    onToggleClimate = {
+                        val active = d.history.climateIlluminated(d.report, now)
+                        dialogAction = if (active) Remote.STOP else Remote.START
+                    },
+                    onLights = { onConfirmCommand(d, Remote.LIGHTS) },
+                    onHorn = { dialogAction = Remote.HORN_LIGHTS },
+                    onToggleCharge = {
+                        if (d.report.pluggedIn != true) {
+                            onNavigate(SubScreen.CHARGING)
+                        } else {
+                            val active = d.history.chargingIlluminated(d.report, now)
+                            dialogAction = if (active) Remote.CHARGE_STOP else Remote.CHARGE_START
+                        }
+                    },
+                    onCustomizeHomeControls = {
+                        homeControlsOrigin = SubScreen.HOME
+                        onNavigate(SubScreen.HOME_CONTROLS)
+                    },
+                    onTempStep = { delta ->
+                        val next = (d.climate.temperature + delta).coerceIn(62, 82)
+                        updateDashboard(d.copy(climate = d.climate.copy(temperature = next), activePresetId = null))
+                    },
+                    onExtendClimate = { onExtendClimate(d) },
+                    onOpenClimate = { onNavigate(SubScreen.CLIMATE) },
+                    onOpenPresets = { onNavigate(SubScreen.PRESETS) },
+                    onEditPreset = { id ->
+                        editingPresetId = id
+                        onNavigate(SubScreen.EDIT_PRESET)
+                    },
+                    onRunPreset = { preset ->
+                        if (preset.delayMinutes > 0) {
+                            onRunPreset(d, preset)
+                        } else {
+                            val active = d.history.climateIlluminated(d.report, now) && d.activePresetId == preset.id
+                            if (active) dialogAction = Remote.STOP else onRunPreset(d, preset)
+                        }
+                    },
+                    onOpenPreWarm = { onNavigate(SubScreen.PREWARM) },
+                    onClearDiagnostic = { updateDashboard(d.copy(diagnostic = null, notice = null)) },
+                    onCancelWork = onCancelWork
+                )
+
+                SubScreen.SURROUND_VIEW -> SurroundViewScreen(
+                    carName = d.car.name,
+                    report = d.report,
+                    svm = d.svm,
+                    globalBusy = d.busy != null && d.svm.busyLabel == null,
+                    onBack = { onNavigate(SubScreen.HEALTH) },
+                    onReadCached = { onSvmReadCached(d) },
+                    onTriggerCapture = { onSvmTriggerCapture(d) },
+                    onCancel = onCancelWork,
+                    onClearSnapshot = { updateDashboard(d.copy(svm = SvmUiState())) },
+                    onClearDiagnostic = { updateDashboard(d.copy(svm = d.svm.copy(diagnostic = null))) }
+                )
+
+                SubScreen.CHARGING -> {
+                    val effSummary = remember(efficiencySamples, efficiencyOverrides, d.controls.ev, efficiencyCapacity) {
+                        EfficiencyAnalyzer.compute(
+                            samples = efficiencySamples,
+                            isEv = d.controls.ev,
+                            capacity = efficiencyCapacity,
+                            range = EfficiencyRange.D30,
+                            overrides = efficiencyOverrides
+                        )
+                    }
+                    val odoMiles = d.report.odometerMiles ?: d.car.odometerMiles ?: efficiencySamples.lastOrNull()?.odometerMiles
+                    ChargingScreen(
+                        d = d,
+                        now = now,
+                        efficiencySummary = effSummary,
+                        odometerMiles = odoMiles,
+                        onBack = { onNavigate(SubScreen.HOME) },
+                        onSync = { onRefresh(d, true) },
+                        onSetLimits = { ac, dc -> onSetChargeLimits(d, ac, dc) },
+                        onToggleTripBoost = { onToggleTripBoost(d) },
+                        onOpenEfficiency = { onNavigate(SubScreen.EFFICIENCY) },
+                        onStartCharge = { dialogAction = Remote.CHARGE_START },
+                        onStopCharge = { dialogAction = Remote.CHARGE_STOP }
+                    )
+                }
+
+                SubScreen.EFFICIENCY -> EfficiencyScreen(
+                    d = d,
+                    samples = efficiencySamples,
+                    overrides = efficiencyOverrides,
+                    capacity = efficiencyCapacity,
+                    odometerMiles = d.report.odometerMiles ?: d.car.odometerMiles,
+                    onUpdateCapacity = onUpdateEfficiencyCapacity,
+                    onEditLeg = onEditEfficiencyLeg,
+                    onDeleteLeg = onDeleteEfficiencyLeg,
+                    onClearHistory = onClearEfficiencyHistory,
+                    onCycleEffUnit = {
+                        onUpdatePrefs(prefs.copy(units = prefs.units.cycleEfficiencyUnit(d.controls.ev)))
+                    },
+                    onOpenUnits = { onNavigate(SubScreen.UNITS) },
+                    onBack = { onNavigate(if (d.controls.charging) SubScreen.CHARGING else SubScreen.HOME) }
+                )
+
+                SubScreen.HEALTH -> VehicleHealthScreen(
+                    d = d,
+                    now = now,
+                    liveLocation = liveLocation,
+                    onBack = { onNavigate(SubScreen.HOME) },
+                    onSync = { onRefresh(d, true) },
+                    onLights = { onConfirmCommand(d, Remote.LIGHTS) },
+                    onHorn = { dialogAction = Remote.HORN_LIGHTS },
+                    onLocationClick = { onLocateAndOpenMaps(d) },
+                    onOpenSurroundView = { onNavigate(SubScreen.SURROUND_VIEW) }
+                )
+
+                SubScreen.CLIMATE -> ClimateScreen(
+                    d = d,
+                    now = now,
+                    onBack = { onNavigate(SubScreen.HOME) },
+                    onSaveAsPreset = {
+                        val id = "p_" + UUID.randomUUID().toString().take(8)
+                        val next = presets + ClimatePreset(id, "Custom", d.climate)
+                        onSavePresets(next)
+                        editingPresetId = id
+                        onNavigate(SubScreen.EDIT_PRESET)
+                    },
+                    onUpdateClimate = { nextClimate ->
+                        updateDashboard(d.copy(climate = nextClimate, activePresetId = null))
+                    },
+                    onStart = { dialogAction = Remote.START },
+                    onStop = { dialogAction = Remote.STOP }
+                )
+
+                SubScreen.PRESETS -> PresetsScreen(
+                    d = d,
+                    now = now,
+                    presets = presets,
+                    homePresetSlots = homePresetSlots,
+                    timer = timer,
+                    onBack = { onNavigate(SubScreen.HOME) },
+                    onNewPreset = {
+                        val id = "p_" + UUID.randomUUID().toString().take(8)
+                        onSavePresets(presets + ClimatePreset(id, "Custom", Climate()))
+                        editingPresetId = id
+                        onNavigate(SubScreen.EDIT_PRESET)
+                    },
+                    onEditPreset = { id ->
+                        editingPresetId = id
+                        onNavigate(SubScreen.EDIT_PRESET)
+                    },
+                    onRunPreset = { preset ->
+                        if (preset.delayMinutes > 0) {
+                            onRunPreset(d, preset)
+                        } else {
+                            val active = d.history.climateIlluminated(d.report, now) && d.activePresetId == preset.id
+                            if (active) dialogAction = Remote.STOP else onRunPreset(d, preset)
+                        }
+                    },
+                    onSaveHomePresetSlots = onSaveHomePresetSlots
+                )
+
+                SubScreen.EDIT_PRESET -> {
+                    val target = presets.firstOrNull { it.id == editingPresetId }
+                        ?: presets.firstOrNull()
+                        ?: ClimatePreset.defaults().first()
+                    EditPresetScreen(
+                        preset = target,
+                        controls = d.controls,
+                        canDelete = presets.size > 1,
+                        onBack = { onNavigate(SubScreen.PRESETS) },
+                        onSave = { updated ->
+                            onSavePresets(presets.map { if (it.id == updated.id) updated else it })
+                            onNavigate(SubScreen.PRESETS)
+                        },
+                        onDelete = {
+                            onSavePresets(presets.filterNot { it.id == target.id })
+                            onNavigate(SubScreen.PRESETS)
+                        }
+                    )
+                }
+
+                SubScreen.PREWARM -> PreWarmScreen(
+                    presets = presets,
+                    schedules = schedules,
+                    timer = timer,
+                    now = now,
+                    onBack = { onNavigate(SubScreen.HOME) },
+                    onStartTimer = onStartTimer,
+                    onCancelTimer = onCancelTimer,
+                    onNewSchedule = {
+                        editingScheduleId = null
+                        onNavigate(SubScreen.EDIT_SCHEDULE)
+                    },
+                    onEditSchedule = { id ->
+                        editingScheduleId = id
+                        onNavigate(SubScreen.EDIT_SCHEDULE)
+                    },
+                    onToggleSchedule = { id ->
+                        onSaveSchedules(schedules.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+                    }
+                )
+
+                SubScreen.EDIT_SCHEDULE -> {
+                    val existing = schedules.firstOrNull { it.id == editingScheduleId }
+                    EditScheduleScreen(
+                        existing = existing,
+                        presets = presets,
+                        onBack = { onNavigate(SubScreen.PREWARM) },
+                        onSave = { sched ->
+                            val next = if (existing == null) schedules + sched
+                            else schedules.map { if (it.id == sched.id) sched else it }
+                            onSaveSchedules(next)
+                            onNavigate(SubScreen.PREWARM)
+                        },
+                        onDelete = existing?.let { target ->
+                            {
+                                onSaveSchedules(schedules.filterNot { it.id == target.id })
+                                onNavigate(SubScreen.PREWARM)
+                            }
+                        }
+                    )
+                }
+
+                SubScreen.SETTINGS -> SettingsScreen(
+                    garageMenu = {
+                        garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
+                    },
+                    onGarage = { if (d.busy == null) garageMode = "Manage garage" },
+                    d = d,
+                    prefs = prefs,
+                    appearance = appearance,
+                    onUpdateAppearance = onUpdateAppearance,
+                    onOpenAppearance = { onNavigate(SubScreen.APPEARANCE) },
+                    onOpenHomeControls = {
+                        homeControlsOrigin = SubScreen.SETTINGS
+                        onNavigate(SubScreen.HOME_CONTROLS)
+                    },
+                    onOpenNotifications = { onNavigate(SubScreen.NOTIFICATIONS) },
+                    onOpenUnits = { onNavigate(SubScreen.UNITS) },
+                    hasLocationPermission = liveLocation.value.hasPermission,
+                    onBack = { onNavigate(SubScreen.HOME) },
+                    onUpdatePrefs = onUpdatePrefs,
+                    onRequestLocationPermission = onRequestLocationPermission,
+                    onOpenActivity = { onNavigate(SubScreen.ACTIVITY) },
+                    onOpenTelemetry = { onNavigate(SubScreen.TELEMETRY) },
+                    onOpenAbout = { onNavigate(SubScreen.ABOUT) },
+                    onSignOut = onSignOut,
+                    onClearVault = onClearVault
+                )
+
+                SubScreen.NOTIFICATIONS -> NotificationsScreen(
+                    d = d,
+                    prefs = prefs,
+                    hasSavedCreds = hasSavedCreds,
+                    onBack = { onNavigate(SubScreen.SETTINGS) },
+                    onUpdatePrefs = onUpdatePrefs,
+                    onRequestBluetoothPermission = onRequestBluetoothPermission
+                )
+
+                SubScreen.APPEARANCE -> AppearanceScreen(
+                    appearance = appearance,
+                    onUpdate = onUpdateAppearance,
+                    onBack = { onNavigate(SubScreen.SETTINGS) }
+                )
+
+                SubScreen.HOME_CONTROLS -> HomeControlsScreen(
+                    d = d,
+                    now = now,
+                    prefs = prefs,
+                    onUpdateControls = { next -> onUpdatePrefs(prefs.copy(homeControls = sanitizeHomeControls(next))) },
+                    onBack = { onNavigate(homeControlsOrigin) }
+                )
+
+                SubScreen.ACTIVITY -> ActivityScreen(
+                    d = d,
+                    now = now,
+                    onBack = { onNavigate(SubScreen.SETTINGS) }
+                )
+
+                SubScreen.TELEMETRY -> TelemetryScreen(
+                    d = d,
+                    odometerMiles = d.report.odometerMiles ?: d.car.odometerMiles,
+                    efficiencyCapacity = efficiencyCapacity,
+                    onBack = { onNavigate(SubScreen.SETTINGS) },
+                    onCachedRefresh = { onRefresh(d, false); onNavigate(SubScreen.HOME) },
+                    onLiveRefresh = { onRefresh(d, true); onNavigate(SubScreen.HOME) }
+                )
+
+                SubScreen.UNITS -> UnitsScreen(
+                    d = d,
+                    units = prefs.units,
+                    onUpdateUnits = { nextUnits -> onUpdatePrefs(prefs.copy(units = nextUnits)) },
+                    onBack = { onNavigate(SubScreen.SETTINGS) }
+                )
+
+                SubScreen.ABOUT -> AboutScreen(
+                    onBack = { onNavigate(SubScreen.SETTINGS) }
+                )
+            }
+        }
+    }
+
+    dialogAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { dialogAction = null },
+            containerColor = Color(0xFF131519),
+            titleContentColor = Platinum,
+            textContentColor = Silver,
+            shape = PanelRadius,
+            title = {
+                Text(
+                    if (action == Remote.HORN_LIGHTS) "Sound horn & flash lights?" else action.title,
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            text = {
+                val detail = when (action) {
+                    Remote.START -> {
+                        val safe = d.climate.sanitizeFor(d.controls)
+                        buildString {
+                            append(prefs.units.formatTempWithUnit(safe.temperature))
+                            if (safe.extended) append(" · 20 min extended")
+                            if (safe.defrost) append(" · Front")
+                            if (safe.rearMirrorDefrost) append(" · Rear & Mirrors")
+                            if (safe.steeringWheelHeat) append(" · Wheel")
+                            if (safe.seats.any { it != 2 }) append(" · Heated seats")
+                        }
+                    }
+                    Remote.STOP -> "Stop cabin climate on ${d.car.name}."
+                    Remote.UNLOCK -> "Unlock ${d.car.name}."
+                    Remote.LOCK -> "Lock ${d.car.name}."
+                    Remote.CHARGE_START -> "Start EV charging on ${d.car.name}."
+                    Remote.CHARGE_STOP -> "Stop EV charging on ${d.car.name}."
+                    Remote.LIGHTS -> "Flash exterior lights on ${d.car.name}."
+                    Remote.HORN_LIGHTS -> "Triggers an audible horn and exterior lights on ${d.car.name}."
+                }
+                Text(detail, color = Silver, fontSize = 14.sp)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { dialogAction = null; onConfirmCommand(d, action) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = appearance.accent)
+                ) { Text(if (action == Remote.HORN_LIGHTS) "Honk & Flash" else "Confirm", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { dialogAction = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Titanium)
+                ) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+// --- 1. HOME SCREEN (ZERO-SHIFT, TWO-TONE SATIN CHAMPAGNE & CARBON) ---
+
+@Composable
+private fun HomeScreen(
+    garageMenu: @Composable () -> Unit,
+    garageOpen: Boolean,
+    onGarage: () -> Unit,
+    d: Dashboard,
+    now: Instant,
+    prefs: AppPrefs,
+    presets: List<ClimatePreset>,
+    homePresetSlots: List<String?>,
+    schedules: List<WeeklySchedule>,
+    timer: CountdownTimer?,
+    onSync: () -> Unit,
+    onSettings: () -> Unit,
+    onOpenCharging: () -> Unit,
+    onOpenHealth: () -> Unit,
+    onLock: () -> Unit,
+    onUnlock: () -> Unit,
+    onToggleClimate: () -> Unit,
+    onLights: () -> Unit,
+    onHorn: () -> Unit,
+    onToggleCharge: () -> Unit,
+    onCustomizeHomeControls: () -> Unit,
+    onTempStep: (Int) -> Unit,
+    onExtendClimate: () -> Unit,
+    onOpenClimate: () -> Unit,
+    onOpenPresets: () -> Unit,
+    onEditPreset: (String) -> Unit,
+    onRunPreset: (ClimatePreset) -> Unit,
+    onOpenPreWarm: () -> Unit,
+    onClearDiagnostic: () -> Unit,
+    onCancelWork: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val r = d.report
+    val isBusy = d.busy != null
+    val blocked = d.blocked(now)
+    val climateActive = d.history.climateIlluminated(r, now)
+    val chargingActive = d.history.chargingIlluminated(r, now)
+    val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
+    val doorText = when (r.locked) {
+        true -> "Locked"
+        false -> "Unlocked"
+        null -> "Lock —"
+    }
+    val energyPct = r.energyPercent()
+    val tone = remember(r, d.controls.ev, accent) { energyEscalation(r, d.controls.ev, accent) }
+    val energyFlow = r.energyFlowDirection(climateActiveOverride = climateActive)
+    val haptic = LocalHapticFeedback.current
+    val cautions = remember(r, units) { buildHealthCautions(r, units) }
+
+    val nextScheduleText = remember(timer, schedules, presets, now) {
+        if (timer != null && timer.isActiveAt(now)) {
+            val mins = timer.remainingMinutes(now).coerceAtLeast(1)
+            val pName = presets.firstOrNull { it.id == timer.presetId }?.name ?: "Climate"
+            "Timer · In ${mins}m · $pName"
+        } else {
+            val zonedNow = ZonedDateTime.now()
+            val upcoming = schedules
+                .mapNotNull { s -> s.nextTrigger(zonedNow)?.let { t -> s to t } }
+                .minByOrNull { it.second }
+            if (upcoming == null) {
+                "Pre-Warm · Off"
+            } else {
+                val (s, _) = upcoming
+                val pName = presets.firstOrNull { it.id == s.presetId }?.name ?: "Climate"
+                val dayTag = s.formattedDays().substringBefore(" · ")
+                "$dayTag ${s.formattedTime()} · $pName"
+            }
+        }
+    }
+
+    // Confirmed climate countdown (never ticks before vehicle confirmation!)
+    val session = d.climateSession
+    val remSec = if (climateActive && session != null) session.remainingSeconds(now.toEpochMilli()) else 0L
+    val remFrac = if (climateActive && session != null) session.progressFraction(now.toEpochMilli()) else 0f
+    val showTimer = climateActive && session != null && remSec > 0L
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Header
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f).clickable(enabled = !isBusy, onClick = onGarage)) {
+                garageMenu()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        d.car.name,
+                        color = Platinum,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    val chevronRot by animateFloatAsState(
+                        targetValue = if (garageOpen) 180f else 0f,
+                        animationSpec = tween(160),
+                        label = "garageChevron"
+                    )
+                    Box(Modifier.graphicsLayer { rotationZ = chevronRot }) {
+                        DownChevronGlyph(color = if (garageOpen) accent else Titanium, size = 14.dp)
+                    }
+                }
+                Text(
+                    "${formatCompactAge(r.observed, now)} · ${if (d.lastSyncWasLive) "Live" else "Cached"}",
+                    color = Titanium,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                    SyncGlyph(
+                        color = if (d.syncing) accent else if (isBusy) BrushedSteel else Titanium,
+                        spinning = d.syncing
+                    )
+                }
+                HeaderIconButton(enabled = true, onClick = onSettings, label = "Settings") {
+                    GearGlyph(color = Titanium)
+                }
+            }
+        }
+
+        // Telemetry + Twin Parallel Energy Lines (Progressive Accent Escalation)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(TrackRadius)
+                .clickable(onClick = onOpenCharging)
+                .padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        r.rangeMiles?.let { units.distValue(it).toString() } ?: "—",
+                        color = tone.numColor,
+                        fontSize = 38.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(units.dist.symbol, color = tone.unitColor, fontSize = 14.sp, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 2.dp)
+                ) {
+                    if (d.controls.charging && chargingActive) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            BoltGlyph(color = accent, size = 12.dp)
+                            val meta = buildString {
+                                r.activeChargeLimit()?.let { append("$it%") }
+                                r.chargeRemainMin?.let {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(formatDurationMin(it))
+                                }
+                            }
+                            if (meta.isNotEmpty()) {
+                                Text(
+                                    meta,
+                                    color = accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                    } else if (limitReached) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            CheckGlyph(color = accent, size = 11.dp)
+                            Text(
+                                "Limit",
+                                color = Titanium,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else if (tone.isCritical && tone.tag != null) {
+                        Text(
+                            tone.tag,
+                            color = appearance.accentForeground,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(accent)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    } else if (tone.tag != null) {
+                        Text(tone.tag, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    } else if (!d.controls.ev) {
+                        Text("Fuel", color = Titanium, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Text(
+                        energyPct?.let { "$it%" } ?: "—%",
+                        color = tone.numColor,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    ChevronGlyph(color = Titanium, size = 13.dp)
+                }
+            }
+            TwinParallelLines(
+                modifier = Modifier.fillMaxWidth(),
+                progress = energyPct?.let { it / 100f } ?: 0f,
+                targetProgress = if (d.controls.charging) r.acChargeLimit?.let { it / 100f } else null,
+                flow = if (d.controls.charging) energyFlow else EnergyFlow.IDLE,
+                lowEnergy = tone.isLow,
+                breathe = tone.isCritical && !(d.controls.charging && r.charging == true),
+                fillColor = tone.barColor,
+                lineHeight = 3.dp,
+                gap = 4.dp
+            )
+        }
+
+        // Vehicle Illuminated Studio Silhouette Hero (tapping car opens Vehicle Status & Details, NOT Garage)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Image(
+                painter = vehicleArtwork(
+                    id = d.car.id,
+                    vehicleName = d.car.name,
+                    modelCode = d.controls.modelCode,
+                    isEv = d.controls.ev
+                ),
+                contentDescription = "Open vehicle status for ${d.car.name}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(146.dp)
+                    .clickable(enabled = !isBusy, onClick = onOpenHealth)
+            )
+
+            // Zero-layout-shift inline status + edge-to-edge depleting Satin Champagne underline countdown bar
+            // Unified TextStyle + explicit lineHeight keeps door lock & climate text locked on the exact same horizontal line.
+            val statusTextStyle = LocalTextStyle.current.copy(
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            )
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp)
+            ) {
+                Text(
+                    text = doorText,
+                    color = if (r.locked == false) accent else Platinum,
+                    style = statusTextStyle
+                )
+                Text(
+                    text = "·",
+                    color = Color(0xFF4F555D),
+                    style = statusTextStyle
+                )
+                Column(
+                    modifier = Modifier.width(IntrinsicSize.Max),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val tempShow = r.targetTempF ?: session?.temperature ?: d.climate.temperature
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val climateLabel = when {
+                            d.pendingAction == Remote.START -> "Climate starting…"
+                            d.pendingAction == Remote.STOP -> "Climate stopping…"
+                            climateActive -> "Climate ${units.formatTemp(tempShow)}"
+                            else -> "Climate off"
+                        }
+                        Text(
+                            text = climateLabel,
+                            color = if (climateActive) accent else Silver,
+                            style = statusTextStyle
+                        )
+                        if (showTimer && d.pendingAction == null) {
+                            val m = remSec / 60L
+                            val s = remSec % 60L
+                            Text("·", color = Color(0xFF4F555D), style = statusTextStyle)
+                            Text(
+                                text = "${m}m ${s.toString().padStart(2, '0')}s",
+                                color = accent,
+                                style = statusTextStyle
+                            )
+                        }
+                    }
+                    if (showTimer && d.pendingAction == null) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(accent.copy(alpha = 0.20f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(remFrac)
+                                    .fillMaxHeight()
+                                    .background(accent, RoundedCornerShape(1.dp))
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Quiet single-line feedback / health entry cue (always tappable into Vehicle Health!)
+            if (d.diagnostic != null) {
+                DiagnosticCard(d.diagnostic, onClear = onClearDiagnostic)
+            } else if (d.notice != null) {
+                Text(
+                    d.notice,
+                    color = accent,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clickable(onClick = onClearDiagnostic)
+                )
+            } else if (d.busy != null && d.pendingAction == null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(d.busy, color = Titanium, fontSize = 12.sp)
+                    Text("Cancel", color = Silver, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCancelWork))
+                }
+            } else if (session?.maxedOut == true && climateActive) {
+                Text(
+                    "Max extended · Start vehicle to reset",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else if (cautions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .clip(TrackRadius)
+                        .clickable(onClick = onOpenHealth)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BreathingDot(color = accent, size = 6.dp)
+                    Text(
+                        if (cautions.size == 1) cautions.first() else "${cautions.first()} · +${cautions.size - 1}",
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    ChevronGlyph(color = Titanium, size = 12.dp)
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .clip(TrackRadius)
+                        .clickable(onClick = onOpenHealth)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val healthLine = r.battery12v?.let { "All systems normal · 12V $it%" } ?: "All systems normal"
+                    Text(healthLine, color = Titanium, fontSize = 11.sp)
+                    ChevronGlyph(color = Titanium, size = 12.dp)
+                }
+            }
+        }
+
+        // Modular Primary Controls (1-5 auto-resizing · Long-press any tile to customize)
+        val pinnedHomeControls = remember(prefs.homeControls, d.controls) {
+            effectiveHomeControls(prefs.homeControls, d.controls)
+        }
+        ModularHomeControlRow(
+            controlIds = pinnedHomeControls,
+            d = d,
+            now = now,
+            onLock = onLock,
+            onUnlock = onUnlock,
+            onToggleClimate = onToggleClimate,
+            onLights = onLights,
+            onHorn = onHorn,
+            onToggleCharge = onToggleCharge,
+            onLongPressCustomize = onCustomizeHomeControls
+        )
+
+        // Upfront Compact Temperature Strip (- 78° + · inline +10m · feature icons ›)
+        if (d.controls.climate) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .luxCardSurface(appearance)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FlatStepButton("−", enabled = !isBusy && d.climate.temperature > 62) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTempStep(-1)
+                    }
+                    Text(
+                        units.formatTemp(d.climate.temperature),
+                        color = Platinum,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .widthIn(min = 48.dp)
+                            .clip(TrackRadius)
+                            .clickable(onClick = onOpenClimate)
+                            .padding(vertical = 2.dp)
+                    )
+                    FlatStepButton("+", enabled = !isBusy && d.climate.temperature < 82) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTempStep(1)
+                    }
+                }
+
+                // Inline +10m Extend control in the open center (1:1 v097 luxury pill)
+                if (climateActive && !isBusy) {
+                    val isMax = session?.maxedOut == true
+                    val isArmed = session?.extendedArmed == true
+                    when {
+                        isMax -> Text(
+                            text = "Max",
+                            color = Titanium,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(TrackRadius)
+                                .clickable(onClick = onExtendClimate)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                        isArmed -> Text(
+                            text = "Extended",
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                        else -> Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
+                                .tactileClickable(onClick = onExtendClimate)
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PlusClockGlyph(color = accent, size = 13.dp)
+                            Text(
+                                text = "+10m",
+                                color = accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(ButtonRadius)
+                        .clickable(onClick = onOpenClimate)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val dim = Color(0xFF454B53)
+                    if (d.climate.defrost) FrontDefrostGlyph(color = accent, size = 15.dp)
+                    if (d.controls.rearMirror) RearDefrostGlyph(color = if (d.climate.rearMirrorDefrost) accent else dim, size = 15.dp)
+                    if (d.controls.steeringWheel) SteeringWheelHeatGlyph(color = if (d.climate.steeringWheelHeat) accent else dim, size = 15.dp)
+                    if (d.controls.heat.any { it.isNotEmpty() }) {
+                        val anySeat = d.climate.seats.any { it != 2 }
+                        SeatGlyph(color = if (anySeat) accent else dim, mirror = false, heated = anySeat, size = 15.dp)
+                    }
+                    ChevronGlyph(color = Titanium, size = 13.dp)
+                }
+            }
+        }
+
+        // Modular 1-to-4 Home Presets Grid (1 row default -> 2 rows automatically when Slot 3 or 4 is filled)
+        if (d.controls.climate) {
+            HomePresetsSection(
+                presets = presets,
+                homePresetSlots = homePresetSlots,
+                controls = d.controls,
+                climateActive = climateActive,
+                activePresetId = d.activePresetId,
+                timer = timer,
+                now = now,
+                isBusy = isBusy,
+                onOpenPresets = onOpenPresets,
+                onEditPreset = onEditPreset,
+                onRunPreset = onRunPreset
+            )
+        }
+
+        // Full-Width Pre-Warm Row
+        if (d.controls.climate) {
+            val hasUpcoming = nextScheduleText != "Pre-Warm · Off"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .luxCardSurface(appearance)
+                    .tactileClickable(onClick = onOpenPreWarm)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ClockGlyph(color = if (hasUpcoming) accent else Silver, size = 15.dp)
+                    Text(
+                        nextScheduleText,
+                        color = Platinum,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ChevronGlyph(color = Titanium, size = 13.dp)
+            }
+        }
+    }
+}
+
+// Read sensor updates here so turning the phone only recomposes this card.
+@Composable
+private fun LocationCard(
+    d: Dashboard,
+    location: State<LiveLocationState>,
+    now: Instant,
+    onLights: () -> Unit,
+    onHorn: () -> Unit,
+    onLocationClick: () -> Unit,
+    onOpenSurroundView: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val liveLocation by location
+    val coords = d.effectiveCoords()
+    val bearing = computeVehicleBearing(liveLocation, coords?.first, coords?.second, d.report.observed, now, units.dist)
+    val isBusy = d.busy != null
+    val blocked = d.blocked(now)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "LOCATION",
+                color = Titanium,
+                fontSize = 11.sp,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (d.notice != null) {
+                Text(
+                    d.notice,
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .luxCardSurface(appearance, radiusDp = 12.dp)
+                .perimeterSnakeBorder(active = d.locating, cornerRadius = 12.dp)
+                .tactileClickable(enabled = !d.locating, onClick = onLocationClick)
+                .padding(start = 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "GPS",
+                        color = Titanium,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    val quality = bearing?.quality ?: if (liveLocation.hasPermission) GpsQuality.APPROX else GpsQuality.LOW
+                    GpsBars(quality = quality)
+                    if (bearing?.quality == GpsQuality.LOW) {
+                        Text("Est.", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+                if (bearing != null && !d.locating) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = bearing.distanceLabel,
+                            color = if (bearing.quality == GpsQuality.LOW) Silver else Platinum,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        Text(
+                            text = bearing.cardinal,
+                            color = Titanium,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(bottom = 1.dp)
+                        )
+                    }
+                } else {
+                    val fallback = when {
+                        d.locating -> "Locating vehicle…"
+                        coords != null && !liveLocation.hasPermission -> "Open map · Enable compass"
+                        coords != null -> "Waiting for phone GPS…"
+                        else -> "Authenticate to locate"
+                    }
+                    Text(
+                        text = fallback,
+                        color = Platinum,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IsometricCompass3D(
+                    bearingDeg = bearing?.arrowRotationDeg ?: 0f,
+                    quality = bearing?.quality ?: GpsQuality.LOW,
+                    modifier = Modifier.width(78.dp).height(58.dp)
+                )
+                ExternalLinkGlyph(color = Titanium, size = 13.dp)
+            }
+        }
+
+        // Surround View button tucked cleanly under Location (matches v0.97 mockup 1:1)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 42.dp)
+                .luxCardSurface(appearance)
+                .tactileClickable(onClick = onOpenSurroundView)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Camera360Glyph(color = if (d.svm.snapshot != null || d.svm.busyLabel != null) accent else Silver, size = 16.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        "Surround View",
+                        color = Platinum,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        when {
+                            d.svm.busyLabel != null -> d.svm.busyLabel
+                            d.svm.snapshot != null -> "${d.svm.snapshot.sourceLabel} · 360° ready"
+                            else -> "360° exterior cameras"
+                        },
+                        color = if (d.svm.busyLabel != null) accent else Titanium,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            ChevronGlyph(color = Titanium, size = 13.dp)
+        }
+
+        // Dedicated Find-My-Car Controls (always accessible even when not pinned to Home)
+        if (d.controls.supported) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val lightsPending = d.pendingAction == Remote.LIGHTS
+                val lightsEnabled = !isBusy && Remote.LIGHTS !in blocked
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .luxButtonSurface(appearance, active = lightsPending, radiusDp = 10.dp)
+                        .perimeterSnakeBorder(active = lightsPending, cornerRadius = 10.dp)
+                        .tactileClickable(enabled = lightsEnabled, onClick = onLights)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                ) {
+                    LightsGlyph(
+                        color = if (lightsPending) accent else if (lightsEnabled) Platinum else BrushedSteel,
+                        size = 15.dp
+                    )
+                    Text(
+                        text = if (lightsPending) "Flashing…" else "Flash Lights",
+                        color = if (lightsPending) accent else if (lightsEnabled) Platinum else BrushedSteel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val hornPending = d.pendingAction == Remote.HORN_LIGHTS
+                val hornEnabled = !isBusy && Remote.HORN_LIGHTS !in blocked
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .luxButtonSurface(appearance, active = hornPending, radiusDp = 10.dp)
+                        .perimeterSnakeBorder(active = hornPending, cornerRadius = 10.dp)
+                        .tactileClickable(enabled = hornEnabled, onClick = onHorn)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                ) {
+                    HornGlyph(
+                        color = if (hornPending) accent else if (hornEnabled) Platinum else BrushedSteel,
+                        size = 15.dp
+                    )
+                    Text(
+                        text = if (hornPending) "Honking…" else "Horn & Lights",
+                        color = if (hornPending) accent else if (hornEnabled) Platinum else BrushedSteel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+// --- 2. SMART CHARGING HUB (UNIFIED ANIMATED MIRRORED TWIN-LINE GAUGE + CONFIRMATION MODAL) ---
+
+private data class PendingLimitChange(
+    val mode: String, // "AC" or "DC"
+    val from: Int,
+    val to: Int
+)
+
+@Composable
+private fun ChargingScreen(
+    d: Dashboard,
+    now: Instant,
+    efficiencySummary: EfficiencySummary,
+    odometerMiles: Double?,
+    onBack: () -> Unit,
+    onSync: () -> Unit,
+    onSetLimits: (Int, Int) -> Unit,
+    onToggleTripBoost: () -> Unit,
+    onOpenEfficiency: () -> Unit,
+    onStartCharge: () -> Unit,
+    onStopCharge: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val r = d.report
+    val isBusy = d.busy != null
+    val blocked = d.blocked(now)
+    val climateActive = d.history.climateIlluminated(r, now)
+    val chargingActive = d.history.chargingIlluminated(r, now)
+    val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
+    val flow = r.energyFlowDirection(climateActiveOverride = climateActive)
+    val tone = remember(r, accent) { energyEscalation(r, isEv = true, accent = accent) }
+    val isActivelyCharging = r.pluggedIn == true && chargingActive
+
+    val savedAc = (r.acChargeLimit ?: 80).coerceIn(50, 100)
+    val savedDc = (r.dcChargeLimit ?: 90).coerceIn(50, 100)
+    val isDcPlug = r.isDcPlugged()
+    val activeTarget = if (isDcPlug) savedDc else savedAc
+    val activeModeTag = if (isDcPlug) "DC" else "AC"
+    var pendingChange by remember(r.acChargeLimit, r.dcChargeLimit) { mutableStateOf<PendingLimitChange?>(null) }
+
+    val displayAc = if (pendingChange?.mode == "AC") pendingChange!!.to else savedAc
+    val displayDc = if (pendingChange?.mode == "DC") pendingChange!!.to else savedDc
+    val currentSoc = r.battery ?: 0
+    val projectedRange = remember(r.rangeMiles, r.battery, activeTarget) {
+        if (r.rangeMiles != null && r.battery != null && r.battery!! > 0) {
+            ((r.rangeMiles!!.toFloat() / r.battery!!) * activeTarget).roundToInt()
+        } else null
+    }
+    val formattedRange = r.rangeMiles?.let { units.formatDist(it) } ?: "— ${units.dist.symbol}"
+    val subStatus = when {
+        r.pluggedIn != true && flow == EnergyFlow.DRAINING ->
+            if (r.driving == true) "Draining · Driving" else "Draining · Climate active"
+        r.pluggedIn != true ->
+            if (tone.tag != null && !tone.isCritical) "${tone.tag} · $formattedRange left"
+            else "Unplugged · $formattedRange available"
+        chargingActive ->
+            r.chargeRemainMin?.let { "Charging · ${formatDurationMin(it)} left" } ?: "Charging active · Target $activeTarget%"
+        limitReached ->
+            "Charged to $activeTarget% limit · $formattedRange"
+        else -> "Plugged in · Paused · $formattedRange"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenHeader(
+            title = "Charging",
+            onBack = onBack
+        )
+
+        // Hero SoC + At Target (Progressive Accent Escalation + Limit Reached)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        r.battery?.let { "$it%" } ?: "—%",
+                        color = tone.numColor,
+                        fontSize = 46.sp,
+                        lineHeight = 48.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    if (limitReached) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        ) {
+                            CheckGlyph(color = accent, size = 13.dp)
+                            Text(
+                                "$activeTarget% $activeModeTag",
+                                color = accent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    } else {
+                        Text(
+                            "→ $activeTarget% $activeModeTag",
+                            color = accent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (r.pluggedIn != true && tone.isCritical && tone.tag != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            tone.tag,
+                            color = appearance.accentForeground,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(accent)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                        Text(
+                            "$formattedRange left",
+                            color = accent,
+                            fontSize = 12.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                } else {
+                    Text(
+                        subStatus,
+                        color = if (tone.isLow && !chargingActive) accent else Silver,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("AT $activeModeTag TARGET", color = Titanium, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                Text(
+                    projectedRange?.let { units.formatDist(it) } ?: "— ${units.dist.symbol}",
+                    color = Platinum,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+
+        // Unified Charging & Mirrored Twin-Line Vernier Target Gauge (Upper = AC, Lower = DC)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "CHARGING & LIMITS",
+                    color = Titanium,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    val statusTint = when {
+                        isActivelyCharging -> accent
+                        limitReached -> accent
+                        flow == EnergyFlow.DRAINING -> accent
+                        tone.isLow && r.pluggedIn != true -> accent
+                        else -> Titanium
+                    }
+                    if (limitReached) CheckGlyph(color = statusTint, size = 12.dp)
+                    else BoltGlyph(color = statusTint, size = 11.dp)
+                    Text(
+                        text = when {
+                            isActivelyCharging -> "Active · $activeModeTag"
+                            limitReached -> "Limit reached"
+                            flow == EnergyFlow.DRAINING -> "Draining"
+                            r.pluggedIn == true -> "Paused · Ready"
+                            else -> "Unplugged"
+                        },
+                        color = statusTint,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+
+            MirroredChargeLimitGauge(
+                soc = currentSoc,
+                acLimit = displayAc,
+                dcLimit = displayDc,
+                isCharging = isActivelyCharging,
+                tone = tone,
+                enabled = !isBusy,
+                onRequestChange = { mode, fromVal, toVal ->
+                    if (toVal != fromVal) {
+                        pendingChange = PendingLimitChange(mode = mode, from = fromVal, to = toVal)
+                    }
+                }
+            )
+        }
+
+        // One-Tap Trip Boost · 100%
+        val boostOn = d.tripBoost.active
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance, accentBorder = boostOn, radiusDp = 11.dp)
+                .tactileClickable(enabled = !isBusy, onClick = onToggleTripBoost)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BoltGlyph(color = accent, size = 12.dp)
+                    Text(
+                        "Trip Boost · 100%",
+                        color = if (boostOn) accent else Platinum,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    if (boostOn) "AC set to 100% · Reverts to ${d.tripBoost.revertAcLimit}% at 6:00 AM"
+                    else "One-time 100% top-off · Auto-reverts",
+                    color = Titanium,
+                    fontSize = 11.sp
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(28.dp)
+                    .then(
+                        if (boostOn) Modifier.clip(RoundedCornerShape(6.dp)).background(accent)
+                        else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
+                    )
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (boostOn) "Active" else "Boost",
+                    color = if (boostOn) appearance.accentForeground else Silver,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // 3 Separate Passive Estimate Cards
+        val acDone = r.battery != null && r.battery!! >= savedAc
+        val dcDone = r.battery != null && r.battery!! >= savedDc
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChargeEstimateCard(
+                "LEVEL 2",
+                if (acDone) "Done" else formatDurationMin(r.chargeEstL2Min),
+                Modifier.weight(1f),
+                valueColor = if (acDone) accent else Platinum
+            )
+            ChargeEstimateCard(
+                "DC FAST",
+                if (dcDone) "Done" else formatDurationMin(r.chargeEstDcMin),
+                Modifier.weight(1f),
+                valueColor = if (dcDone) accent else Platinum
+            )
+            ChargeEstimateCard(
+                "PLUG",
+                if (r.pluggedIn == true) "Connected" else "Unplugged",
+                Modifier.weight(1f),
+                valueColor = if (r.pluggedIn == true) accent else Silver
+            )
+        }
+
+        // Compact Living Efficiency Card (placed directly above Start / Stop Charging CTA per v097 mockup)
+        CompactEfficiencyCard(
+            d = d,
+            summary = efficiencySummary,
+            odometerMiles = odometerMiles,
+            onClick = onOpenEfficiency
+        )
+
+        // Start / Stop Charging Primary Button (calm matte disabled state when charge limit is reached)
+        val chargePending = d.pendingAction == Remote.CHARGE_START || d.pendingAction == Remote.CHARGE_STOP
+        val canToggleCharge = !isBusy && (
+            (chargingActive && Remote.CHARGE_STOP !in blocked) ||
+                (!chargingActive && r.pluggedIn == true && !limitReached && Remote.CHARGE_START !in blocked)
+            )
+        val ctaAccentFill = !chargePending && !chargingActive && r.pluggedIn == true && !limitReached && canToggleCharge
+        val ctaTextColor = when {
+            chargePending -> accent
+            chargingActive -> Platinum
+            ctaAccentFill -> appearance.accentForeground
+            limitReached -> Titanium
+            else -> Color(0xFF5C626B)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .then(
+                    when {
+                        chargePending -> Modifier.clip(appearance.buttonRadius).background(PendingSurface)
+                        ctaAccentFill -> Modifier.clip(appearance.buttonRadius).background(accent)
+                        chargingActive -> Modifier.luxButtonSurface(appearance, active = true)
+                        else -> Modifier.luxCardSurface(appearance, radiusDp = appearance.buttonRadiusDp)
+                    }
+                )
+                .perimeterSnakeBorder(active = chargePending, cornerRadius = appearance.buttonRadiusDp)
+                .tactileClickable(enabled = canToggleCharge) {
+                    if (chargingActive) onStopCharge() else onStartCharge()
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            if (limitReached && !chargePending) {
+                CheckGlyph(color = accent, size = 14.dp)
+            } else {
+                BoltGlyph(color = ctaTextColor, size = 14.dp)
+            }
+            Text(
+                when {
+                    d.pendingAction == Remote.CHARGE_START -> "Starting…"
+                    d.pendingAction == Remote.CHARGE_STOP -> "Stopping…"
+                    chargingActive -> "Stop Charging"
+                    limitReached -> "Charge limit reached"
+                    r.pluggedIn == true -> "Start Charging"
+                    else -> "Plug in to charge"
+                },
+                color = ctaTextColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+
+    // Confirmation Modal before saving AC / DC charge limit change
+    pendingChange?.let { pend ->
+        val pendEstRange = if (r.rangeMiles != null && r.battery != null && r.battery!! > 0) {
+            ((r.rangeMiles!!.toFloat() / r.battery!!) * pend.to).roundToInt()
+        } else null
+        AlertDialog(
+            onDismissRequest = { pendingChange = null },
+            containerColor = Color(0xFF131519),
+            titleContentColor = Platinum,
+            textContentColor = Silver,
+            shape = PanelRadius,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .luxButtonSurface(appearance, active = false, radiusDp = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BoltGlyph(color = accent, size = 16.dp)
+                    }
+                    Text(
+                        "Change ${pend.mode} charge limit?",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Update ${if (pend.mode == "AC") "AC (Home / Level 2)" else "DC Fast Charge"} limit on ${d.car.name}.",
+                        color = Titanium,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xB808090C))
+                            .border(1.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "${pend.from}%",
+                                color = Titanium,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Text("→", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${pend.to}%",
+                                color = accent,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                        if (pendEstRange != null) {
+                            Text(
+                                "~${units.formatDist(pendEstRange)}",
+                                color = Silver,
+                                fontSize = 12.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nextAc = if (pend.mode == "AC") pend.to else savedAc
+                        val nextDc = if (pend.mode == "DC") pend.to else savedDc
+                        pendingChange = null
+                        onSetLimits(nextAc, nextDc)
+                    },
+                    shape = appearance.buttonRadius,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = appearance.accentForeground
+                    )
+                ) {
+                    Text("Accept", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingChange = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Silver)
+                ) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChargeEstimateCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Platinum
+) {
+    val appearance = LocalAppearance.current
+    Column(
+        modifier = modifier
+            .luxCardSurface(appearance, radiusDp = 9.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(label, color = Titanium, fontSize = 10.sp, letterSpacing = 1.0.sp)
+        Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
+
+/**
+ * Unified Animated Mirrored Twin-Line Vernier Charge Limit Gauge (1:1 v097 mockup):
+ * - Upper half = AC LIMIT + upper diamond (stem y=30..46, diamond y=17..33)
+ * - Lower half = DC LIMIT + mirrored lower diamond (stem y=50..66, diamond y=63..79)
+ * - Tight 4px separation between AC (y=41) and DC (y=50) bars — two halves of the same coin
+ * - Option 1 active charging wave: translucent accent base (0.44) + bright Platinum-white gliding wave + crisp white frontier bead
+ * - Split-hemisphere drag dims the opposite half (0.34) and snaps in Genesis API 10% increments (50..100%)
+ */
+@Composable
+private fun MirroredChargeLimitGauge(
+    soc: Int,
+    acLimit: Int,
+    dcLimit: Int,
+    isCharging: Boolean,
+    tone: EnergyEscalation,
+    enabled: Boolean,
+    onRequestChange: (mode: String, from: Int, to: Int) -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val accentBright = appearance.accentBright
+    val smooth = appearance.motionMode == MotionMode.SMOOTH
+    val haptic = LocalHapticFeedback.current
+
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var heightPx by remember { mutableFloatStateOf(1f) }
+    var dragMode by remember { mutableStateOf<String?>(null) }
+    var dragValue by remember { mutableStateOf<Int?>(null) }
+
+    val displayAc = if (dragMode == "AC" && dragValue != null) dragValue!! else acLimit
+    val displayDc = if (dragMode == "DC" && dragValue != null) dragValue!! else dcLimit
+
+    val savedAcState by rememberUpdatedState(acLimit)
+    val savedDcState by rememberUpdatedState(dcLimit)
+    val requestCb by rememberUpdatedState(onRequestChange)
+
+    val wavePhase = if (isCharging && smooth) {
+        val transition = rememberInfiniteTransition(label = "mirroredChargeWave")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "waveProgress"
+        )
+        anim
+    } else 0f
+
+    val breatheAlpha = if (tone.isCritical && !isCharging && smooth) {
+        val transition = rememberInfiniteTransition(label = "mirroredCriticalBreathe")
+        val anim by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.42f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "criticalAlpha"
+        )
+        anim
+    } else 1f
+
+    fun valueForX(x: Float): Int {
+        val pad = widthPx * (14f / 330f)
+        val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
+        val rawPct = (((x - pad) / usable) * 100f).coerceIn(50f, 100f)
+        return ((rawPct / 10f).roundToInt() * 10).coerceIn(50, 100)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .luxCardSurface(appearance, accentBorder = isCharging, radiusDp = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp)
+                .onSizeChanged {
+                    widthPx = it.width.toFloat().coerceAtLeast(1f)
+                    heightPx = it.height.toFloat().coerceAtLeast(1f)
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        val mode = if (offset.y < heightPx / 2f) "AC" else "DC"
+                        val next = valueForX(offset.x)
+                        val fromVal = if (mode == "AC") savedAcState else savedDcState
+                        if (next != fromVal) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            requestCb(mode, fromVal, next)
+                        }
+                    }
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val mode = if (offset.y < heightPx / 2f) "AC" else "DC"
+                            val next = valueForX(offset.x)
+                            dragMode = mode
+                            dragValue = next
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val next = valueForX(change.position.x)
+                            if (next != dragValue) {
+                                dragValue = next
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onDragEnd = {
+                            val mode = dragMode
+                            val finalVal = dragValue
+                            dragMode = null
+                            dragValue = null
+                            if (mode != null && finalVal != null) {
+                                val fromVal = if (mode == "AC") savedAcState else savedDcState
+                                if (finalVal != fromVal) {
+                                    requestCb(mode, fromVal, finalVal)
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            dragMode = null
+                            dragValue = null
+                        }
+                    )
+                }
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / 330f
+                val sy = size.height / 96f
+                val pad = 14f * sx
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                fun xFor(pct: Int) = pad + usable * (pct.coerceIn(0, 100) / 100f)
+
+                val socX = xFor(soc)
+                val acX = xFor(displayAc)
+                val dcX = xFor(displayDc)
+                val barH = 5f * sy
+                val corner = CornerRadius(2.5f * sx, 2.5f * sy)
+
+                val acAlpha = if (dragMode == "DC") 0.34f else 1f
+                val dcAlpha = if (dragMode == "AC") 0.34f else 1f
+                val idleBarColor = tone.barColor.copy(alpha = tone.barColor.alpha * breatheAlpha)
+
+                // Helper paints for crisp native canvas text labels
+                fun makePaint(color: Color, sizeSp: Float, bold: Boolean, align: android.graphics.Paint.Align): android.graphics.Paint =
+                    android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        this.color = color.toArgb()
+                        textSize = sizeSp * sy
+                        textAlign = align
+                        letterSpacing = if (sizeSp <= 11.2f) 0.12f else 0f
+                        typeface = android.graphics.Typeface.create(
+                            android.graphics.Typeface.DEFAULT,
+                            if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+                        )
+                    }
+
+                // === UPPER HALF: AC ===
+                val acAccent = accent.copy(alpha = acAlpha)
+                val acMuted = Titanium.copy(alpha = acAlpha)
+                val acTickInactive = Color(0xFF464C54).copy(alpha = acAlpha)
+
+                // "AC LIMIT" label (top-left)
+                val acPrefixPaint = makePaint(acAccent, 11f, true, android.graphics.Paint.Align.LEFT)
+                val acSuffixPaint = makePaint(acMuted, 11f, false, android.graphics.Paint.Align.LEFT)
+                drawContext.canvas.nativeCanvas.drawText("AC ", pad, 28f * sy, acPrefixPaint)
+                val acPrefixW = acPrefixPaint.measureText("AC ")
+                drawContext.canvas.nativeCanvas.drawText("LIMIT", pad + acPrefixW, 28f * sy, acSuffixPaint)
+
+                // Upper 10% snapping ticks (50..100%)
+                for (pt in 50..100 step 10) {
+                    val tx = xFor(pt)
+                    val isAct = pt == displayAc
+                    drawLine(
+                        color = if (isAct) acAccent else acTickInactive,
+                        start = Offset(tx, 35f * sy),
+                        end = Offset(tx, 39f * sy),
+                        strokeWidth = (if (isAct) 2.0f else 1.15f) * sx
+                    )
+                }
+
+                // Upper AC bar (y = 41..46)
+                val acY = 41f * sy
+                drawRoundRect(Color(0xFF23272D).copy(alpha = acAlpha), Offset(pad, acY), Size(usable, barH), corner)
+                drawRoundRect(
+                    (if (isCharging) Color(0xFF343840) else Color(0xFF4A5059)).copy(alpha = acAlpha),
+                    Offset(pad, acY),
+                    Size((acX - pad).coerceAtLeast(0f), barH),
+                    corner
+                )
+                if (isCharging) {
+                    // Option 1: Deep translucent accent fill + high-contrast white gliding wave + crisp white frontier bead
+                    drawRoundRect(
+                        accent.copy(alpha = 0.44f * acAlpha),
+                        Offset(pad, acY),
+                        Size((socX - pad).coerceAtLeast(0f), barH),
+                        corner
+                    )
+                    val targetW = (acX - pad).coerceAtLeast(0f)
+                    if (targetW > 2f && smooth) {
+                        val acClip = Path().apply {
+                            addRoundRect(RoundRect(pad, acY, pad + targetW, acY + barH, corner))
+                        }
+                        clipPath(acClip) {
+                            val waveW = 92f * sx
+                            val travel = usable + waveW
+                            val startX = pad - waveW + travel * wavePhase
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.32f to accentBright.copy(alpha = 0.72f * acAlpha),
+                                    0.56f to Color.White.copy(alpha = 0.98f * acAlpha),
+                                    0.78f to accentBright.copy(alpha = 0.65f * acAlpha),
+                                    1.00f to Color.Transparent,
+                                    startX = startX,
+                                    endX = startX + waveW
+                                ),
+                                topLeft = Offset(startX, acY),
+                                size = Size(waveW, barH)
+                            )
+                        }
+                    }
+                    // Crisp white frontier bead marking exact live SoC
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.95f * acAlpha),
+                        topLeft = Offset((socX - 3f * sx).coerceAtLeast(pad), 40.5f * sy),
+                        size = Size(4f * sx, 6f * sy),
+                        cornerRadius = CornerRadius(2f * sx, 2f * sy)
+                    )
+                } else {
+                    drawRoundRect(
+                        idleBarColor.copy(alpha = idleBarColor.alpha * acAlpha),
+                        Offset(pad, acY),
+                        Size((socX - pad).coerceAtLeast(0f), barH),
+                        corner
+                    )
+                }
+
+                // Upper AC stem + tight upper diamond
+                drawLine(acAccent, Offset(acX, 30f * sy), Offset(acX, 46f * sy), strokeWidth = 2.2f * sx)
+                val acDiamond = Path().apply {
+                    moveTo(acX, 17f * sy)
+                    lineTo(acX + 7f * sx, 25f * sy)
+                    lineTo(acX, 33f * sy)
+                    lineTo(acX - 7f * sx, 25f * sy)
+                    close()
+                }
+                drawPath(acDiamond, acAccent)
+                val acValPaint = makePaint(acAccent, 12f, true, android.graphics.Paint.Align.RIGHT)
+                val acLabelX = (acX - 13f * sx).coerceAtLeast(92f * sx)
+                drawContext.canvas.nativeCanvas.drawText("$displayAc%", acLabelX, 29f * sy, acValPaint)
+
+                // === LOWER HALF: DC (Mirrored) ===
+                val dcAccent = accent.copy(alpha = dcAlpha)
+                val dcMuted = Titanium.copy(alpha = dcAlpha)
+                val dcTickInactive = Color(0xFF464C54).copy(alpha = dcAlpha)
+
+                val dcY = 50f * sy
+                drawRoundRect(Color(0xFF23272D).copy(alpha = dcAlpha), Offset(pad, dcY), Size(usable, barH), corner)
+                drawRoundRect(
+                    Color(0xFF4A5059).copy(alpha = dcAlpha),
+                    Offset(pad, dcY),
+                    Size((dcX - pad).coerceAtLeast(0f), barH),
+                    corner
+                )
+                drawRoundRect(
+                    (if (isCharging) Platinum else idleBarColor).copy(alpha = (if (isCharging) 1f else idleBarColor.alpha) * dcAlpha),
+                    Offset(pad, dcY),
+                    Size((socX - pad).coerceAtLeast(0f), barH),
+                    corner
+                )
+
+                // Lower 10% snapping ticks (50..100%)
+                for (pt in 50..100 step 10) {
+                    val tx = xFor(pt)
+                    val isAct = pt == displayDc
+                    drawLine(
+                        color = if (isAct) dcAccent else dcTickInactive,
+                        start = Offset(tx, 57f * sy),
+                        end = Offset(tx, 61f * sy),
+                        strokeWidth = (if (isAct) 2.0f else 1.15f) * sx
+                    )
+                }
+
+                // Lower DC stem + mirrored tight lower diamond
+                drawLine(dcAccent, Offset(dcX, 50f * sy), Offset(dcX, 66f * sy), strokeWidth = 2.2f * sx)
+                val dcDiamond = Path().apply {
+                    moveTo(dcX, 63f * sy)
+                    lineTo(dcX + 7f * sx, 71f * sy)
+                    lineTo(dcX, 79f * sy)
+                    lineTo(dcX - 7f * sx, 71f * sy)
+                    close()
+                }
+                drawPath(dcDiamond, dcAccent)
+                val dcValPaint = makePaint(dcAccent, 12f, true, android.graphics.Paint.Align.RIGHT)
+                val dcLabelX = (dcX - 13f * sx).coerceAtLeast(92f * sx)
+                drawContext.canvas.nativeCanvas.drawText("$displayDc%", dcLabelX, 75f * sy, dcValPaint)
+
+                // "DC LIMIT" label (bottom-left)
+                val dcPrefixPaint = makePaint(dcAccent, 11f, true, android.graphics.Paint.Align.LEFT)
+                val dcSuffixPaint = makePaint(dcMuted, 11f, false, android.graphics.Paint.Align.LEFT)
+                drawContext.canvas.nativeCanvas.drawText("DC ", pad, 75f * sy, dcPrefixPaint)
+                val dcPrefixW = dcPrefixPaint.measureText("DC ")
+                drawContext.canvas.nativeCanvas.drawText("LIMIT", pad + dcPrefixW, 75f * sy, dcSuffixPaint)
+            }
+        }
+    }
+}
+
+// --- 3. PASSIVE TOP-DOWN VEHICLE HEALTH SCREEN (1:1 v092 — EXACT-ANCHORED 45° LEADERS, 4 TIRES, TWIN HEADLIGHTS, 3 CARDS) ---
+
+@Composable
+private fun VehicleHealthScreen(
+    d: Dashboard,
+    now: Instant,
+    liveLocation: State<LiveLocationState>,
+    onBack: () -> Unit,
+    onSync: () -> Unit,
+    onLights: () -> Unit,
+    onHorn: () -> Unit,
+    onLocationClick: () -> Unit,
+    onOpenSurroundView: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val accentDeep = appearance.accentDeep
+    val units = LocalUnits.current
+    val r = d.report
+    val isBusy = d.busy != null
+    val cautions = remember(r, units) { buildHealthCautions(r, units) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ScreenHeader(
+            title = "Vehicle Status",
+            onBack = onBack,
+            trailing = {
+                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                    SyncGlyph(color = if (d.syncing) accent else Titanium, spinning = d.syncing)
+                }
+            }
+        )
+
+        // Compact Top-Down Blueprint sized so Status + Auxiliary Cards + Location fit on one screen without scrolling
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(242.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val canvasW = maxWidth
+            val canvasH = maxHeight
+            val flWarn = r.tireWarnings.getOrNull(0) == true
+            val frWarn = r.tireWarnings.getOrNull(1) == true
+            val rlWarn = r.tireWarnings.getOrNull(2) == true
+            val rrWarn = r.tireWarnings.getOrNull(3) == true
+            val flWin = r.windowsOpen.getOrNull(0) == true
+            val frWin = r.windowsOpen.getOrNull(1) == true
+            val rlWin = r.windowsOpen.getOrNull(2) == true
+            val rrWin = r.windowsOpen.getOrNull(3) == true
+            val anyRightWin = frWin || rrWin
+            val anyLeftWin = flWin || rlWin
+
+            Canvas(Modifier.fillMaxSize()) {
+                val scale = minOf(size.width / 350f, size.height / 364f)
+                val ox = (size.width - 350f * scale) / 2f
+                val oy = (size.height - 364f * scale) / 2f
+                fun px(x: Float) = ox + x * scale
+                fun py(y: Float) = oy + y * scale
+
+                val leaderStroke = Stroke(width = 1.35f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                fun drawTireLeader(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, warn: Boolean) {
+                    val c = if (warn) accent else BrushedSteel
+                    val dotC = if (warn) accent else Color(0xFF5C626B)
+                    val path = Path().apply {
+                        moveTo(px(x1), py(y1))
+                        lineTo(px(x2), py(y2))
+                        lineTo(px(x3), py(y2))
+                    }
+                    drawPath(path, c, style = leaderStroke)
+                    drawCircle(dotC, radius = 2.6f * scale, center = Offset(px(x1), py(y1)))
+                }
+
+                // 45° Tire Leader Lines (exact v092 coordinates)
+                drawTireLeader(118f, 92f, 98f, 72f, 85f, flWarn)
+                drawTireLeader(232f, 92f, 252f, 72f, 265f, frWarn)
+                drawTireLeader(118f, 260f, 98f, 280f, 85f, rlWarn)
+                drawTireLeader(232f, 260f, 252f, 280f, 265f, rrWarn)
+
+                // Window-open leader lines (only when a window is open)
+                if (anyRightWin) {
+                    val wy = if (frWin) 168f else 222f
+                    val path = Path().apply {
+                        moveTo(px(223f), py(wy))
+                        lineTo(px(244f), py(wy - 21f))
+                        lineTo(px(256f), py(wy - 21f))
+                    }
+                    drawPath(path, accent, style = leaderStroke)
+                    drawCircle(accent, radius = 2.8f * scale, center = Offset(px(223f), py(wy)))
+                }
+                if (anyLeftWin) {
+                    val wy = if (flWin) 168f else 222f
+                    val path = Path().apply {
+                        moveTo(px(127f), py(wy))
+                        lineTo(px(106f), py(wy - 21f))
+                        lineTo(px(94f), py(wy - 21f))
+                    }
+                    drawPath(path, accent, style = leaderStroke)
+                    drawCircle(accent, radius = 2.8f * scale, center = Offset(px(127f), py(wy)))
+                }
+
+                // Tailgate open drop line
+                if (r.trunkOpen == true) {
+                    drawLine(accent, Offset(px(175f), py(332f)), Offset(px(175f), py(346f)), strokeWidth = 1.4f * scale)
+                }
+
+                // 4 Rounded Tires
+                val tireCorner = CornerRadius(3f * scale, 3f * scale)
+                drawRoundRect(if (flWarn) accent else Color(0xFF262A30), Offset(px(118f), py(70f)), Size(9f * scale, 44f * scale), tireCorner)
+                drawRoundRect(if (frWarn) accent else Color(0xFF262A30), Offset(px(223f), py(70f)), Size(9f * scale, 44f * scale), tireCorner)
+                drawRoundRect(if (rlWarn) accent else Color(0xFF262A30), Offset(px(118f), py(238f)), Size(9f * scale, 44f * scale), tireCorner)
+                drawRoundRect(if (rrWarn) accent else Color(0xFF262A30), Offset(px(223f), py(238f)), Size(9f * scale, 44f * scale), tireCorner)
+
+                // Side Mirrors (filled #121416, stroked #393D42)
+                val leftMirror = Path().apply {
+                    moveTo(px(126f), py(112f))
+                    cubicTo(px(117f), py(112f), px(110f), py(117f), px(109f), py(122f))
+                    cubicTo(px(108f), py(125f), px(112f), py(127f), px(118f), py(125f))
+                    lineTo(px(126f), py(121f))
+                }
+                val rightMirror = Path().apply {
+                    moveTo(px(224f), py(112f))
+                    cubicTo(px(233f), py(112f), px(240f), py(117f), px(241f), py(122f))
+                    cubicTo(px(242f), py(125f), px(238f), py(127f), px(232f), py(125f))
+                    lineTo(px(224f), py(121f))
+                }
+                drawPath(leftMirror, Color(0xFF121416))
+                drawPath(leftMirror, BrushedSteel, style = Stroke(width = 1.4f * scale, cap = StrokeCap.Round))
+                drawPath(rightMirror, Color(0xFF121416))
+                drawPath(rightMirror, BrushedSteel, style = Stroke(width = 1.4f * scale, cap = StrokeCap.Round))
+
+                // Sculpted Top-Down GV70 Chassis (filled #111316, stroked #393D42)
+                val chassis = Path().apply {
+                    moveTo(px(175f), py(18f))
+                    cubicTo(px(195f), py(18f), px(212f), py(24f), px(222f), py(35f))
+                    cubicTo(px(229f), py(45f), px(231f), py(60f), px(231f), py(82f))
+                    lineTo(px(230f), py(268f))
+                    cubicTo(px(230f), py(296f), px(223f), py(315f), px(211f), py(324f))
+                    cubicTo(px(199f), py(331f), px(187f), py(334f), px(175f), py(334f))
+                    cubicTo(px(163f), py(334f), px(151f), py(331f), px(139f), py(324f))
+                    cubicTo(px(127f), py(315f), px(120f), py(296f), px(120f), py(268f))
+                    lineTo(px(119f), py(82f))
+                    cubicTo(px(119f), py(60f), px(121f), py(45f), px(128f), py(35f))
+                    cubicTo(px(138f), py(24f), px(155f), py(18f), px(175f), py(18f))
+                    close()
+                }
+                drawPath(chassis, Color(0xFF111316))
+                drawPath(chassis, BrushedSteel, style = Stroke(width = 1.5f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                // Signature Genesis Dynamic Accent Front Headlight Motifs
+                drawLine(accent, Offset(px(130f), py(33f)), Offset(px(147f), py(27f)), strokeWidth = 1.5f * scale, cap = StrokeCap.Round)
+                drawLine(accent, Offset(px(220f), py(33f)), Offset(px(203f), py(27f)), strokeWidth = 1.5f * scale, cap = StrokeCap.Round)
+
+                // Hood & Panoramic Glass Roof
+                val hood = Path().apply {
+                    moveTo(px(134f), py(106f))
+                    quadraticTo(px(175f), py(91f), px(216f), py(106f))
+                }
+                drawPath(hood, Hairline, style = Stroke(width = 1.3f * scale, cap = StrokeCap.Round))
+                val roof = Path().apply {
+                    moveTo(px(139f), py(114f))
+                    quadraticTo(px(175f), py(103f), px(211f), py(114f))
+                    lineTo(px(208f), py(268f))
+                    quadraticTo(px(175f), py(280f), px(142f), py(268f))
+                    close()
+                }
+                drawPath(roof, Color(0xFF131518))
+                drawPath(roof, Color(0xFF24282E), style = Stroke(width = 1.15f * scale))
+
+                // 4 Window Edge Strips (accented when open)
+                drawLine(if (flWin) accent else BrushedSteel, Offset(px(128f), py(126f)), Offset(px(128f), py(186f)), strokeWidth = (if (flWin) 3.6f else 2f) * scale, cap = StrokeCap.Round)
+                drawLine(if (frWin) accent else BrushedSteel, Offset(px(222f), py(126f)), Offset(px(222f), py(186f)), strokeWidth = (if (frWin) 3.6f else 2f) * scale, cap = StrokeCap.Round)
+                drawLine(if (rlWin) accent else BrushedSteel, Offset(px(128f), py(196f)), Offset(px(128f), py(250f)), strokeWidth = (if (rlWin) 3.6f else 2f) * scale, cap = StrokeCap.Round)
+                drawLine(if (rrWin) accent else BrushedSteel, Offset(px(222f), py(196f)), Offset(px(222f), py(250f)), strokeWidth = (if (rrWin) 3.6f else 2f) * scale, cap = StrokeCap.Round)
+
+                // Tailgate Seam
+                val tailSeam = Path().apply {
+                    moveTo(px(140f), py(323f))
+                    quadraticTo(px(175f), py(335f), px(210f), py(323f))
+                }
+                drawPath(tailSeam, if (r.trunkOpen == true) accent else BrushedSteel, style = Stroke(width = (if (r.trunkOpen == true) 3.6f else 1.8f) * scale, cap = StrokeCap.Round))
+            }
+
+            // Compute exact DP anchors matching the 350x364 canvas scaling so text NEVER drifts from leader tips
+            val scaleDp = minOf(canvasW.value / 350f, canvasH.value / 364f)
+            val oxDp = (canvasW.value - 350f * scaleDp) / 2f
+            val oyDp = (canvasH.value - 364f * scaleDp) / 2f
+
+            // FL & RL right-aligned to x=78
+            val leftColWidth = (oxDp + 78f * scaleDp).coerceAtLeast(64f).dp
+            val rightColStart = (oxDp + 272f * scaleDp).dp
+
+            TireCallout(
+                code = "FL",
+                psi = r.tirePsi.getOrNull(0),
+                warning = flWarn,
+                lampKnown = r.tireLampKnown.getOrNull(0) == true,
+                alignEnd = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .width(leftColWidth)
+                    .offset(y = (oyDp + 52f * scaleDp).dp)
+            )
+            TireCallout(
+                code = "FR",
+                psi = r.tirePsi.getOrNull(1),
+                warning = frWarn,
+                lampKnown = r.tireLampKnown.getOrNull(1) == true,
+                alignEnd = false,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = rightColStart, y = (oyDp + 52f * scaleDp).dp)
+            )
+            TireCallout(
+                code = "RL",
+                psi = r.tirePsi.getOrNull(2),
+                warning = rlWarn,
+                lampKnown = r.tireLampKnown.getOrNull(2) == true,
+                alignEnd = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .width(leftColWidth)
+                    .offset(y = (oyDp + 260f * scaleDp).dp)
+            )
+            TireCallout(
+                code = "RR",
+                psi = r.tirePsi.getOrNull(3),
+                warning = rrWarn,
+                lampKnown = r.tireLampKnown.getOrNull(3) == true,
+                alignEnd = false,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = rightColStart, y = (oyDp + 260f * scaleDp).dp)
+            )
+
+            if (anyRightWin) {
+                val wy = if (frWin) 136f else 190f
+                Text(
+                    "Window\nopen",
+                    color = accent,
+                    fontSize = 13.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = (oxDp + 263f * scaleDp).dp, y = (oyDp + wy * scaleDp).dp)
+                )
+            }
+            if (anyLeftWin) {
+                val wy = if (flWin) 136f else 190f
+                Text(
+                    "Window\nopen",
+                    color = accent,
+                    fontSize = 13.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .width((oxDp + 87f * scaleDp).coerceAtLeast(60f).dp)
+                        .offset(y = (oyDp + wy * scaleDp).dp)
+                )
+            }
+            if (r.trunkOpen == true) {
+                Text(
+                    "Tailgate open",
+                    color = accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (oyDp + 346f * scaleDp).dp)
+                )
+            }
+        }
+
+        // Centered, Tight, Text-Only Stacked Caution List (kept tight under the car schematic)
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+        ) {
+            if (cautions.isEmpty()) {
+                Text(
+                    r.battery12v?.let { "All systems normal · 12V $it%" } ?: "All systems normal",
+                    color = Titanium,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                cautions.forEach { issue ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(accent))
+                        Text(
+                            text = issue,
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3 Equal-Height Passive Auxiliary Health Cards (12V Aux w/ aligned micro bar · Key Fob · Fluids)
+        val auxLabelStyle = LocalTextStyle.current.copy(fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 1.0.sp)
+        val auxValueStyle = LocalTextStyle.current.copy(
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum"
+        )
+        val auxSubStyle = LocalTextStyle.current.copy(fontSize = 10.sp, lineHeight = 14.sp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val auxPct = r.battery12v
+            val auxLow = auxPct != null && auxPct < 65
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .luxCardSurface(appearance)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("12V AUX", color = Titanium, style = auxLabelStyle)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    auxPct?.let { "$it%" } ?: "—",
+                    color = if (auxLow) accent else Platinum,
+                    style = auxValueStyle
+                )
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(Hairline)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(((auxPct ?: 0) / 100f).coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .background(if (auxLow) accent else accentDeep)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .luxCardSurface(appearance)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("KEY FOB", color = Titanium, style = auxLabelStyle)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when (r.keyFobLow) {
+                        true -> "Low"
+                        false -> "OK"
+                        null -> "—"
+                    },
+                    color = if (r.keyFobLow == true) accent else Platinum,
+                    style = auxValueStyle
+                )
+                Spacer(Modifier.height(3.dp))
+                Text("Smart key", color = Titanium, style = auxSubStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            val fluidWarn = r.washerFluidLow == true || r.brakeFluidWarning == true
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .luxCardSurface(appearance)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("FLUIDS", color = Titanium, style = auxLabelStyle)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when {
+                        fluidWarn -> "Check"
+                        r.washerFluidLow == false || r.brakeFluidWarning == false -> "OK"
+                        else -> "—"
+                    },
+                    color = if (fluidWarn) accent else Platinum,
+                    style = auxValueStyle
+                )
+                Spacer(Modifier.height(3.dp))
+                Text("Washer · Brake", color = Titanium, style = auxSubStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        // Relocated Location Section (GPS Compass + Surround View + Dedicated Flash Lights / Horn & Lights)
+        Spacer(Modifier.height(2.dp))
+        LocationCard(
+            d = d,
+            location = liveLocation,
+            now = now,
+            onLights = onLights,
+            onHorn = onHorn,
+            onLocationClick = onLocationClick,
+            onOpenSurroundView = onOpenSurroundView
+        )
+    }
+}
+
+@Composable
+private fun TireCallout(
+    code: String,
+    psi: Int?,
+    warning: Boolean,
+    lampKnown: Boolean,
+    alignEnd: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalAppearance.current.accent
+    val units = LocalUnits.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
+    ) {
+        Text(
+            text = code,
+            color = if (warning) accent else Titanium,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp
+        )
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            when {
+                psi != null -> {
+                    val (pNum, pUnit) = units.formatPressure(psi)
+                    Text(
+                        text = pNum,
+                        color = if (warning) accent else Platinum,
+                        fontSize = 19.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = pUnit,
+                        color = if (warning) accent else Titanium,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(bottom = 1.dp)
+                    )
+                }
+                warning -> {
+                    Text(
+                        text = "Low",
+                        color = accent,
+                        fontSize = 16.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                lampKnown -> {
+                    Text(
+                        text = "OK",
+                        color = Platinum,
+                        fontSize = 16.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                else -> {
+                    Text(
+                        text = "—",
+                        color = Titanium,
+                        fontSize = 19.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassiveStatColumn(label: String, value: String, accent: Boolean = false) {
+    val accentColor = LocalAppearance.current.accent
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = Titanium, fontSize = 10.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+        Text(
+            value,
+            color = if (accent) accentColor else Platinum,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum")
+        )
+    }
+}
+
+// --- 4. CABIN CLIMATE & EXTENDED RUNTIME (CAPABILITY-DRIVEN SEATS) ---
+
+@Composable
+private fun ClimateScreen(
+    d: Dashboard,
+    now: Instant,
+    onBack: () -> Unit,
+    onSaveAsPreset: () -> Unit,
+    onUpdateClimate: (Climate) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val c = d.climate
+    val isBusy = d.busy != null
+    val blocked = d.blocked(now)
+    val climateActive = d.history.climateIlluminated(d.report, now)
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenHeader(
+            title = "Cabin Climate",
+            onBack = onBack,
+            trailing = {
+                HeaderIconButton(enabled = true, onClick = onSaveAsPreset, label = "Save preset") {
+                    BookmarkGlyph(color = Silver)
+                }
+            }
+        )
+
+        // Temperature Readout + 62-82°F Precision Ruler in luxury card
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FlatStepButton("−", size = 44.dp, enabled = !isBusy && c.temperature > 62) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateClimate(c.copy(temperature = c.temperature - 1))
+                }
+                Text(
+                    units.formatTemp(c.temperature),
+                    color = Platinum,
+                    fontSize = 46.sp,
+                    lineHeight = 48.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                FlatStepButton("+", size = 44.dp, enabled = !isBusy && c.temperature < 82) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateClimate(c.copy(temperature = c.temperature + 1))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .luxCardSurface(appearance)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                TemperatureRuler(
+                    temperature = c.temperature,
+                    enabled = !isBusy,
+                    onTemperatureChange = { next ->
+                        if (next != c.temperature) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateClimate(c.copy(temperature = next))
+                        }
+                    }
+                )
+            }
+        }
+
+        // 3 Flat Matte ISO Climate Controls (capability-gated)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FlatControlTile(
+                label = "Front",
+                active = c.defrost,
+                enabled = !isBusy,
+                accentActive = true,
+                onClick = { onUpdateClimate(c.copy(defrost = !c.defrost)) },
+                modifier = Modifier.weight(1f).height(66.dp)
+            ) { tint -> FrontDefrostGlyph(color = tint) }
+
+            FlatControlTile(
+                label = "Rear & Mirrors",
+                active = c.rearMirrorDefrost && d.controls.rearMirror,
+                enabled = !isBusy && d.controls.rearMirror,
+                accentActive = true,
+                onClick = { onUpdateClimate(c.copy(rearMirrorDefrost = !c.rearMirrorDefrost)) },
+                modifier = Modifier.weight(1f).height(66.dp)
+            ) { tint -> RearDefrostGlyph(color = tint) }
+
+            FlatControlTile(
+                label = "Wheel",
+                active = c.steeringWheelHeat && d.controls.steeringWheel,
+                enabled = !isBusy && d.controls.steeringWheel,
+                accentActive = true,
+                onClick = { onUpdateClimate(c.copy(steeringWheelHeat = !c.steeringWheelHeat)) },
+                modifier = Modifier.weight(1f).height(66.dp)
+            ) { tint -> SteeringWheelHeatGlyph(color = tint) }
+        }
+
+        // 10 min | 20 min · Extended runtime selector
+        DurationSegmentedSelector(
+            extended = c.extended,
+            enabled = !isBusy,
+            onSelect = { ext -> onUpdateClimate(c.copy(extended = ext)) }
+        )
+
+        // Show top-down seat map ONLY on vehicles whose enrollment & generation support remote seat heat
+        if (d.controls.heat.any { it.isNotEmpty() }) {
+            TopDownCabinSeats(
+                seats = c.seats,
+                reported = d.report.seats,
+                available = d.controls.heat,
+                enabled = !isBusy,
+                onTapSeat = { idx ->
+                    val nextCode = nextSeatCode(c.seats[idx], d.controls.heat[idx], isRear = idx >= 2)
+                    if (nextCode != c.seats[idx]) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateClimate(c.seat(idx, nextCode))
+                    }
+                }
+            )
+        }
+
+        // Start / Stop Action Row
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val startPending = d.pendingAction == Remote.START
+            val stopPending = d.pendingAction == Remote.STOP
+            val startEnabled = !isBusy && Remote.START !in blocked
+            val stopEnabled = !isBusy && Remote.STOP !in blocked
+            Button(
+                onClick = onStart,
+                enabled = startEnabled,
+                modifier = Modifier
+                    .weight(3f)
+                    .height(48.dp)
+                    .perimeterSnakeBorder(active = startPending, cornerRadius = appearance.buttonRadiusDp),
+                shape = appearance.buttonRadius,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (startPending) PendingSurface else Platinum,
+                    contentColor = if (startPending) accent else Carbon,
+                    disabledContainerColor = if (startPending) PendingSurface else Color(0xFF141619),
+                    disabledContentColor = if (startPending) accent else BrushedSteel
+                )
+            ) {
+                FanGlyph(
+                    color = when {
+                        startPending -> accent
+                        startEnabled -> Carbon
+                        else -> BrushedSteel
+                    },
+                    size = 16.dp,
+                    spinning = climateActive || startPending
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        startPending -> "Starting…"
+                        c.extended -> "Start · ${units.formatTempWithUnit(c.temperature)} · 20m"
+                        else -> "Start · ${units.formatTempWithUnit(c.temperature)}"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .then(
+                        if (stopPending) Modifier.clip(appearance.buttonRadius).background(PendingSurface)
+                        else Modifier.luxButtonSurface(appearance, active = climateActive)
+                    )
+                    .perimeterSnakeBorder(active = stopPending, cornerRadius = appearance.buttonRadiusDp)
+                    .tactileClickable(enabled = stopEnabled, onClick = onStop),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (stopPending) "Stopping…" else "Stop",
+                    color = when {
+                        stopPending -> accent
+                        !stopEnabled -> BrushedSteel
+                        climateActive -> Platinum
+                        else -> MutedIcon
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DurationSegmentedSelector(
+    extended: Boolean,
+    enabled: Boolean,
+    onSelect: (Boolean) -> Unit
+) {
+    LuxSegmentedControl(
+        items = listOf(false to "10 min", true to "20 min · Extended"),
+        selected = extended,
+        onSelect = onSelect,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        height = 34.dp
+    )
+}
+
+// --- 5. PRESETS & EDIT PRESET (implemented in PresetsUi.kt) ---
+
+// --- 6. PRE-WARM (TIMER | SCHEDULE) ---
+
+@Composable
+private fun PreWarmScreen(
+    presets: List<ClimatePreset>,
+    schedules: List<WeeklySchedule>,
+    timer: CountdownTimer?,
+    now: Instant,
+    onBack: () -> Unit,
+    onStartTimer: (Int, String) -> Unit,
+    onCancelTimer: () -> Unit,
+    onNewSchedule: () -> Unit,
+    onEditSchedule: (String) -> Unit,
+    onToggleSchedule: (String) -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    var tab by remember { mutableIntStateOf(if (timer != null && timer.isActiveAt(now)) 0 else 1) }
+    var selectedMins by remember { mutableIntStateOf(timer?.durationMinutes ?: 45) }
+    var selectedPresetId by remember(presets, timer?.presetId) {
+        mutableStateOf(
+            presets.firstOrNull { it.id == timer?.presetId }?.id
+                ?: presets.firstOrNull()?.id
+                ?: "warmup"
+        )
+    }
+    val timerActive = timer != null && timer.isActiveAt(now)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            ScreenHeader(
+                title = "Pre-Warm",
+                onBack = onBack,
+                trailing = {
+                    if (tab == 1) {
+                        HeaderIconButton(enabled = true, onClick = onNewSchedule, label = "New schedule") {
+                            PlusGlyph(color = accent)
+                        }
+                    } else Spacer(Modifier.size(36.dp))
+                }
+            )
+
+            LuxSegmentedControl(
+                items = listOf(0 to "Timer", 1 to "Schedule"),
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.fillMaxWidth(),
+                height = 34.dp
+            )
+
+            if (tab == 0) {
+                val displayMins = if (timerActive) timer!!.remainingMinutes(now) else selectedMins
+                val targetInstant = if (timerActive) Instant.ofEpochMilli(timer!!.targetEpochMs)
+                else now.plusSeconds(selectedMins * 60L)
+
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            "$displayMins",
+                            color = Platinum,
+                            fontSize = 52.sp,
+                            lineHeight = 54.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        Text("m", color = Titanium, fontSize = 22.sp, modifier = Modifier.padding(bottom = 7.dp))
+                    }
+                    Text(
+                        clockTime.format(targetInstant),
+                        color = if (timerActive) accent else Silver,
+                        fontSize = 13.sp,
+                        fontWeight = if (timerActive) FontWeight.Medium else FontWeight.Normal,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(listOf(10, 15, 20), listOf(30, 45, 60)).forEach { rowMins ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowMins.forEach { m ->
+                                val on = selectedMins == m
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .then(
+                                            if (on) Modifier.clip(appearance.buttonRadius).background(accent)
+                                            else Modifier.luxButtonSurface(appearance, active = false)
+                                        )
+                                        .tactileClickable(enabled = !timerActive) { selectedMins = m },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "${m}m",
+                                        color = if (on) appearance.accentForeground else Silver,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PresetChipGrid(
+                    presets = presets,
+                    selectedId = selectedPresetId,
+                    enabled = !timerActive,
+                    onSelect = { selectedPresetId = it }
+                )
+            } else {
+                if (schedules.isEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .luxCardSurface(appearance)
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Tap + to add a schedule", color = Titanium, fontSize = 13.sp)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        schedules.forEach { sched ->
+                            val preset = presets.firstOrNull { it.id == sched.presetId }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .luxCardSurface(appearance, accentBorder = sched.enabled)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onEditSchedule(sched.id) },
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            sched.formattedTime(),
+                                            color = if (sched.enabled) Platinum else MutedIcon,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                        Text(
+                                            "${preset?.name ?: "Climate"} · ${units.formatTemp(preset?.climate?.temperature ?: 72)}",
+                                            color = if (sched.enabled) Silver else Color(0xFF555B63),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        dayLetters.forEachIndexed { idx, letter ->
+                                            val active = idx in sched.days
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(
+                                                        when {
+                                                            active && sched.enabled -> accent.copy(alpha = 0.16f)
+                                                            active -> Color.White.copy(alpha = 0.06f)
+                                                            else -> Color.Transparent
+                                                        }
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    letter,
+                                                    color = when {
+                                                        active && sched.enabled -> accent
+                                                        active -> MutedIcon
+                                                        else -> BrushedSteel
+                                                    },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (active && sched.enabled) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                LuxToggleSwitch(
+                                    checked = sched.enabled,
+                                    onCheckedChange = { onToggleSchedule(sched.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (tab == 0) {
+            if (timerActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .luxButtonSurface(appearance, active = false)
+                        .tactileClickable(onClick = onCancelTimer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Cancel timer", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Button(
+                    onClick = { onStartTimer(selectedMins, selectedPresetId) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = appearance.buttonRadius,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = appearance.accentForeground
+                    )
+                ) {
+                    Text("Start · ${selectedMins}m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun EditScheduleScreen(
+    existing: WeeklySchedule?,
+    presets: List<ClimatePreset>,
+    onBack: () -> Unit,
+    onSave: (WeeklySchedule) -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    var totalMinutes by remember(existing?.id) {
+        mutableIntStateOf((existing?.hour24 ?: 9) * 60 + (existing?.minute ?: 0))
+    }
+    var days by remember(existing?.id) {
+        mutableStateOf(existing?.days ?: setOf(2))
+    }
+    var presetId by remember(existing?.id) {
+        mutableStateOf(existing?.presetId ?: presets.firstOrNull()?.id ?: "warmup")
+    }
+
+    val hour24 = (totalMinutes / 60) % 24
+    val minute = totalMinutes % 60
+    val h12 = when (val m = hour24 % 12) { 0 -> 12; else -> m }
+    val amPm = if (hour24 >= 12) "PM" else "AM"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            ScreenHeader(
+                title = "Schedule",
+                onBack = onBack,
+                trailing = {
+                    if (onDelete != null) {
+                        HeaderIconButton(enabled = true, onClick = onDelete, label = "Delete schedule") {
+                            TrashGlyph(color = Titanium)
+                        }
+                    } else Spacer(Modifier.size(36.dp))
+                }
+            )
+
+            Column(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    FlatStepButton("−", size = 44.dp, enabled = true) {
+                        totalMinutes = (totalMinutes - 15 + 1440) % 1440
+                    }
+                    Row(
+                        modifier = Modifier
+                            .luxCardSurface(appearance)
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "$h12:${minute.toString().padStart(2, '0')}",
+                            color = Platinum,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        Text(
+                            amPm,
+                            color = accent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    FlatStepButton("+", size = 44.dp, enabled = true) {
+                        totalMinutes = (totalMinutes + 15) % 1440
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(-5 to "−5m", 5 to "+5m", 720 to "AM/PM").forEach { (delta, label) ->
+                        Box(
+                            modifier = Modifier
+                                .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
+                                .tactileClickable { totalMinutes = (totalMinutes + delta + 1440) % 1440 }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(label, color = Silver, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                dayLetters.forEachIndexed { idx, letter ->
+                    val on = idx in days
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .then(
+                                if (on) Modifier.clip(appearance.buttonRadius).background(accent)
+                                else Modifier.luxButtonSurface(appearance, active = false)
+                            )
+                            .tactileClickable { days = if (on) days - idx else days + idx },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            letter,
+                            color = if (on) appearance.accentForeground else Titanium,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            PresetChipGrid(
+                presets = presets,
+                selectedId = presetId,
+                enabled = true,
+                onSelect = { presetId = it }
+            )
+        }
+
+        Button(
+            onClick = {
+                onSave(
+                    WeeklySchedule(
+                        id = existing?.id ?: ("s_" + UUID.randomUUID().toString().take(8)),
+                        hour24 = hour24,
+                        minute = minute,
+                        days = days,
+                        presetId = presetId,
+                        enabled = existing?.enabled ?: true
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = appearance.buttonRadius,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = appearance.accentForeground
+            )
+        ) {
+            Text("Save", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+// --- 7. SETTINGS, GUARDS, ACTIVITY & TELEMETRY ---
+
+@Composable
+private fun SettingsScreen(
+    garageMenu: @Composable () -> Unit,
+    onGarage: () -> Unit,
+    d: Dashboard,
+    prefs: AppPrefs,
+    appearance: AppearanceSettings,
+    onUpdateAppearance: (AppearanceSettings) -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenHomeControls: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenUnits: () -> Unit,
+    hasLocationPermission: Boolean,
+    onBack: () -> Unit,
+    onUpdatePrefs: (AppPrefs) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onOpenActivity: () -> Unit,
+    onOpenTelemetry: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onSignOut: () -> Unit,
+    onClearVault: () -> Unit
+) {
+    val accent = appearance.accent
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val versionLabel = remember(context) { appVersionLabel(context) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenHeader(title = "Settings", onBack = onBack)
+        garageMenu()
+
+        // Manage Garage + Appearance + Home Controls + Notifications & Guards
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onGarage)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Manage Garage", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Vehicles, silhouettes, nicknames & widgets", color = Titanium, fontSize = 12.sp)
+                }
+                ChevronGlyph(color = accent)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenAppearance)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Appearance", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(appearance.summaryLine, color = Titanium, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    )
+                    ChevronGlyph(color = accent)
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenHomeControls)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Home Controls", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        homeControlsSummary(prefs.homeControls, d.controls),
+                        color = Titanium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ChevronGlyph(color = accent)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenNotifications)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Notifications & Guards", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        notificationsSummaryText(prefs, d.controls.charging),
+                        color = Titanium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ChevronGlyph(color = accent)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenUnits)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Units & Region", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        prefs.units.summaryLine(d.controls.ev),
+                        color = Titanium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ChevronGlyph(color = accent)
+            }
+        }
+
+        // Motion & Interface
+        Text("MOTION & INTERFACE", color = Titanium, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Medium)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Screen transitions", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    when (appearance.motionMode) {
+                        MotionMode.SMOOTH -> "Subtle slide & crossfade · Interruptible"
+                        MotionMode.REDUCED -> "Gentle crossfade · Pauses ambient loops"
+                        MotionMode.OFF -> "Instant screen cuts · Zero motion"
+                    },
+                    color = Titanium,
+                    fontSize = 12.sp
+                )
+            }
+            LuxSegmentedControl(
+                items = MotionMode.entries.map { it to it.label },
+                selected = appearance.motionMode,
+                onSelect = { onUpdateAppearance(appearance.copy(motionMode = it)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+        ) {
+            SettingsToggleRow(
+                title = "Auto-select vehicle",
+                subtitle = d.car.name,
+                checked = prefs.autoSelectVehicle,
+                enabled = true,
+                onToggle = { onUpdatePrefs(prefs.copy(autoSelectVehicle = !prefs.autoSelectVehicle)) }
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !hasLocationPermission, onClick = onRequestLocationPermission)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Live GPS Compass", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (hasLocationPermission) "Permission granted" else "Tap to enable phone GPS & compass",
+                        color = Titanium,
+                        fontSize = 12.sp
+                    )
+                }
+                Text(
+                    if (hasLocationPermission) "On" else "Enable",
+                    color = if (hasLocationPermission) accent else Silver,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenActivity)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Activity", color = Platinum, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${d.history.size}", color = Titanium, fontSize = 13.sp)
+                    ChevronGlyph(color = Titanium)
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenTelemetry)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Telemetry", color = Platinum, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Gen ${d.controls.generation}", color = Titanium, fontSize = 13.sp)
+                    ChevronGlyph(color = Titanium)
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .luxButtonSurface(appearance, active = false)
+                    .tactileClickable(onClick = onSignOut),
+                contentAlignment = Alignment.Center
+            ) { Text("Lock app", color = Silver, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .luxButtonSurface(appearance, active = true)
+                    .tactileClickable(onClick = onClearVault),
+                contentAlignment = Alignment.Center
+            ) { Text("Sign out", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+                .tactileClickable(onClick = onOpenAbout)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("About OpenGenesis", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("Version & open-source repository", color = Titanium, fontSize = 12.sp)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    versionLabel,
+                    color = Titanium,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                ChevronGlyph(color = accent)
+            }
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            OpenGenesisWordmark(modifier = Modifier.width(136.dp))
+        }
+    }
+}
+
+@Composable
+private fun AboutScreen(onBack: () -> Unit) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val versionName = remember(context) { appVersionName(context) }
+    val uiScope = rememberCoroutineScope()
+    var updateState by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
+
+    fun openExternalUrl(url: String) {
+        runCatching {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(url)
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+
+    fun triggerUpdateCheck() {
+        if (updateState is UpdateCheckState.Checking) return
+        updateState = UpdateCheckState.Checking
+        uiScope.launch {
+            updateState = UpdateChecker.checkLatest(versionName)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenHeader(title = "About", onBack = onBack)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            OpenGenesisWordmark(modifier = Modifier.width(204.dp))
+            Image(
+                painter = gv70GraySilhouettePainter(),
+                contentDescription = "GV70 stylized silhouette",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(98.dp)
+            )
+            Text(
+                text = "v$versionName",
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(accent.copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+            Text(
+                text = "Open-source Android companion for US Genesis Connected Services. Communicates directly with your vehicle with on-device encrypted storage and no third-party servers.",
+                color = Silver,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+        ) {
+            AboutInfoRow("Version", "v$versionName", accentValue = true)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            AboutInfoRow("License", "Open Source · AGPLv3")
+        }
+
+        // Option 2: Manual GitHub Releases Update Check -> Browser Download (Play-Store safe, zero extra permissions)
+        when (val st = updateState) {
+            is UpdateCheckState.Available -> {
+                val rel = st.release
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .luxCardSurface(appearance, accentBorder = true, radiusDp = 12.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+                            Text("Update available", color = Platinum, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            rel.tagName,
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        rel.releaseNotes,
+                        color = Silver,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(appearance.buttonRadius)
+                                .background(accent)
+                                .tactileClickable { openExternalUrl(rel.downloadUrl) }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Text(
+                                "Download ${rel.tagName}",
+                                color = appearance.accentForeground,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ExternalLinkGlyph(color = appearance.accentForeground, size = 13.dp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(42.dp)
+                                .luxButtonSurface(appearance, active = false)
+                                .tactileClickable(onClick = ::triggerUpdateCheck)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Recheck", color = Silver, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            else -> {
+                val isChecking = st is UpdateCheckState.Checking
+                val isUpToDate = st is UpdateCheckState.UpToDate
+                val isError = st is UpdateCheckState.Error
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .luxCardSurface(appearance, radiusDp = 11.dp)
+                        .tactileClickable(enabled = !isChecking, onClick = ::triggerUpdateCheck)
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when (st) {
+                                UpdateCheckState.Checking -> "Checking GitHub Releases…"
+                                is UpdateCheckState.UpToDate -> "Up to date · v${st.currentVersion}"
+                                is UpdateCheckState.Error -> "Couldn't check for updates"
+                                else -> "Check for Updates"
+                            },
+                            color = Platinum,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = when (st) {
+                                UpdateCheckState.Checking -> "api.github.com/repos/MentallyQuill/OpenGenesis"
+                                is UpdateCheckState.UpToDate -> "Tap to check again"
+                                is UpdateCheckState.Error -> st.message
+                                else -> "Checks GitHub Releases · Opens in browser"
+                            },
+                            color = if (isError) accent else Titanium,
+                            fontSize = 11.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isUpToDate) {
+                        CheckGlyph(color = accent, size = 16.dp)
+                    } else {
+                        SyncGlyph(
+                            color = if (isChecking || isError) accent else Titanium,
+                            spinning = isChecking
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .luxButtonSurface(appearance, active = true)
+                .tactileClickable { openExternalUrl(OPENGENESIS_GITHUB_URL) }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            Text(
+                "View on GitHub",
+                color = accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            ExternalLinkGlyph(color = accent, size = 14.dp)
+        }
+
+        Text(
+            text = "github.com/MentallyQuill/OpenGenesis",
+            color = Titanium,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun AboutInfoRow(label: String, value: String, accentValue: Boolean = false) {
+    val accent = LocalAppearance.current.accent
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Titanium, fontSize = 13.sp)
+        Text(
+            value,
+            color = if (accentValue) accent else Platinum,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            style = TextStyle(fontFeatureSettings = "tnum")
+        )
+    }
+}
+
+@Composable
+private fun ActivityScreen(d: Dashboard, now: Instant, onBack: () -> Unit) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ScreenHeader(title = "Activity", onBack = onBack)
+        if (d.history.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().luxCardSurface(appearance).padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No commands this session", color = Titanium, fontSize = 13.sp)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().luxCardSurface(appearance).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                d.history.forEachIndexed { idx, item ->
+                    val observed = item.matches(d.report, now)
+                    val status = when {
+                        observed -> "State observed"
+                        item.delivery == Delivery.SUCCESS -> "Confirmed"
+                        item.delivery == Delivery.ERROR -> "Failed"
+                        item.delivery == Delivery.PENDING -> "Pending"
+                        item.acknowledged -> "Sent"
+                        else -> "Unknown"
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 5.dp)) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            item.delivery == Delivery.ERROR -> accent
+                                            idx == 0 -> accent
+                                            else -> BrushedSteel
+                                        }
+                                    )
+                            )
+                            if (idx < d.history.lastIndex) {
+                                Box(Modifier.width(1.5.dp).height(28.dp).background(Color.White.copy(alpha = 0.08f)))
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(item.action.title, color = if (idx == 0) Platinum else Silver, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(clockTime.format(item.sent), color = Titanium, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                            }
+                            Text(
+                                status,
+                                color = if (observed || item.delivery == Delivery.SUCCESS || item.delivery == Delivery.ERROR) accent else Titanium,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryScreen(
+    d: Dashboard,
+    odometerMiles: Double?,
+    efficiencyCapacity: Double,
+    onBack: () -> Unit,
+    onCachedRefresh: () -> Unit,
+    onLiveRefresh: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val r = d.report
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScreenHeader(title = "Telemetry", onBack = onBack)
+            Column(
+                Modifier.fillMaxWidth().luxCardSurface(appearance).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                TelemetryPair("MODEL", d.controls.modelCode.ifBlank { "Genesis" }, "POWERTRAIN", if (d.controls.ev) "EV · Gen ${d.controls.generation}" else "ICE · Gen ${d.controls.generation}")
+                TelemetryPair("ODOMETER", odometerMiles?.let(units::formatOdometer) ?: "—", "CAPACITY", units.formatCapacity(efficiencyCapacity, d.controls.ev))
+                TelemetryPair("OBSERVED", r.observed?.let(clockTime::format) ?: "—", "SYNC", if (d.lastSyncWasLive) "Live" else "Cached")
+                TelemetryPair("TARGET TEMP", r.targetTempF?.let(units::formatTempWithUnit) ?: "—", "DEFROST", r.defrostOn?.let { if (it) "On" else "Off" } ?: "—")
+                TelemetryPair("WHEEL HEAT", r.steeringWheelHeatOn?.let { if (it) "On" else "Off" } ?: "—", "REAR / MIRRORS", r.rearMirrorHeatOn?.let { if (it) "On" else "Off" } ?: "—")
+                if (d.controls.charging) {
+                    TelemetryPair("AC / DC LIMIT", "${r.acChargeLimit ?: "—"}% / ${r.dcChargeLimit ?: "—"}%", "12V AUX", r.battery12v?.let { "$it%" } ?: "—")
+                } else {
+                    TelemetryPair("FUEL LEVEL", r.fuelLevel?.let { "$it%" } ?: "—", "12V AUX", r.battery12v?.let { "$it%" } ?: "—")
+                }
+                TelemetryPair(
+                    "GPS COORDS",
+                    if (d.locationVisible) "Available" else "Protected",
+                    "UNITS",
+                    "${units.detectedRegion().label} · ${units.effUnitSymbol(d.controls.ev)}"
+                )
+                TelemetryPair(
+                    "TPMS",
+                    r.tpmsSummary ?: "—",
+                    "TIRES (${units.pressure.symbol.uppercase(java.util.Locale.US)})",
+                    if (r.tirePsi.any { it != null }) r.tirePsi.joinToString("/") { it?.let { p -> units.formatPressure(p).first } ?: "—" }
+                    else if (r.tireLampKnown.any { it }) {
+                        if (r.tireWarnings.any { it }) "Warning" else "All OK"
+                    } else "—"
+                )
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .luxButtonSurface(appearance, active = false)
+                    .tactileClickable(onClick = onCachedRefresh),
+                contentAlignment = Alignment.Center
+            ) { Text("Cached refresh", color = Silver, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .luxButtonSurface(appearance, active = true)
+                    .tactileClickable(onClick = onLiveRefresh),
+                contentAlignment = Alignment.Center
+            ) { Text("Live sync", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+        }
+    }
+}
+
+// --- SHARED FLAT MATTE BUILDING BLOCKS ---
+
+@Composable
+private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .luxCardSurface(appearance, accentBorder = diag.isError)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                diag.header,
+                color = if (diag.isError) accent else Platinum,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "Clear",
+                color = Titanium,
+                fontSize = 11.sp,
+                modifier = Modifier.clickable(onClick = onClear).padding(start = 8.dp)
+            )
+        }
+        if (diag.rawMessage.isNotBlank()) {
+            Text(diag.rawMessage, color = Silver, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        }
+        Text(diag.plainExplanation, color = Titanium, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+internal fun ScreenHeader(
+    title: String,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        HeaderIconButton(enabled = true, onClick = onBack, label = "Back") {
+            BackGlyph(color = Silver)
+        }
+        Text(title, color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        if (trailing != null) trailing() else Spacer(Modifier.size(36.dp))
+    }
+}
+
+@Composable
+internal fun HeaderIconButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(TrackRadius)
+            .semantics { contentDescription = label }
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@Composable
+internal fun FlatControlTile(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    pending: Boolean = false,
+    accentActive: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val iconTint = when {
+        pending -> accent
+        active && accentActive -> accent
+        !enabled -> BrushedSteel
+        active -> Platinum
+        else -> MutedIcon
+    }
+    val labelTint = when {
+        pending -> accent
+        !enabled -> BrushedSteel
+        active -> Platinum
+        else -> Titanium
+    }
+    Column(
+        modifier = modifier
+            .luxButtonSurface(appearance, active = active && !pending)
+            .perimeterSnakeBorder(active = pending, cornerRadius = appearance.buttonRadiusDp)
+            .tactileClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        icon(iconTint)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            color = labelTint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun FlatStepButton(
+    symbol: String,
+    enabled: Boolean,
+    size: androidx.compose.ui.unit.Dp = 36.dp,
+    onClick: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    Box(
+        modifier = Modifier
+            .size(size)
+            .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(symbol, color = if (enabled) Platinum else BrushedSteel, fontSize = 19.sp)
+    }
+}
+
+@Composable
+internal fun ClimateMicroBadges(climate: Climate, controls: Controls, showDuration: Boolean = true) {
+    val accent = LocalAppearance.current.accent
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (showDuration && climate.extended) {
+            Text("20m", color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (climate.defrost) FrontDefrostGlyph(color = accent, size = 12.dp)
+        if (climate.rearMirrorDefrost && controls.rearMirror) RearDefrostGlyph(color = accent, size = 12.dp)
+        if (climate.steeringWheelHeat && controls.steeringWheel) SteeringWheelHeatGlyph(color = accent, size = 12.dp)
+        val maxLvl = climate.seats.indices.maxOf { i ->
+            seatLevelIndex(climate.seats[i], controls.heat.getOrNull(i).orEmpty())
+        }
+        if (maxLvl > 0) SeatHeatBars(level = maxLvl, maxBars = 3, barWidth = 5.dp, barHeight = 2.5.dp)
+    }
+}
+
+@Composable
+private fun PresetChipGrid(
+    presets: List<ClimatePreset>,
+    selectedId: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        presets.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { preset ->
+                    val on = preset.id == selectedId
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .luxButtonSurface(appearance, active = on)
+                            .tactileClickable(enabled = enabled) { onSelect(preset.id) }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            preset.name,
+                            color = if (on) Platinum else Titanium,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            units.formatTemp(preset.climate.temperature),
+                            color = if (on) accent else Titanium,
+                            fontSize = 13.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsToggleRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = if (enabled) Platinum else MutedIcon, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (subtitle != null) {
+                Text(subtitle, color = Titanium, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+        }
+        LuxToggleSwitch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onToggle
+        )
+    }
+}
+
+@Composable
+private fun TelemetryPair(lLabel: String, lVal: String, rLabel: String, rVal: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(lLabel, color = Titanium, fontSize = 10.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+            Text(lVal, color = Platinum, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(rLabel, color = Titanium, fontSize = 10.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+            Text(rVal, color = Platinum, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+/** Interactive 62-82°F precision tick ruler with Satin Champagne diamond index marker. */
+@Composable
+internal fun TemperatureRuler(
+    temperature: Int,
+    enabled: Boolean,
+    onTemperatureChange: (Int) -> Unit
+) {
+    val accent = LocalAppearance.current.accent
+    val units = LocalUnits.current
+    val minTemp = 62
+    val maxTemp = 82
+    val steps = maxTemp - minTemp
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val current by rememberUpdatedState(temperature)
+    val callback by rememberUpdatedState(onTemperatureChange)
+
+    fun tempForX(x: Float): Int {
+        val pad = 16f
+        val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
+        val frac = ((x - pad) / usable).coerceIn(0f, 1f)
+        return (minTemp + frac * steps).roundToInt().coerceIn(minTemp, maxTemp)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .semantics { contentDescription = "Temperature ruler, ${units.formatTempWithUnit(temperature)}" }
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset -> callback(tempForX(offset.x)) }
+                }
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val next = tempForX(change.position.x)
+                        if (next != current) callback(next)
+                    }
+                }
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val pad = 16f
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                val baseY = size.height * 0.78f
+                val subSteps = steps * 2
+                for (i in 0..subSteps) {
+                    val x = pad + usable * (i.toFloat() / subSteps)
+                    val whole = i % 2 == 0
+                    val value = minTemp + i / 2
+                    val major = whole && value in setOf(62, 67, 72, 77, 82)
+                    val h = when {
+                        major -> size.height * 0.42f
+                        whole -> size.height * 0.25f
+                        else -> size.height * 0.14f
+                    }
+                    drawLine(
+                        color = if (major) Silver else Color(0xFF32363B),
+                        start = Offset(x, baseY - h),
+                        end = Offset(x, baseY),
+                        strokeWidth = if (major) 2.0f else 1.2f
+                    )
+                }
+                val activeX = pad + usable * ((temperature - minTemp).toFloat() / steps)
+                drawLine(Platinum, Offset(activeX, size.height * 0.24f), Offset(activeX, baseY + 4f), strokeWidth = 2.8f)
+                val d = 5.2f
+                val diamond = Path().apply {
+                    moveTo(activeX, size.height * 0.05f)
+                    lineTo(activeX + d, size.height * 0.05f + d)
+                    lineTo(activeX, size.height * 0.05f + d * 2f)
+                    lineTo(activeX - d, size.height * 0.05f + d)
+                    close()
+                }
+                drawPath(diamond, accent)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf(62, 67, 72, 77, 82).forEach { tempF ->
+                Text(units.formatTemp(tempF), color = Titanium, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/** Sculpted top-down 2025 GV70 outline directly on Carbon with borderless seat buttons (for capable trims). */
+@Composable
+internal fun TopDownCabinSeats(
+    seats: List<Int>,
+    reported: List<Int?>,
+    available: List<List<Int>>,
+    enabled: Boolean,
+    onTapSeat: (Int) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(276.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.width(254.dp).height(276.dp)) {
+            drawGv70TopDownSilhouette()
+        }
+
+        Column(
+            modifier = Modifier.width(120.dp).padding(top = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SteeringWheelCueGlyph(color = Titanium, size = 16.dp)
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SeatZone(0, seats[0], reported.getOrNull(0), available[0], mirror = false, isRear = false, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
+                SeatZone(1, seats[1], reported.getOrNull(1), available[1], mirror = true, isRear = false, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SeatZone(2, seats[2], reported.getOrNull(2), available[2], mirror = false, isRear = true, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
+                SeatZone(3, seats[3], reported.getOrNull(3), available[3], mirror = true, isRear = true, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeatZone(
+    index: Int,
+    code: Int,
+    reportedCode: Int?,
+    choices: List<Int>,
+    mirror: Boolean,
+    isRear: Boolean,
+    enabled: Boolean,
+    onTap: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val supported = choices.isNotEmpty()
+    val lvl = if (isRear) (if (code != 2) 1 else 0) else seatLevelIndex(code, choices)
+    val maxBars = if (isRear) 1 else choices.size.coerceIn(1, 3)
+    val on = lvl > 0
+    val reportedOn = reportedCode in 6..8
+    val seatDesc = listOf("Driver seat", "Passenger seat", "Rear left seat", "Rear right seat")[index]
+
+    Box(
+        modifier = modifier
+            .height(56.dp)
+            .then(
+                if (on) Modifier.luxButtonSurface(appearance, active = true)
+                else Modifier.clip(appearance.buttonRadius)
+            )
+            .semantics { contentDescription = "$seatDesc heat level $lvl" }
+            .clickable(enabled = enabled && supported) { onTap(index) },
+        contentAlignment = Alignment.Center
+    ) {
+        if (reportedOn) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 7.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SeatGlyph(
+                color = when {
+                    !supported -> Color(0xFF343940)
+                    on -> Platinum
+                    else -> Color(0xFF5C626B)
+                },
+                mirror = mirror,
+                heated = on,
+                size = 23.dp
+            )
+            if (supported) {
+                SeatHeatBars(level = lvl, maxBars = maxBars, barWidth = 11.dp, barHeight = 3.dp)
+            }
+        }
+    }
+}

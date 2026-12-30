@@ -1,0 +1,129 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+    id 'com.chaquo.python' version '17.0.0'
+}
+
+def signingVars = ['STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].collectEntries {
+    [(it): System.getenv("OPEN_GENESIS_${it}")]
+}
+def signingReady = signingVars.values().every { it?.trim() }
+android {
+    namespace 'org.opengenesis.owner'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.opengenesis.owner'
+        minSdk 26
+        targetSdk 35
+        versionCode 15
+        versionName '0.8.1'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    signingConfigs {
+        if (signingReady) {
+            production {
+                storeFile file(signingVars.STORE_FILE)
+                storePassword signingVars.STORE_PASSWORD
+                keyAlias signingVars.KEY_ALIAS
+                keyPassword signingVars.KEY_PASSWORD
+            }
+        }
+    }
+    buildTypes {
+        debug { debuggable false }
+        release {
+            debuggable false
+            if (signingReady) signingConfig signingConfigs.production
+        }
+    }
+}
+
+def checkSigning = tasks.register('checkOwnerSigning') {
+    doLast {
+        if (!signingReady || !new File(signingVars.STORE_FILE).isAbsolute() ||
+                !file(signingVars.STORE_FILE).isFile() ||
+                file(signingVars.STORE_FILE).canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath()) ||
+                signingVars.KEY_ALIAS.equalsIgnoreCase('androiddebugkey')) {
+            throw new GradleException('Owner release requires a dedicated external signing key. See SECURITY.md.')
+        }
+    }
+}
+def upstream = rootProject.file('.tools/ha-usa')
+def verifyAdapter = tasks.register('verifyAdapter') {
+    doLast {
+        def head = providers.exec {
+            commandLine 'git', '-C', upstream, 'rev-parse', 'HEAD'
+        }.standardOutput.asText.get().trim()
+        def expected = rootProject.file('tools/community/adapter.sha256').readLines().collectEntries {
+            def (digest, name) = it.split('  ')
+            [(name): digest]
+        }
+        def source = new File(upstream, 'custom_components/ha_kia_hyundai/kia_hyundai_api')
+        def actual = fileTree(source).matching { include '*.py' }.files.collectEntries {
+            [(it.name): java.security.MessageDigest.getInstance('SHA-256').digest(it.bytes).encodeHex().toString()]
+        }
+        if (head != '5ace3720a006276732336eb31724bd69b5a35555' ||
+                !new File(upstream, 'LICENSE').isFile() || actual != expected) {
+            throw new GradleException('Community adapter revision or source checksum mismatch')
+        }
+    }
+}
+def vendor = tasks.register('prepareAdapter', Sync) {
+    dependsOn verifyAdapter
+    from(new File(upstream, 'custom_components/ha_kia_hyundai')) {
+        include 'kia_hyundai_api/*.py'
+    }
+    into layout.buildDirectory.dir('adapter')
+}
+// Chaquopy reconstructs requirements without hashes for the second ABI.
+// Download both ABIs with pip's hash checks before allowing an offline install.
+def wheels = layout.buildDirectory.dir('verified-wheels').get().asFile
+def requirements = rootProject.file('tools/community/requirements.txt')
+def downloadWheels = tasks.register('downloadOwnerWheels') {
+    inputs.file requirements
+    outputs.dir wheels
+    doLast {
+        delete wheels
+        ['arm64_v8a', 'x86_64'].each { abi ->
+            project.exec {
+                commandLine 'python', '-m', 'pip', '--isolated', 'download', '--require-hashes',
+                    '--only-binary=:all:', '--platform', "android_24_${abi}", '--python-version', '3.14',
+                    '--dest', wheels, '-r', requirements
+            }
+        }
+    }
+}
+chaquopy {
+    defaultConfig {
+        version = '3.14'
+        pip {
+            options '--no-index', '--only-binary=:all:', '--find-links', wheels.absolutePath
+            install '-r', requirements.absolutePath
+        }
+    }
+    sourceSets {
+        main { srcDir layout.buildDirectory.dir('adapter') }
+    }
+}
+tasks.configureEach { task ->
+    if (task.name.startsWith('install') && task.name.endsWith('PythonRequirements')) {
+        task.dependsOn downloadWheels
+        task.inputs.dir wheels
+    }
+    if (task.name == 'preReleaseBuild') task.dependsOn checkSigning
+    if (task.name.contains('PythonSources')) task.dependsOn vendor
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation project(':core')
+    implementation platform('androidx.compose:compose-bom:2024.12.01')
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.compose.material3:material3'
+}

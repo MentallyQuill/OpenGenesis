@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/w_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="GV70 EV"
+        android:textColor="#858B92"
+        android:textSize="10sp"/>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:orientation="horizontal"
+        android:gravity="bottom">
+
+        <TextView
+            android:id="@+id/w_range"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="— mi"
+            android:textColor="#F2F4F6"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:singleLine="true"/>
+
+        <TextView
+            android:id="@+id/w_battery"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="—%"
+            android:textColor="#C2C7CD"
+            android:textSize="12sp"/>
+    </LinearLayout>
+
+    <!-- Genesis Twin Parallel Lines (Normal) -->
+    <LinearLayout
+        android:id="@+id/w_twin_normal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="5dp">
+
+        <ProgressBar
+            android:id="@+id/w_bar1_normal"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_normal"/>
+
+        <ProgressBar
+            android:id="@+id/w_bar2_normal"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_marginTop="2.5dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_normal"/>
+    </LinearLayout>
+
+    <!-- Genesis Twin Parallel Lines (Low Energy Champagne) -->
+    <LinearLayout
+        android:id="@+id/w_twin_low"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="5dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/w_bar1_low"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_low"/>
+
+        <ProgressBar
+            android:id="@+id/w_bar2_low"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_marginTop="2.5dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_low"/>
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/w_vehicle_img"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginVertical="4dp"
+        android:src="@drawable/veh_gv70_car"
+        android:scaleType="fitCenter"
+        android:contentDescription="Genesis vehicle"/>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/w_btn_lock"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center">
+
+            <ImageView
+                android:id="@+id/w_ico_lock"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_w_lock"
+                android:contentDescription="Lock"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/w_btn_climate"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center">
+
+            <ImageView
+                android:id="@+id/w_ico_climate"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_w_fan"
+                android:contentDescription="Climate"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
