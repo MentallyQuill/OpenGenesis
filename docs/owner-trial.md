@@ -1,8 +1,8 @@
 # OpenGenesis · Android owner preview 0.7.3
 
-The connected source declares **0.7.3-owner** (version code 12). This is a private preview pending release checks. See [verified vehicles and commands](compatibility.md) before testing.
+This page records the historical 0.7.3 preview. For 0.8.1, see the [installation guide](install.md) and [screen gallery](gallery.md). See [verified vehicles and commands](compatibility.md) before testing.
 
-## Current preview
+## Historical preview
 
 - The splash and lock screens pair the OpenGenesis wordmark with a GV70 silhouette. Garage offers model profiles, paint and nicknames.
 - Appearance and Home Controls customize surfaces and shortcuts. Check compact layouts, reset behavior and vehicle-specific actions after switching vehicles.

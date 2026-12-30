@@ -6,7 +6,7 @@ Check [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) for the 
 
 ### Why does my screen differ from the gallery?
 
-V097 is the design prototype. The [Android owner preview](owner-trial.md) checks enrollment and vehicle capabilities. The tested 2025 Electrified GV70 accepts cabin climate commands but rejects remote seat heating. Changing the silhouette or paint does not change those capabilities.
+The [gallery](gallery.md) uses sample data. Controls depend on enrollment and vehicle capabilities. The tested 2025 Electrified GV70 accepts cabin climate commands but rejects remote seat heating. Changing the silhouette or paint does not change those capabilities.
 
 ### Why do I only see Silver and Black?
 

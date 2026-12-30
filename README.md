@@ -1,4 +1,6 @@
-![OpenGenesis and the V097 Home screen](docs/media/hero-wordmark.jpg)
+[![OpenGenesis 0.8.1 Home and Efficiency with sample data](docs/media/0.8.1/hero.jpg)](docs/gallery.md)
+
+
 
 # OpenGenesis
 
@@ -55,55 +57,13 @@ Available controls depend on your vehicle, enrollment, and phone. [Walk through 
 
 ## Interface preview
 
-These earlier design previews use sample data. The current app may look different. Available controls vary by vehicle.
+[Browse all 31 screen views](docs/gallery.md) for sign-in, vehicle selection, remote controls, reports, settings and widgets. The images use sample data. Available controls depend on the vehicle and account.
 
-### Before you drive
-
-Check range and lock state on Home. Tap the silhouette for vehicle health or the range for EV charging limits. The tested US 2025 Electrified GV70 supports remote cabin climate but rejects the heated-seat commands shown here.
-
-![Home with an illuminated GV70 profile, cabin controls and AC and DC charge targets](docs/media/drive.jpg)
-
-### Vehicle status and activity
-
-Check tire pressures and open windows, then review recent commands in Activity. Surround View requests a snapshot on eligible vehicles. Camera access remains unverified on the [tested vehicle](docs/compatibility.md).
-
-![Vehicle status with a low tire and open window, Surround View request and command history](docs/media/care.jpg)
-
-<details>
-<summary>Climate presets and pre-warm schedules</summary>
-
-Save a temperature and runtime, pin a preset to Home, or set a one-time delay or repeating weekday start.
-
-![Pinned presets, the Heat-Up editor and a weekday pre-warm schedule](docs/media/schedule.jpg)
-
-</details>
-
-<details>
-<summary>Garage, vehicle artwork and widgets</summary>
-
-Add an enrolled vehicle, select its paint and nickname, and choose which car each widget follows. The model picker illustrates artwork choices. See [compatibility](docs/compatibility.md) for tested commands.
-
-![Garage and widget assignments, enrolled vehicles and a GV70 paint preview](docs/media/garage.jpg)
-
-</details>
-
-<details>
-<summary>Appearance, shortcuts and reminders</summary>
-
-Choose an accent and button finish in **Appearance**. Arrange up to five dashboard shortcuts in **Home Controls** and turn on individual reminders in **Settings**.
-
-![Settings with reminder switches, accent and surface controls, and customizable Home buttons](docs/media/details.jpg)
-
-</details>
-
-<details>
-<summary>Command history and telemetry</summary>
-
-Check the result in Activity, then compare it with the latest vehicle report in Telemetry before retrying a command.
-
-![Sample command results and vehicle readings in Activity and Telemetry](docs/media/reports.jpg)
-
-</details>
+| [Climate presets](docs/gallery.md#climate-presets) | [Charging limits](docs/gallery.md#charging-limits) |
+| --- | --- |
+| ![Climate and saved presets](docs/media/0.8.1/climate.jpg) | ![AC and DC limits and the confirmation screen](docs/media/0.8.1/charging.jpg) |
+| [Efficiency history](docs/gallery.md#efficiency-history) | [Android widgets](docs/gallery.md#android-widgets) |
+| ![Chart and reading editor](docs/media/0.8.1/efficiency.jpg) | ![Vehicle selection and three widget sizes](docs/media/0.8.1/widgets.jpg) |
 
 ## Building from source
 
