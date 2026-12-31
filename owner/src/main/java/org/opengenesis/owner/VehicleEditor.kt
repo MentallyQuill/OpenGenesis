@@ -24,10 +24,10 @@ private enum class ProfileStep(val title: String) {
     SUMMARY("Edit vehicle"), IDENTITY("Vehicle identity"), FEATURES("Features & equipment"), PAINT("Appearance")
 }
 
-private fun blankProfile(make: String = "") =
-    CustomProfile(make, "", 0, Drive.UNKNOWN, "Absent", "Absent", "",
-        rearSeats = "Absent", steering = "Absent", mirrors = "Absent", charging = "Absent",
-        limits = "Absent", locks = "Absent", camera = "Absent", location = "Absent")
+internal fun blankProfile(make: String = "", equipmentState: String = "Absent") =
+    CustomProfile(make, "", 0, Drive.UNKNOWN, equipmentState, equipmentState, "",
+        rearSeats = equipmentState, steering = equipmentState, mirrors = equipmentState, charging = equipmentState,
+        limits = equipmentState, locks = equipmentState, camera = equipmentState, location = equipmentState)
 
 @Composable
 private fun ProfileChoice(label: String, value: String, choices: List<String>, select: (String) -> Unit) {
@@ -55,7 +55,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
     val setup = original?.complete != true
     val catalog = remember { FleetCatalog.load(context.applicationContext) }
     val oldModel = original?.model
-    val initial = (original?.equipment ?: if (oldModel != null) blankProfile("Genesis").copy(
+    val initial = (original?.equipment ?: if (oldModel != null) blankProfile("Genesis", "Installed").copy(
         model = oldModel.displayLabel, year = original.year ?: 0,
         drive = if (oldModel.isEvDefault) Drive.EV else Drive.GAS
     ) else blankProfile()).normalizedEquipment()
@@ -66,13 +66,13 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
         (initial.make == "Genesis" || catalog.model(initial) == null)) }
     var nickname by remember(id) { mutableStateOf(id?.let { book.prefs.getString("nick$it", "") }.orEmpty()) }
     var photo by remember(id) { mutableStateOf(id?.let { book.prefs.getString("art$it", null) }) }
-    var photoError by remember { mutableStateOf(false) }
+    var photoError by remember(id) { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) { photo = uri.toString(); photoError = false }
     }
     var step by remember(id) { mutableStateOf(if (setup) ProfileStep.IDENTITY else ProfileStep.SUMMARY) }
-    var sheet by remember { mutableStateOf<ColorPickerRequest?>(null) }
-    var preview by remember { mutableStateOf(false) }
+    var sheet by remember(id) { mutableStateOf<ColorPickerRequest?>(null) }
+    var preview by remember(id) { mutableStateOf(false) }
     val sil = model
     val p = profile
     val genesisService = id?.let { book.service(it).make == "Genesis" } ?: (p.make == "Genesis")

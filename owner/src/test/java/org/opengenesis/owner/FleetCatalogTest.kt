@@ -127,4 +127,12 @@ class FleetCatalogTest {
         assertEquals("H21", catalog.modelForNameYear("Hyundai", "Sonata", 2018)?.id)
         assertEquals("H22", catalog.modelForNameYear("Hyundai", "Sonata", 2025)?.id)
     }
+
+    @Test fun malformedPowertrainRowsAreIgnored() {
+        val model = FleetModel("H22", "Sonata", 2020, 2026)
+        val catalog = FleetCatalog(emptyList(), emptyList(), listOf(
+            "invalid", "H22\tnot-a-year\tGAS", "H22\t2025\tNOT_A_DRIVE", "H22\t2025\tGAS,HEV"
+        ))
+        assertEquals(listOf(Drive.GAS, Drive.HEV), catalog.powertrains(model, 2025))
+    }
 }

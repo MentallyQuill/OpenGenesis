@@ -19,6 +19,7 @@ internal class GarageBook(private val context: Context) {
     fun service(id: String) = access(id).service ?: Service.GENESIS
     fun accountLabel(id: String): String {
         val key = account(id)
+        if (key.isBlank()) return "Unassigned account"
         val label = prefs.getString("alias$key", null)?.takeIf { it.isNotBlank() }
             ?: prefs.getString("mask$key", null) ?: return "Account …${key.takeLast(4)}"
         val duplicate = keys().any { other ->

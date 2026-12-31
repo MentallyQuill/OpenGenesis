@@ -44,7 +44,7 @@ internal data class ClimateSessionState(
     fun toClimate(): Climate = Climate(
         temperature = temperature.coerceIn(62, 82),
         defrost = defrost,
-        seats = if (seats.size == 4) seats else List(4) { 2 },
+        seats = if (seats.size == 4) seats.map { if (it == 2 || it == 6 || it == 7 || it == 8) it else 2 } else List(4) { 2 },
         rearMirrorDefrost = rearMirrorDefrost,
         steeringWheelHeat = steeringWheelHeat,
         extended = extendedArmed

@@ -33,4 +33,15 @@ class GarageAppearanceTest {
         assertEquals("Custom #123456", saved.paint?.name)
         assertNull(GarageAppearance.fromSaved("GV80_SUV", 2025, "CUSTOM:#not-a-color").paint)
     }
+
+    @Test fun incompleteCustomProfilesRequireIdentityBeforeBeingConfigured() {
+        val incomplete = CustomProfile("Genesis", "", 0, Drive.UNKNOWN, "Unknown", "Unknown", "")
+        assertFalse(incomplete.appearance().complete)
+        val configured = CustomProfile("Genesis", "GV70", 2025, Drive.EV, "Unknown", "Unknown", "")
+        assertTrue(configured.appearance().complete)
+        val invalidYear = CustomProfile("Genesis", "GV70", 1800, Drive.GAS, "Unknown", "Unknown", "")
+        assertFalse(invalidYear.appearance().complete)
+        val unsupportedMake = CustomProfile("Other", "Custom", 2025, Drive.GAS, "Unknown", "Unknown", "")
+        assertFalse(unsupportedMake.appearance().complete)
+    }
 }

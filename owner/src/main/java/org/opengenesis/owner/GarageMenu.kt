@@ -225,7 +225,7 @@ internal fun GarageRows(
     val (ready, pending) = visible.partition { book.appearance(it.id).complete }
     fun refresh() { revision++; changed() }
     fun move(from: Int, to: Int) {
-        if (to !in ready.indices || from == to) return
+        if (from !in ready.indices || to !in ready.indices || from == to) return
         val order = ready.toMutableList()
         order.add(to, order.removeAt(from))
         val editor = prefs.edit()
@@ -253,7 +253,7 @@ internal fun GarageRows(
                         }
                     }.pointerInput(ready, index) {
                         detectVerticalDragGestures(onDragCancel = { drag = 0f }, onDragEnd = {
-                            move(index, (index + (drag / height).roundToInt()).coerceIn(ready.indices))
+                            move(index, (index + (drag / height.coerceAtLeast(1)).roundToInt()).coerceIn(ready.indices))
                             drag = 0f
                         }) { change, dy -> change.consume(); drag += dy }
                     }.padding(10.dp))
@@ -297,9 +297,20 @@ internal fun GarageRows(
         Text("AWAITING SETUP", color = Titanium, fontSize = 12.sp)
         Text("Match the last four digits of your VIN to your vehicle.", color = Silver, fontSize = 13.sp)
         pending.forEach { car ->
-            Column(Modifier.fillMaxWidth().luxCardSurface(LocalAppearance.current).clickable { edit(car) }.padding(16.dp)) {
+            val skipped = prefs.getBoolean("skipSetup${car.id}", false)
+            Column(Modifier.fillMaxWidth().luxCardSurface(LocalAppearance.current).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(book.identityLine(car, units), color = Platinum)
-                Text("Set up vehicle  ›", color = accent)
+                Text(if (skipped) "Setup optional · open when ready" else "Set up this VIN", color = Silver, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { edit(car) }) { Text("Configure", color = accent) }
+                    if (skipped) TextButton(onClick = { open(car) }) { Text("Open vehicle", color = accent) }
+                    else TextButton(onClick = {
+                        prefs.edit().putBoolean("skipSetup${car.id}", true).apply()
+                        refresh()
+                        open(car)
+                    }) { Text("Skip for now", color = Silver) }
+                }
             }
         }
     }

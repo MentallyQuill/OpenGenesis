@@ -140,4 +140,25 @@ class UnifiedGarageTest {
         assertEquals("Installed", normalized.rearSeats)
         assertEquals("Installed", normalized.location)
     }
+
+    @Test fun newAndLegacyProfilesHaveIntentionalEquipmentDefaults() {
+        val legacy = blankProfile("Genesis", "Installed").normalizedEquipment()
+        assertEquals("Installed", legacy.seats)
+        assertEquals("Installed", legacy.climate)
+        assertEquals("Installed", legacy.steering)
+        assertEquals("Installed", legacy.charging)
+        assertEquals("Installed", legacy.camera)
+        val fresh = blankProfile().normalizedEquipment()
+        assertEquals("Absent", fresh.seats)
+        assertEquals("Absent", fresh.climate)
+        assertEquals("Absent", fresh.steering)
+        assertEquals("Absent", fresh.charging)
+        assertEquals("Absent", fresh.camera)
+    }
+
+    @Test fun storedClimateSessionsSanitizeInvalidSeatCodes() {
+        val session = ClimateSessionState(confirmedAtMs = 0L, seats = listOf(1, 6, 9, 8))
+        assertEquals(listOf(2, 6, 2, 8), session.toClimate().seats)
+        assertEquals(List(4) { 2 }, ClimateSessionState(confirmedAtMs = 0L, seats = listOf(6)).toClimate().seats)
+    }
 }

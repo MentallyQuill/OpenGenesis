@@ -30,8 +30,10 @@ internal data class CustomProfile(
     companion object {
         fun parse(value: String?) = value?.let { runCatching {
             val obj = JSONObject(it)
+            val drive = Drive.entries.firstOrNull { it.name == obj.optString("drive", Drive.UNKNOWN.name) }
+                ?: Drive.UNKNOWN
             CustomProfile(obj.getString("make"), obj.getString("model"), obj.getInt("year"),
-                Drive.valueOf(obj.getString("drive")),
+                drive,
                 obj.optString("seats", "Unknown"), obj.optString("climate", "Unknown"), obj.optString("color"),
                 obj.optString("rearSeats", obj.optString("seats", "Unknown")), obj.optString("steering", "Unknown"),
                 obj.optString("mirrors", "Unknown"), obj.optString("charging", "Unknown"),

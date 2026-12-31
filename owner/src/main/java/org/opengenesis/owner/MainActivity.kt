@@ -312,7 +312,10 @@ class MainActivity : ComponentActivity() {
         }
         for (id in parkedSessions.keys.filter { book.hidden(it) }) parkedSessions.remove(id)?.first?.close()
         dashboards.keys.removeAll { book.hidden(it) }
-        val original = fleet.single { it.id == current.car.id }
+        val original = fleet.firstOrNull { it.id == current.car.id } ?: run {
+            returnToAccounts()
+            return
+        }
         val updated = book.appearance(original.id)
         val adjusted = current.enrollment.restrict(updated.equipment)
         book.prefs.edit().putBoolean("climate${original.id}", adjusted.climate)
@@ -2495,12 +2498,6 @@ private fun VehicleSelectScreen(
         GarageRows(vehicles, book, null, {}, onSelect, { editing = it })
         vehicles.filter { book.hidden(it.id) }.forEach { item ->
             TextButton(onClick = { onSelect(item) }) { Text("Restore ${book.vinLabel(item)}", color = accent) }
-        }
-        vehicles.firstOrNull { !book.hidden(it.id) && !book.shelved(it.id) && !book.appearance(it.id).complete }?.let { item ->
-            TextButton(onClick = {
-                book.prefs.edit().putBoolean("skipSetup${item.id}", true).apply()
-                onSelect(item)
-            }) { Text("Skip for now · ${book.vinLabel(item)}", color = Silver) }
         }
         TextButton(onClick = onSignOut) { Text("Sign out", color = Silver) }
     }

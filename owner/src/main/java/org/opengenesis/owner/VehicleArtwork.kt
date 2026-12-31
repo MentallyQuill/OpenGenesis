@@ -212,7 +212,10 @@ internal data class GarageAppearance(
     val custom: CustomProfile? = null,
     val equipment: CustomProfile? = custom
 ) {
-    val complete get() = custom != null || model != null && year != null && year in model.years && paint != null
+    val complete get() = custom?.let {
+        it.make in setOf("Genesis", "Hyundai", "Kia") && it.model.isNotBlank() &&
+            it.year in 1900..(java.time.Year.now().value + 2)
+    } == true || model != null && year != null && year in model.years && paint != null
 
     fun chooseModel(next: GenesisModelSilhouette) =
         if (model == next) this else GarageAppearance(next, null, null)

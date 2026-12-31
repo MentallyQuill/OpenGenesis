@@ -36,7 +36,12 @@ internal class FleetCatalog(models: List<String>, colors: List<String>, powertra
     private val powertrainChoices = powertrains.mapNotNull { line ->
         val parts = line.split('\t')
         if (parts.size != 3) return@mapNotNull null
-        (parts[0] to parts[1].toInt()) to parts[2].split(',').map(Drive::valueOf)
+        val year = parts[1].toIntOrNull() ?: return@mapNotNull null
+        val drives = parts[2].split(',').mapNotNull { drive ->
+            Drive.entries.firstOrNull { it.name == drive }
+        }
+        if (drives.isEmpty()) return@mapNotNull null
+        (parts[0] to year) to drives
     }.toMap()
 
     fun choices(make: String, year: Int) = profiles.filter {
