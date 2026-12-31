@@ -18,6 +18,22 @@ internal object WidgetUpdater {
     private const val COLOR_TITANIUM = 0xFF858B92.toInt()
     private const val COLOR_CHAMPAGNE = 0xFFD4B483.toInt()
 
+    private fun energyLabel(context: Context, snap: WidgetSnapshot): String {
+        val label = when (GarageBook(context).enrolledEv(context.carKey)) {
+            true -> "EV "
+            false -> "Fuel "
+            null -> ""
+        }
+        return label + (snap.battery?.let { "$it%" } ?: "—%")
+    }
+
+    private fun widgetProfileTitle(context: Context): String {
+        val book = GarageBook(context)
+        val id = context.carKey
+        if (book.conflict(id)) return "Review garage"
+        return book.label(id) ?: "Assign vehicle"
+    }
+
     private fun openAppPendingIntent(context: Context): PendingIntent {
         val intent = Intent(context.applicationContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -29,7 +45,7 @@ internal object WidgetUpdater {
     }
 
     private fun commandPendingIntent(context: Context, cmd: String, widgetId: Int): PendingIntent {
-        if (!Vault(context).backgroundReady) return openAppPendingIntent(context)
+        if (GarageBook(context).conflict(context.carKey) || !Vault(context).backgroundReady) return openAppPendingIntent(context)
         val intent = Intent(context.applicationContext, WidgetCommandActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             bindCar(context)
@@ -46,6 +62,7 @@ internal object WidgetUpdater {
 
     private fun loadWidgetArtwork(context: Context): Bitmap? {
         val key = context.carKey.takeIf { it.isNotBlank() } ?: return null
+        if (GarageBook(context).conflict(key)) return null
         val uriText = GarageBook(context).prefs.getString("art$key", null) ?: return null
         return runCatching {
             val uri = Uri.parse(uriText)
@@ -106,7 +123,7 @@ internal object WidgetUpdater {
         val low = snap.isLowEnergy()
         val pct = (snap.battery ?: 0).coerceIn(0, 100)
         val rangeNum = snap.rangeMiles?.let { units.distValue(it).toString() } ?: "—"
-        val batMeta = snap.battery?.let { "${units.dist.symbol} · $it%" } ?: "${units.dist.symbol} · —%"
+        val batMeta = "${units.dist.symbol} · ${energyLabel(context, snap)}"
         val statusStr = buildString {
             append(when (snap.locked) { true -> "Locked"; false -> "Unlocked"; null -> "Genesis" })
             append(" · ")
@@ -118,7 +135,7 @@ internal object WidgetUpdater {
                 }
             )
         }
-        val title = GarageBook(context).label(context.carKey) ?: "Assign vehicle"
+        val title = widgetProfileTitle(context)
         val customArt = loadWidgetArtwork(context)
         val lockedActive = snap.locked == true
 
@@ -164,8 +181,8 @@ internal object WidgetUpdater {
         val low = snap.isLowEnergy()
         val pct = (snap.battery ?: 0).coerceIn(0, 100)
         val rangeStr = snap.rangeMiles?.let { units.formatDist(it) } ?: "— ${units.dist.symbol}"
-        val batStr = snap.battery?.let { "$it%" } ?: "—%"
-        val title = GarageBook(context).label(context.carKey) ?: "Assign vehicle"
+        val batStr = energyLabel(context, snap)
+        val title = widgetProfileTitle(context)
         val customArt = loadWidgetArtwork(context)
         val lockedActive = snap.locked == true
 
@@ -203,8 +220,8 @@ internal object WidgetUpdater {
             false -> "Open"
             null -> "—"
         }
-        val metaStr = "${snap.battery?.let { "$it%" } ?: "—%"} · $lockWord"
-        val title = GarageBook(context).label(context.carKey) ?: "Assign vehicle"
+        val metaStr = "${energyLabel(context, snap)} · $lockWord"
+        val title = widgetProfileTitle(context)
         val lockedActive = snap.locked == true
 
         for (id in ids) {

@@ -33,9 +33,16 @@ internal class GarageBook(private val context: Context) {
         prefs.getString("silhouette$id", null), prefs.getInt("year$id", -1), prefs.getString("paint$id", null)
     )
 
+    // Cached for offline widgets and inactive vehicles. Never authorizes a command.
+    fun enrolledEv(id: String): Boolean? =
+        if (prefs.contains("enrolledEv$id")) prefs.getBoolean("enrolledEv$id", false) else null
+
+    fun conflict(id: String) = appearance(id).conflictsWith(enrolledEv(id))
+
     fun vinLabel(car: Vehicle) = vinLast4(car)?.let { "VIN ••••$it" } ?: "Vehicle"
 
     fun name(car: Vehicle): String {
+        if (conflict(car.id)) return vinLabel(car)
         prefs.getString("nick${car.id}", null)?.takeIf { it.isNotBlank() }?.let { return it }
         val profile = appearance(car.id)
         if (!profile.complete) return vinLabel(car)

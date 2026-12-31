@@ -65,7 +65,7 @@ class WidgetCommandActivity : Activity() {
         }
         val book = GarageBook(this)
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID || car !in book.keys() ||
-            book.widget(widget) != car || !Vault(CarContext(this, car)).backgroundReady) return dismiss()
+            book.widget(widget) != car || book.conflict(car) || !Vault(CarContext(this, car)).backgroundReady) return dismiss()
 
         val signal = CancellationSignal()
         active = signal
@@ -81,7 +81,7 @@ class WidgetCommandActivity : Activity() {
                         val now = SystemClock.elapsedRealtime()
                         val biometric = result.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC
                         if (OwnerAccess.acceptsBiometric(securelyUnlocked(), biometric, now, deadline) &&
-                            book.widget(widget) == car) {
+                            book.widget(widget) == car && !book.conflict(car)) {
                             val approved = Intent(this@WidgetCommandActivity, PreWarmReceiver::class.java)
                                 .setAction(PreWarmScheduler.ACTION_WIDGET_COMMAND)
                                 .setData(intent.data)

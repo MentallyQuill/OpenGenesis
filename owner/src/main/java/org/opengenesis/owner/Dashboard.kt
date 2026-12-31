@@ -132,6 +132,7 @@ internal data class Dashboard(
     val car: Vehicle,
     val report: Report,
     val controls: Controls,
+    val profile: GarageAppearance? = null,
     val climate: Climate = Climate(),
     val activePresetId: String? = null,
     val history: List<Request> = emptyList(),
@@ -209,7 +210,7 @@ internal data class EnergyEscalation(
 )
 
 internal fun energyEscalation(r: Report, isEv: Boolean, accent: Color): EnergyEscalation {
-    val pct = r.energyPercent()
+    val pct = r.powertrainPercent(isEv)
     val range = r.rangeMiles
     val isCritical = (pct != null && pct <= 10) || (range != null && range <= 25)
     if (isCritical) {
@@ -324,7 +325,13 @@ internal fun VehicleApp(
     onClearVault: () -> Unit
 ) {
     val garageContext = androidx.compose.ui.platform.LocalContext.current
+    val preview = LocalPreviewProfile.current != null
+    if (!preview && d.controls.supported && d.busy == null && d.profile?.conflictsWith(d.controls.ev) == true) {
+        ProfileConflict(d, fleet, onSwitch, onReload, onConnect, onGarageChange)
+        return
+    }
     var garageMode by remember(d.car.id) {
+        if (preview) return@remember mutableStateOf<String?>(null)
         val book = GarageBook(garageContext)
         val setup = !book.appearance(d.car.id).complete && !book.prefs.getBoolean("skipSetup${d.car.id}", false)
         mutableStateOf(if (setup) "Set up garage" else null)
@@ -357,7 +364,7 @@ internal fun VehicleApp(
         // Subtle horizontal slide + crossfade with native Compose mid-flight interruptibility.
         // Stationary gradient canvas remains still beneath gliding screens.
         AnimatedContent(
-            targetState = subScreen,
+            targetState = if (subScreen == SubScreen.CHARGING) d.controls.rangeDestination() else subScreen,
             transitionSpec = {
                 val forward = if (targetState.depth != initialState.depth) {
                     targetState.depth > initialState.depth
@@ -389,7 +396,7 @@ internal fun VehicleApp(
                     },
                     garageOpen = garageMode == "Garage",
                     onGarage = {
-                        if (d.busy == null) {
+                        if (!preview && d.busy == null) {
                             garageMode = if (garageMode == "Garage") null else "Garage"
                         }
                     },
@@ -402,7 +409,7 @@ internal fun VehicleApp(
                     timer = timer,
                     onSync = { onRefresh(d, true) },
                     onSettings = { onNavigate(SubScreen.SETTINGS) },
-                    onOpenCharging = { if (d.controls.charging) onNavigate(SubScreen.CHARGING) else onNavigate(SubScreen.EFFICIENCY) },
+                    onOpenCharging = { onNavigate(d.controls.rangeDestination()) },
                     onOpenHealth = { onNavigate(SubScreen.HEALTH) },
                     onLock = { dialogAction = Remote.LOCK },
                     onUnlock = { dialogAction = Remote.UNLOCK },
@@ -628,7 +635,7 @@ internal fun VehicleApp(
                     garageMenu = {
                         garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
                     },
-                    onGarage = { if (d.busy == null) garageMode = "Manage garage" },
+                    onGarage = { if (!preview && d.busy == null) garageMode = "Manage garage" },
                     d = d,
                     prefs = prefs,
                     appearance = appearance,
@@ -704,6 +711,10 @@ internal fun VehicleApp(
     }
 
     dialogAction?.let { action ->
+        if (preview) {
+            PreviewBlockedDialog { dialogAction = null }
+            return@let
+        }
         AlertDialog(
             onDismissRequest = { dialogAction = null },
             containerColor = Color(0xFF131519),
@@ -804,7 +815,7 @@ private fun HomeScreen(
         false -> "Unlocked"
         null -> "Lock —"
     }
-    val energyPct = r.energyPercent()
+    val energyPct = r.powertrainPercent(d.controls.ev)
     val tone = remember(r, d.controls.ev, accent) { energyEscalation(r, d.controls.ev, accent) }
     val energyFlow = r.energyFlowDirection(climateActiveOverride = climateActive)
     val haptic = LocalHapticFeedback.current
@@ -2900,7 +2911,7 @@ private fun ClimateScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader(
-            title = "Cabin Climate",
+            title = if (d.controls.ev) "EV cabin climate" else "Remote start climate",
             onBack = onBack,
             trailing = {
                 HeaderIconButton(enabled = true, onClick = onSaveAsPreset, label = "Save preset") {
@@ -3016,8 +3027,8 @@ private fun ClimateScreen(
         ) {
             val startPending = d.pendingAction == Remote.START
             val stopPending = d.pendingAction == Remote.STOP
-            val startEnabled = !isBusy && Remote.START !in blocked
-            val stopEnabled = !isBusy && Remote.STOP !in blocked
+            val startEnabled = d.controls.climate && !isBusy && Remote.START !in blocked
+            val stopEnabled = d.controls.climate && !isBusy && Remote.STOP !in blocked
             Button(
                 onClick = onStart,
                 enabled = startEnabled,

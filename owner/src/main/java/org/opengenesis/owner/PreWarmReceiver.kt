@@ -84,7 +84,7 @@ class PreWarmReceiver : BroadcastReceiver() {
             val approved = if (source == Source.WIDGET) {
                 val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(widget)?.provider
-                if (provider?.packageName != context.packageName || book.widget(widget) != key) return
+                if (provider?.packageName != context.packageName || book.widget(widget) != key || book.conflict(key)) return
                 widgetApprovals.consume(intent.getStringExtra(EXTRA_APPROVAL), key, widget,
                     command, android.os.SystemClock.elapsedRealtime())
             } else false
@@ -172,16 +172,17 @@ class PreWarmReceiver : BroadcastReceiver() {
         if (vs == null) return
         val store = PreWarmStore(context)
         val prev = store.loadWidgetSnapshot()
-        val ev = vs.optJSONObject("evStatus")
+        val electric = GarageBook(context).enrolledEv(context.carKey)
+        val ev = vs.optJSONObject("evStatus")?.takeUnless { electric == false }
         val bat = ev?.optInt("batteryStatus", -1)?.takeIf { it in 0..100 }
-            ?: vs.optInt("fuelLevel", -1).takeIf { it in 0..100 }
+            ?: vs.optInt("fuelLevel", -1).takeIf { electric != true && it in 0..100 }
             ?: prev.battery
         val evRange = ev?.optJSONArray("drvDistance")?.optJSONObject(0)
             ?.optJSONObject("rangeByFuel")?.optJSONObject("evModeRange")
             ?.takeIf { it.optInt("unit", -1) == 3 }?.optInt("value", -1)?.takeIf { it >= 0 }
         val range = evRange ?: vs.optJSONObject("dte")?.takeIf { it.optInt("unit", -1) == 3 }
             ?.optInt("value", -1)?.takeIf { it >= 0 } ?: prev.rangeMiles
-        val charging = ev?.optBoolean("batteryCharge", prev.charging) ?: prev.charging
+        val charging = electric != false && (ev?.optBoolean("batteryCharge", prev.charging) ?: prev.charging)
         val unplugged = isUnplugged(ev)
         val climateOn = vs.optBoolean("airCtrlOn", prev.climateOn)
         val driving = vs.opt("transCond") == false
@@ -189,7 +190,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         val locked = vs.opt("doorLock") as? Boolean ?: prev.locked
         val b12 = vs.optJSONObject("battery")?.optInt("batSoc", -1)?.takeIf { it in 0..100 } ?: prev.battery12v
 
-        var acLimit = prev.acLimit
+        var acLimit = prev.acLimit.takeUnless { electric == false }
         val tList = ev?.optJSONObject("reservChargeInfos")?.optJSONArray("targetSOClist")
         if (tList != null) {
             for (i in 0 until tList.length()) {

@@ -163,6 +163,9 @@ class MainActivity : ComponentActivity() {
     private var group = ""
     private fun scoped(car: Vehicle) = CarContext(this, car.id)
     private fun activate(car: Vehicle, controls: Controls) {
+        val powertrainKey = "enrolledEv${car.id}"
+        if (controls.supported) book.prefs.edit().putBoolean(powertrainKey, controls.ev).apply()
+        else book.prefs.edit().remove(powertrainKey).apply()
         carContext = scoped(car)
         store = PreWarmStore(carContext)
         presets = store.loadPresets()
@@ -170,7 +173,7 @@ class MainActivity : ComponentActivity() {
         schedules = store.loadSchedules()
         timer = store.loadTimer()
         val effStore = EfficiencyStore(carContext)
-        efficiencyCapacity = effStore.loadCapacity(controls.modelCode, controls.ev)
+        efficiencyCapacity = effStore.loadCapacity(book.appearance(car.id).capacityModel(controls), controls.ev)
         efficiencySamples = effStore.loadSamples()
         efficiencyOverrides = effStore.loadOverrides()
         val global = vault.loadPrefs()
@@ -185,10 +188,10 @@ class MainActivity : ComponentActivity() {
 
     private fun recordEfficiency(car: Vehicle, report: Report, controls: Controls) {
         val effStore = EfficiencyStore(scoped(car))
-        val cap = effStore.loadCapacity(controls.modelCode, controls.ev)
+        val cap = effStore.loadCapacity(book.appearance(car.id).capacityModel(controls), controls.ev)
         val odo = report.odometerMiles ?: car.odometerMiles ?: book.odometer(car.id)
         if (odo != null) book.saveOdometer(car.id, odo)
-        val pct = report.energyPercent()
+        val pct = report.powertrainPercent(controls.ev)
         val updatedSamples = if (odo != null && pct != null) {
             effStore.recordSample(
                 EfficiencySample(
@@ -219,7 +222,10 @@ class MainActivity : ComponentActivity() {
         dashboards.keys.removeAll { book.hidden(it) }
         WidgetUpdater.refreshAll(this)
         val original = fleet.single { it.id == current.car.id }
-        page = Page.Result(current.copy(car = original.copy(name = book.name(original))))
+        efficiencyCapacity = EfficiencyStore(carContext).loadCapacity(
+            book.appearance(original.id).capacityModel(current.controls), current.controls.ev
+        )
+        page = Page.Result(current.copy(car = original.copy(name = book.name(original)), profile = book.appearance(original.id)))
     }
 
     private fun switchVehicle(car: Vehicle, reload: Boolean = false) {
@@ -227,7 +233,7 @@ class MainActivity : ComponentActivity() {
         if (old.busy != null || prompt != null || book.hidden(car.id)) return
         beforeSwitch = old
         dashboards[old.car.id] = old.copy(locationUntilMs = 0L, svm = SvmUiState())
-        val cached = dashboards[car.id]?.copy(car = car.copy(name = book.name(car)))
+        val cached = dashboards[car.id]?.copy(car = car.copy(name = book.name(car)), profile = book.appearance(car.id))
         val id = ++epoch
         subScreen = SubScreen.HOME
         if (cached != null) activate(car, cached.controls)
@@ -513,14 +519,15 @@ class MainActivity : ComponentActivity() {
     private fun publishVehicleSnapshot(car: Vehicle, report: Report, climateSession: ClimateSessionState?) {
         val previous = store.loadWidgetSnapshot()
         val climateActive = report.climateOn ?: previous.climateOn
-        val charging = report.charging ?: previous.charging
+        val electric = book.enrolledEv(car.id)
+        val charging = electric == true && (report.charging ?: previous.charging)
         val flow = report.energyFlowDirection(climateActiveOverride = climateActive)
         store.saveWidgetSnapshot(
             WidgetSnapshot(
                 vehicleName = car.name,
                 rangeMiles = report.rangeMiles ?: previous.rangeMiles,
-                battery = report.energyPercent() ?: previous.battery,
-                acLimit = report.acChargeLimit ?: previous.acLimit,
+                battery = electric?.let { report.powertrainPercent(it) } ?: previous.battery,
+                acLimit = if (electric == true) report.acChargeLimit ?: previous.acLimit else null,
                 charging = charging,
                 draining = !charging && flow == EnergyFlow.DRAINING,
                 locked = report.locked ?: previous.locked,
@@ -714,6 +721,7 @@ class MainActivity : ComponentActivity() {
                 history = dashboards[car.id]?.history.orEmpty(),
                 report = report,
                 controls = controls,
+                profile = book.appearance(car.id),
                 climateSession = savedSession,
                 tripBoost = tripBoost,
                 locatedCoord = initialCoords

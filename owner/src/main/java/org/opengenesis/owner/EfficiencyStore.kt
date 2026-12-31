@@ -9,6 +9,11 @@ import org.opengenesis.core.MIN_EDITED_MILES
 import org.opengenesis.core.defaultUsableCapacity
 import kotlin.math.abs
 
+internal fun resolveCapacity(saved: Double?, modelCode: String, isEv: Boolean): Double {
+    val range = if (isEv) 30.0..150.0 else 8.0..35.0
+    return saved?.takeIf { it in range } ?: defaultUsableCapacity(modelCode, isEv)
+}
+
 /**
  * Lightweight per-vehicle on-device ring buffer for raw EfficiencySample points + capacity calibration.
  * Bounded to 400 samples (~30 KB), zero cloud sync, fast on low-end phones, cleared on sign-out / vehicle removal.
@@ -90,10 +95,7 @@ internal class EfficiencyStore(context: Context) {
 
     fun loadCapacity(modelCode: String, isEv: Boolean): Double {
         val saved = prefs.getString(KEY_CAPACITY, null)?.toDoubleOrNull()
-        val lo = if (isEv) 30.0 else 8.0
-        val hi = if (isEv) 150.0 else 35.0
-        return if (saved != null && saved.isFinite() && saved in lo..hi) saved
-        else defaultUsableCapacity(modelCode, isEv)
+        return resolveCapacity(saved, modelCode, isEv)
     }
 
     fun saveCapacity(value: Double, isEv: Boolean): Double {

@@ -133,7 +133,7 @@ internal fun GarageMenu(
                                 )
                             }
                         }
-                        val summary = listOfNotNull(
+                        val summary = if (book.conflict(item.id)) listOf("Review vehicle profile") else listOfNotNull(
                             snap.rangeMiles?.let { units.formatDist(it) },
                             snap.battery?.let { "$it%" },
                             when {
@@ -217,6 +217,10 @@ internal fun GarageMenu(
                         val activeSil = draft.model
                         val activeYear = draft.year
                         val activePaint = draft.paint
+                        val enrolledEv = book.enrolledEv(car.id)
+                        val conflict = draft.conflictsWith(enrolledEv)
+                        var preview by remember(car.id) { mutableStateOf<GarageAppearance?>(null) }
+                        preview?.let { VehiclePreview(it) { preview = null } }
                         var showAllPaints by remember(car.id, activeYear) { mutableStateOf(false) }
                         val carOdo = remember(car.id, car.odometerMiles, revision) {
                             book.odometer(car.id) ?: car.odometerMiles
@@ -248,7 +252,7 @@ internal fun GarageMenu(
                                 )
                             }
                         }
-                        Text("These choices only change how this vehicle appears on this device.", fontSize = 12.sp)
+                        Text("Choose your vehicle for capacity estimates and artwork. Live controls follow this VIN.", fontSize = 12.sp)
                         OutlinedTextField(nickname, { nickname = it.take(32) }, singleLine = true,
                             label = { Text("Nickname") }, colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent, unfocusedBorderColor = Hairline,
@@ -285,6 +289,12 @@ internal fun GarageMenu(
                         }
 
                         if (activeSil != null) {
+                            if (enrolledEv == null) {
+                                Text("Powertrain unverified. Open this VIN to check available features.", color = Silver, fontSize = 12.sp)
+                            }
+                            if (conflict) {
+                                Text("Powertrain mismatch. This VIN reports ${if (enrolledEv == true) "an EV" else "a gasoline vehicle"}. You can explore this model in preview only.", color = accent)
+                            }
                             Text("2   Model year", color = Platinum, fontSize = 13.sp)
                             Row(
                                 modifier = Modifier
@@ -376,7 +386,11 @@ internal fun GarageMenu(
                                     )
                                     Text("$activeYear ${activeSil.displayLabel} · ${activePaint.name}", color = Platinum)
                                     if (prefs.contains("art${car.id}")) Text("Your custom image overrides this preview.")
-                                    Button(onClick = {
+                                    OutlinedButton(onClick = { preview = draft }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Explore with sample data", color = accent)
+                                    }
+                                    Button(enabled = !conflict, onClick = {
+                                        if (draft.conflictsWith(book.enrolledEv(car.id))) return@Button
                                         prefs.edit()
                                             .putString("silhouette${car.id}", activeSil.name)
                                             .putInt("year${car.id}", activeYear)

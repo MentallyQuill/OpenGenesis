@@ -362,7 +362,7 @@ internal fun EfficiencyScreen(
         // Gas / ICE vehicles enter here directly from Home's fuel bar -> show compact Fuel & Range card on top
         if (!isEv) {
             val r = d.report
-            val pct = r.energyPercent()
+            val pct = r.fuelLevel
             val tone = remember(r, accent) { energyEscalation(r, isEv = false, accent = accent) }
             Column(
                 modifier = Modifier

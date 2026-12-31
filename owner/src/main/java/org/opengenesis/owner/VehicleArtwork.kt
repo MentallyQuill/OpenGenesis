@@ -287,7 +287,7 @@ internal fun renderWidgetSilhouetteBitmap(context: Context): Bitmap {
     val book = GarageBook(context)
     val id = context.carKey
     val profile = book.appearance(id)
-    if (!profile.complete) return garagePlaceholder()
+    if (!profile.complete || book.conflict(id)) return garagePlaceholder()
     val model = requireNotNull(profile.model)
     val paint = requireNotNull(profile.paint)
     return renderPaintedSilhouetteBitmap(context.applicationContext, model, paint, scale = 0.24f)
@@ -337,6 +337,12 @@ internal fun vehicleArtwork(
     width: Int = 1024
 ): Painter {
     val context = LocalContext.current
+    val preview = LocalPreviewProfile.current
+    if (preview != null) {
+        return remember(preview) {
+            renderPaintedSilhouette(context.applicationContext, requireNotNull(preview.model), requireNotNull(preview.paint))
+        }
+    }
     val prefs = remember { GarageBook(context).prefs }
     val key = "art$id"
     val book = remember(context) { GarageBook(context) }
