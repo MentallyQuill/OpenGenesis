@@ -4554,18 +4554,28 @@
       const codes=FLEET_POWERTRAINS[`${id}|${v.year}`]||FLEET_POWERTRAINS[`${id}|0`]||["UNKNOWN"];
       return codes.map(code=>[code,driveLabels[code]||"Unverified"]);
     }
+    function syncPowertrain(v){
+      if(v.make==="Genesis"&&!v.other)return v;
+      const options=powertrainOptions(v);
+      if(options.length===1)v.drive=options[0][0];
+      else if(v.drive&&!options.some(([code])=>code===v.drive))v.drive="";
+      return v;
+    }
     function identityFields(v){
+      syncPowertrain(v);
       const make=v.make, models=make==="Genesis"?CATALOG_ORDER.map(k=>[k,US_GENESIS_CATALOG[k].label]):
         fleetModelOptions(make);
       const years=v.other?Array.from({length:129},(_,i)=>2028-i):make==="Genesis"&&v.modelFamily?
         carYearsList(v).slice().reverse():make!=="Genesis"&&v.modelFamily?fleetYearsForModel(make,v.modelFamily):[];
       const identity=make==="Genesis"&&v.modelFamily;
+      const powertrains=powertrainOptions(v);
       return `<div class="vin-fields"><h3>Make</h3>${garageTabs(garageBrands,make,'data-brand')}
         ${make?`<div class="garage-pair">${v.other?`<label>Model<input class="og-input" data-other maxlength="36" value="${garageText(v.otherName)}" placeholder="Enter model"></label>`:
           garageSelect("Model","data-model",[["","Select model"],...models,["custom","Custom model"]],v.other?"custom":v.modelFamily)}
           ${garageSelect("Year","data-year "+(years.length?"":"disabled"),[["","Year"],...years.map(y=>[y,y])],v.year)}</div>
           ${identity?`<small>Powertrain · ${driveLabels[v.drive]} · From selected variant</small>`:
-          garageSelect("Powertrain","data-drive",[["","Select powertrain"],...powertrainOptions(v)],v.drive)}
+          powertrains.length===1?`<small>Powertrain · ${driveLabels[v.drive]||"Unverified"}</small>`:
+          garageSelect("Powertrain","data-drive",[["","Select powertrain"],...powertrains],v.drive)}
         </div>`:''}</div>`;
     }
     function featureFields(v){
@@ -4584,6 +4594,7 @@
     }
     function renderGarageEditScreen(){
       const v=editCar(), step=v.pending?setupStep:Number(editorSection||0), summary=!v.pending&&!editorSection;
+      syncPowertrain(v);
       const art=validIdentity(v)&&(!v.other||v.photo)?`<img alt="" src="${carImageUrl({...v,paintCode:v.paintCode||'#888F99'})}">`:"";
       return `<div class="garage-ui garage-editor vin-garage">
         <div class="garage-line"><button data-prev aria-label="Back">${I.back}</button><strong>${v.pending?"Set up vehicle":"Edit vehicle"}</strong>
@@ -6121,6 +6132,7 @@
         }
         else v.drive=el.value;
         if(!v.paintCode?.startsWith('#'))v.paintCode=null;
+        syncPowertrain(v);
         redraw();
       });
       bind('[data-next]',()=>{
