@@ -32,14 +32,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private enum class ColorPickerRole { ACCENT, BACKGROUND }
+internal enum class ColorPickerRole { ACCENT, BACKGROUND, PAINT }
 
-private data class ColorPickerRequest(
+internal data class ColorPickerRequest(
     val title: String,
     val role: ColorPickerRole,
     val initialArgb: Int,
     val onPreview: (Int) -> Unit,
-    val onRevert: (Int) -> Unit
+    val onRevert: (Int) -> Unit,
+    val swatches: List<Color> = emptyList()
 )
 
 @Composable
@@ -549,7 +550,7 @@ private fun ColorWell(color: Color, onClick: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MobileColorPickerSheet(
+internal fun MobileColorPickerSheet(
     request: ColorPickerRequest,
     accent: Color,
     onDismiss: (revert: Boolean) -> Unit
@@ -563,9 +564,11 @@ private fun MobileColorPickerSheet(
     val currentArgb = hsvToArgb(hue, sat, value)
     val currentColor = Color(currentArgb)
     val pureHueColor = Color(hsvToArgb(hue, 1f, 1f))
-    val swatches = if (request.role == ColorPickerRole.ACCENT) {
-        ACCENT_PRESETS.map { it.color }
-    } else DARK_BG_SWATCHES
+    val swatches = when (request.role) {
+        ColorPickerRole.ACCENT -> ACCENT_PRESETS.map { it.color }
+        ColorPickerRole.BACKGROUND -> DARK_BG_SWATCHES
+        ColorPickerRole.PAINT -> request.swatches
+    }
 
     fun applyHsv(nh: Float, ns: Float, nv: Float) {
         hue = nh.coerceIn(0f, 359.9f)

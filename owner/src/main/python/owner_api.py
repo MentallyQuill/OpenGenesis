@@ -94,10 +94,23 @@ def _is_supported_model(model_code):
     return any(tag in upper for tag in SUPPORTED_MODELS)
 
 
+def _explicit_yes(value):
+    return str(value).strip().upper() in ("YES", "Y", "TRUE", "1")
+
+
+def cancelled_enrollment(details):
+    return str(details.get("enrollmentStatus", "")).strip().upper() in ("CANCELED", "CANCELLED")
+
+
+def enrollment_allows_commands(details):
+    return not cancelled_enrollment(details) and str(details.get("enrollmentStatus", "")).strip().upper() not in (
+        "EXPIRED", "INACTIVE", "SUSPENDED", "REVOKED", "DEACTIVATED", "PENDING")
+
+
 def capabilities(details):
     """Derive safe remote capabilities from Genesis enrollment metadata."""
     model_code = str(details.get("modelCode", ""))
-    supported = _is_supported_model(model_code)
+    supported = _is_supported_model(model_code) and enrollment_allows_commands(details)
     ev = supported and details.get("evStatus") == "E"
     generation = int(details["vehicleGeneration"])
     fatc_ok = str(details.get("fatcAvailable", "")).upper() not in ("N", "NO", "FALSE", "0")
@@ -121,9 +134,6 @@ def capabilities(details):
     levels = enrolled_levels if expose_seats else [[], [], [], []]
     def _explicit_no(value):
         return str(value).strip().upper() in ("NO", "N", "FALSE", "0")
-
-    def _explicit_yes(value):
-        return str(value).strip().upper() in ("YES", "Y", "TRUE", "1")
 
     raw_wheel = details.get("steeringWheelHeatCapable")
     has_wheel = climate and not (raw_wheel is not None and _explicit_no(raw_wheel))
@@ -154,6 +164,8 @@ def capabilities(details):
         "rear_mirror": has_rear_mirror,
         "generation": generation,
         "model_code": model_code,
+        "powertrain": ({"H": "HEV", "HEV": "HEV", "P": "PHEV", "PHEV": "PHEV"}.get(
+            str(details.get("evStatus")).upper(), "EV" if ev else "GAS" if supported else "UNKNOWN")),
     }
 
 
@@ -345,7 +357,23 @@ class _JobCancellation(threading.Event):
         return super().is_set() or (self.stopped is not None and self.stopped.get())
 
 
+def make_garage(provider="GENESIS", device="", token="", otp=None, stopped=None):
+    if provider == "GENESIS":
+        return Garage(stopped)
+    from provider_api import BrandGarage
+    return BrandGarage(provider, device, token, otp, stopped)
+
+
 class Garage:
+    provider = "GENESIS"
+    client_type = PhoneClient
+
+    def connection(self):
+        return "{}"
+
+    def features(self, details):
+        return capabilities(details)
+
     def __init__(self, stopped=None):
         self.client = None
         self.cancelled = _JobCancellation(stopped)
@@ -401,7 +429,7 @@ class Garage:
             raise Stop("Incomplete credentials.")
         async with session() as http:
             transport = Once(http, email, self.cancelled)
-            client = PhoneClient(email, password, pin, client_session=transport)
+            client = self.client_type(email, password, pin, client_session=transport)
             try:
                 await client.login()
             finally:
@@ -417,12 +445,12 @@ class Garage:
                 raise Stop("Unexpected enrollment response.")
             fields = ("regid", "vin", "vehicleGeneration", "modelCode", "enrollmentStatus", "odometer")
             details = [entry["vehicleDetails"] for entry in raw["enrolledVehicleDetails"]]
-            self.options = {d["regid"]: capabilities(d) for d in details
-                            if d.get("enrollmentStatus") != "CANCELLED"}
+            self.options = {d["regid"]: self.features(d) for d in details
+                            if not cancelled_enrollment(d)}
             self.odometers = {
                 d["regid"]: _parse_odometer(d.get("odometer"))
                 for d in details
-                if d.get("enrollmentStatus") != "CANCELLED" and _parse_odometer(d.get("odometer")) is not None
+                if not cancelled_enrollment(d) and _parse_odometer(d.get("odometer")) is not None
             }
             self.expires = time.monotonic() + 180
             self.client = client
@@ -481,8 +509,8 @@ class Garage:
             payload = await response.json()
             state = payload["vehicleStatus"]
             for part in (payload, state):
-                for key in ("vin", "regid"):
-                    if key in part and part[key] != matches[0][key]:
+                for key, expected in (("vin", vin), ("VIN", vin), ("regid", registration)):
+                    if key in part and part[key] != expected:
                         raise Stop("Vehicle identity mismatch.")
 
             kept = {k: state.get(k) for k in (
@@ -521,137 +549,143 @@ class Garage:
                     # Best-effort only: never fail status() on weak signal or transient cloud error.
                     client.api_session.steps.clear()
 
-            odo_val = _parse_odometer(state.get("odometer")) or self.odometers.get(registration)
-            if odo_val is not None:
-                kept["odometer"] = odo_val
+            return self._filtered_status(state, kept, registration)
 
-            temp_block = state.get("airTemp")
-            if isinstance(temp_block, dict):
-                kept["airTemp"] = {"value": temp_block.get("value"), "unit": temp_block.get("unit")}
+    def _filtered_status(self, state, kept, registration):
+        odo_val = _parse_odometer(state.get("odometer")) or self.odometers.get(registration)
+        if odo_val is not None:
+            kept["odometer"] = odo_val
 
-            dte_block = state.get("dte")
-            if isinstance(dte_block, dict):
-                kept["dte"] = {"value": dte_block.get("value"), "unit": dte_block.get("unit")}
+        temp_block = state.get("airTemp")
+        if isinstance(temp_block, dict):
+            kept["airTemp"] = {"value": temp_block.get("value"), "unit": temp_block.get("unit")}
 
-            bat_block = state.get("battery")
-            if isinstance(bat_block, dict):
-                kept["battery"] = {"batSoc": bat_block.get("batSoc")}
+        dte_block = state.get("dte")
+        if isinstance(dte_block, dict):
+            kept["dte"] = {"value": dte_block.get("value"), "unit": dte_block.get("unit")}
 
-            door_open = state.get("doorOpen")
-            if isinstance(door_open, dict):
-                kept["doorOpen"] = {
-                    k: door_open.get(k) for k in ("frontLeft", "frontRight", "backLeft", "backRight")
-                }
+        bat_block = state.get("battery")
+        if isinstance(bat_block, dict):
+            kept["battery"] = {"batSoc": bat_block.get("batSoc")}
 
-            window_open = state.get("windowOpen")
-            if isinstance(window_open, dict):
-                kept["windowOpen"] = {
-                    k: window_open.get(k) for k in (
-                        "frontLeft", "frontRight", "backLeft", "backRight",
-                        "flOpenLevel", "frOpenLevel", "blOpenLevel", "brOpenLevel",
-                    )
-                }
+        door_open = state.get("doorOpen")
+        if isinstance(door_open, dict):
+            kept["doorOpen"] = {
+                k: door_open.get(k) for k in ("frontLeft", "frontRight", "backLeft", "backRight")
+            }
 
-            tp = state.get("tirePressure")
-            if isinstance(tp, dict):
-                tp_kept = {}
-                for k in (
-                    "tirePressureFrontLeft", "tirePressureFrontRight",
-                    "tirePressureRearLeft", "tirePressureRearRight",
+        window_open = state.get("windowOpen")
+        if isinstance(window_open, dict):
+            kept["windowOpen"] = {
+                k: window_open.get(k) for k in (
+                    "frontLeft", "frontRight", "backLeft", "backRight",
+                    "flOpenLevel", "frOpenLevel", "blOpenLevel", "brOpenLevel",
+                )
+            }
+
+        tp = state.get("tirePressure")
+        if isinstance(tp, dict):
+            tp_kept = {}
+            for k in (
+                "tirePressureFrontLeft", "tirePressureFrontRight",
+                "tirePressureRearLeft", "tirePressureRearRight",
+                "frontLeft", "frontRight", "rearLeft", "rearRight",
+                "tirePressureFL", "tirePressureFR", "tirePressureRL", "tirePressureRR",
+                "unit", "tirePressureUnit",
+            ):
+                val = tp.get(k)
+                if isinstance(val, dict):
+                    tp_kept[k] = {"value": val.get("value"), "unit": val.get("unit")}
+                elif val is not None:
+                    tp_kept[k] = val
+            if tp_kept:
+                kept["tirePressure"] = tp_kept
+
+        tl = state.get("tirePressureLamp")
+        if isinstance(tl, dict):
+            tl_kept = {
+                k: tl.get(k) for k in (
+                    "tirePressureWarningLampAll",
+                    "tirePressureWarningLampFrontLeft", "tirePressureWarningLampFrontRight",
+                    "tirePressureWarningLampRearLeft", "tirePressureWarningLampRearRight",
+                    "tirePressureLampAll",
+                    "tirePressureLampFL", "tirePressureLampFR",
+                    "tirePressureLampRL", "tirePressureLampRR",
                     "frontLeft", "frontRight", "rearLeft", "rearRight",
-                    "tirePressureFL", "tirePressureFR", "tirePressureRL", "tirePressureRR",
-                    "unit", "tirePressureUnit",
-                ):
-                    val = tp.get(k)
-                    if isinstance(val, dict):
-                        tp_kept[k] = {"value": val.get("value"), "unit": val.get("unit")}
-                    elif val is not None:
-                        tp_kept[k] = val
-                if tp_kept:
-                    kept["tirePressure"] = tp_kept
+                )
+                if tl.get(k) is not None
+            }
+            if tl_kept:
+                kept["tirePressureLamp"] = tl_kept
 
-            tl = state.get("tirePressureLamp")
-            if isinstance(tl, dict):
-                tl_kept = {
-                    k: tl.get(k) for k in (
-                        "tirePressureWarningLampAll",
-                        "tirePressureWarningLampFrontLeft", "tirePressureWarningLampFrontRight",
-                        "tirePressureWarningLampRearLeft", "tirePressureWarningLampRearRight",
-                        "tirePressureLampAll",
-                        "tirePressureLampFL", "tirePressureLampFR",
-                        "tirePressureLampRL", "tirePressureLampRR",
-                        "frontLeft", "frontRight", "rearLeft", "rearRight",
-                    )
-                    if tl.get(k) is not None
+        tpms_keys = sorted(
+            k for k in state.keys()
+            if isinstance(k, str) and ("tire" in k.lower() or "tpms" in k.lower())
+        )
+        if tpms_keys:
+            kept["tpmsMeta"] = {"keys": tpms_keys[:8]}
+
+        seats = state.get("seatHeaterVentInfo") or {}
+        if isinstance(seats, dict):
+            kept["seatHeaterVentInfo"] = {key: seats.get(key) for key in SEATS}
+
+        # Passive numeric coordinates only (never street addresses or private metadata).
+        coord = _extract_coord(state.get("vehicleLocation"))
+        if coord is not None:
+            kept["vehicleLocation"] = {"coord": coord}
+
+        ev = state.get("evStatus")
+        if isinstance(ev, dict):
+            distance = (ev.get("drvDistance") or [{}])[0] or {}
+            ranges = distance.get("rangeByFuel") or {}
+            kept_ranges = {
+                key: {"unit": ranges[key].get("unit"), "value": ranges[key].get("value")}
+                for key in ("evModeRange", "gasModeRange", "totalAvailableRange")
+                if isinstance(ranges.get(key), dict)
+            }
+            ev_kept = {
+                "batteryStatus": ev.get("batteryStatus"),
+                "batteryCharge": ev.get("batteryCharge"),
+                "batteryPlugin": ev.get("batteryPlugin"),
+                "drvDistance": [{"rangeByFuel": kept_ranges}],
+            }
+            reserv = ev.get("reservChargeInfos")
+            if isinstance(reserv, dict) and isinstance(reserv.get("targetSOClist"), list):
+                ev_kept["reservChargeInfos"] = {
+                    "targetSOClist": [
+                        {
+                            "plugType": row.get("plugType"),
+                            "targetSOClevel": row.get("targetSOClevel"),
+                        }
+                        for row in reserv["targetSOClist"] if isinstance(row, dict)
+                    ]
                 }
-                if tl_kept:
-                    kept["tirePressureLamp"] = tl_kept
+            rt2 = ev.get("remainTime2")
+            if isinstance(rt2, dict):
+                rt_kept = {}
+                for k in ("atc", "etc1", "etc2", "etc3"):
+                    entry = rt2.get(k)
+                    if isinstance(entry, dict):
+                        rt_kept[k] = {"value": entry.get("value"), "unit": entry.get("unit")}
+                if rt_kept:
+                    ev_kept["remainTime2"] = rt_kept
+            kept["evStatus"] = ev_kept
 
-            tpms_keys = sorted(
-                k for k in state.keys()
-                if isinstance(k, str) and ("tire" in k.lower() or "tpms" in k.lower())
-            )
-            if tpms_keys:
-                kept["tpmsMeta"] = {"keys": tpms_keys[:8]}
+            if ev.get("batteryCharge") is False and "CHARGE_START" not in self.ambiguous:
+                self.used.discard("CHARGE_START")
+            elif ev.get("batteryCharge") is True and "CHARGE_STOP" not in self.ambiguous:
+                self.used.discard("CHARGE_STOP")
 
-            seats = state.get("seatHeaterVentInfo") or {}
-            if isinstance(seats, dict):
-                kept["seatHeaterVentInfo"] = {key: seats.get(key) for key in SEATS}
+        if kept.get("airCtrlOn") is False and "START" not in self.ambiguous:
+            self.used.discard("START")
+        elif kept.get("airCtrlOn") is True and "STOP" not in self.ambiguous:
+            self.used.discard("STOP")
+        if kept.get("doorLock") is True and "UNLOCK" not in self.ambiguous:
+            self.used.discard("UNLOCK")
+        elif kept.get("doorLock") is False and "LOCK" not in self.ambiguous:
+            self.used.discard("LOCK")
 
-            # Passive numeric coordinates only (never street addresses or private metadata).
-            coord = _extract_coord(state.get("vehicleLocation"))
-            if coord is not None:
-                kept["vehicleLocation"] = {"coord": coord}
-
-            ev = state.get("evStatus")
-            if isinstance(ev, dict):
-                distance = (ev.get("drvDistance") or [{}])[0] or {}
-                value = (distance.get("rangeByFuel") or {}).get("evModeRange") or {}
-                ev_kept = {
-                    "batteryStatus": ev.get("batteryStatus"),
-                    "batteryCharge": ev.get("batteryCharge"),
-                    "batteryPlugin": ev.get("batteryPlugin"),
-                    "drvDistance": [{"rangeByFuel": {"evModeRange": {
-                        "unit": value.get("unit"), "value": value.get("value")
-                    }}}],
-                }
-                reserv = ev.get("reservChargeInfos")
-                if isinstance(reserv, dict) and isinstance(reserv.get("targetSOClist"), list):
-                    ev_kept["reservChargeInfos"] = {
-                        "targetSOClist": [
-                            {
-                                "plugType": row.get("plugType"),
-                                "targetSOClevel": row.get("targetSOClevel"),
-                            }
-                            for row in reserv["targetSOClist"] if isinstance(row, dict)
-                        ]
-                    }
-                rt2 = ev.get("remainTime2")
-                if isinstance(rt2, dict):
-                    rt_kept = {}
-                    for k in ("atc", "etc1", "etc2", "etc3"):
-                        entry = rt2.get(k)
-                        if isinstance(entry, dict):
-                            rt_kept[k] = {"value": entry.get("value"), "unit": entry.get("unit")}
-                    if rt_kept:
-                        ev_kept["remainTime2"] = rt_kept
-                kept["evStatus"] = ev_kept
-
-                if ev.get("batteryCharge") is False and "CHARGE_START" not in self.ambiguous:
-                    self.used.discard("CHARGE_START")
-                elif ev.get("batteryCharge") is True and "CHARGE_STOP" not in self.ambiguous:
-                    self.used.discard("CHARGE_STOP")
-
-            if kept.get("airCtrlOn") is False and "START" not in self.ambiguous:
-                self.used.discard("START")
-            elif kept.get("airCtrlOn") is True and "STOP" not in self.ambiguous:
-                self.used.discard("STOP")
-            if kept.get("doorLock") is True and "UNLOCK" not in self.ambiguous:
-                self.used.discard("UNLOCK")
-            elif kept.get("doorLock") is False and "LOCK" not in self.ambiguous:
-                self.used.discard("LOCK")
-
-            return json.dumps({"vehicleStatus": kept})
+        return json.dumps({"vehicleStatus": kept})
 
     def controls(self):
         if not self.bound or self.stage != "ready":
@@ -775,7 +809,7 @@ class Garage:
             self.close()
             return "EXPIRED"
         caps = self.options[self.bound[0]]
-        if not caps.get("charging"):
+        if not caps.get("charging") or not caps.get("limits", True):
             return "BLOCKED"
         if (type(ac_limit) is not int or type(dc_limit) is not int
                 or ac_limit not in VALID_CHARGE_LIMITS or dc_limit not in VALID_CHARGE_LIMITS):
@@ -1063,8 +1097,10 @@ class Garage:
             return str((await response.json()).get("status", "")).upper()
 
 
-def _vehicle_key(email, vin):
+def _vehicle_key(email, vin, provider="GENESIS"):
     import hashlib
+    if provider != "GENESIS":
+        email = provider.lower() + ":us:" + email.strip()
     return hashlib.sha256((email.strip().lower() + ":" + vin.upper()).encode()).hexdigest()
 
 
@@ -1074,11 +1110,19 @@ def _connect_background(garage, email, password, pin, vehicle_key, live=False):
         return None, None, enrolled_text
     enrolled = json.loads(enrolled_text).get("enrolledVehicleDetails", [])
     active = [row["vehicleDetails"] for row in enrolled
-              if row.get("vehicleDetails", {}).get("enrollmentStatus") != "CANCELLED"]
-    matches = [c for c in active if _vehicle_key(email, c.get("vin", "")) == vehicle_key]
+              if not cancelled_enrollment(row.get("vehicleDetails", {}))]
+    registrations = [c.get("regid") for c in active]
+    vins = [str(c.get("vin", "")).upper() for c in active]
+    if (any(not isinstance(reg, str) or not reg.strip() for reg in registrations)
+            or any(not re.fullmatch("[A-Z0-9]{17}", vin) for vin in vins)
+            or len(set(registrations)) != len(active) or len(set(vins)) != len(active)):
+        return None, None, "Incomplete or ambiguous enrollment."
+    matches = [c for c in active if _vehicle_key(email, c.get("vin", ""), getattr(garage, "provider", "GENESIS")) == vehicle_key]
     if len(matches) != 1:
         return None, None, "Could not match vehicle."
     car = matches[0]
+    if not enrollment_allows_commands(car):
+        return None, None, "Vehicle enrollment inactive."
     reg = car.get("regid", "")
     vin = car.get("vin", "")
     gen = int(car.get("vehicleGeneration", 0))
@@ -1114,9 +1158,9 @@ def _job_stopped_during_wait(stopped, seconds):
 
 
 def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defrost,
-                          rear_mirror, steering_wheel, heat, stopped=None):
+                          rear_mirror, steering_wheel, heat, stopped=None, provider="GENESIS", device="", token=""):
     """One-shot background climate execution for armed timers, weekly schedules, and widgets."""
-    garage = Garage(stopped)
+    garage = make_garage(provider, device, token, stopped=stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=False)
         if stopped is not None and stopped.get():
@@ -1165,9 +1209,9 @@ def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defros
 
 
 def run_extended_climate(email, password, pin, vehicle_key, temperature, defrost,
-                         rear_mirror, steering_wheel, heat, stopped=None):
+                         rear_mirror, steering_wheel, heat, stopped=None, provider="GENESIS", device="", token=""):
     """Background +10m climate continuation after the first 10-minute session ends."""
-    garage = Garage(stopped)
+    garage = make_garage(provider, device, token, stopped=stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=True)
         if stopped is not None and stopped.get():
@@ -1210,9 +1254,9 @@ def run_extended_climate(email, password, pin, vehicle_key, temperature, defrost
         garage.close()
 
 
-def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_limit=90, live=False, stopped=None):
+def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_limit=90, live=False, stopped=None, provider="GENESIS", device="", token=""):
     """Background action runner for Widgets, Notification actions, Trip Boost revert, and Guards."""
-    garage = Garage(stopped)
+    garage = make_garage(provider, device, token, stopped=stopped)
     try:
         car, status_obj, err = _connect_background(garage, email, password, pin, vehicle_key, live=bool(live))
         if stopped is not None and stopped.get():

@@ -19,6 +19,14 @@ class ReadResponse(val code: Int, val body: String)
 enum class ReadFailure { AUTHORIZATION, THROTTLED, UNAVAILABLE, INVALID, CLOSED }
 class ReadException(val reason: ReadFailure) : Exception(reason.name)
 
+// Both dashboard and walk-away warnings require a positive per-window flag.
+// OpenLevel can be nonzero even with closed flags and is not a reliable alarm signal.
+fun openWindowFlags(read: (String) -> String?): List<Boolean> =
+    listOf("frontLeft", "frontRight", "backLeft", "backRight").map { key ->
+        val value = read(key)?.trim()
+        value == "1" || value.equals("true", ignoreCase = true)
+    }
+
 private fun invalid(): Nothing = throw ReadException(ReadFailure.INVALID)
 private fun JsonElement?.obj() = this?.takeIf { it.isJsonObject }?.asJsonObject
 private fun JsonElement?.array() = this?.takeIf { it.isJsonArray }?.asJsonArray
@@ -74,6 +82,13 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
     private class Binding(val vehicle: Vehicle, val registration: String, val vin: String, val generation: Int)
     private var bindings: List<Binding>? = null
     private var closed = false
+    private var reportedVehicle: String? = null
+
+    /** Enrollment can contain several vehicles. Only a verified status binds a command session. */
+    fun isBoundTo(id: String) = !closed && reportedVehicle == id
+    fun physicalId(id: String): String? = bindings?.singleOrNull { it.vehicle.id == id }?.let {
+        vehicleKey("physical-us", it.vin)
+    }
 
     private fun <T> read(block: () -> T): T {
         if (closed) throw ReadException(ReadFailure.CLOSED)
@@ -95,7 +110,7 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             val vins = mutableSetOf<String>()
             rows.mapNotNull { row ->
                 val details = row.obj()?.get("vehicleDetails").obj() ?: invalid()
-                if (details["enrollmentStatus"].text() == "CANCELLED") return@mapNotNull null
+                if (details["enrollmentStatus"].text()?.trim()?.uppercase() in setOf("CANCELED", "CANCELLED")) return@mapNotNull null
                 val reg = details["regid"].text() ?: invalid()
                 val vin = details["vin"].text()?.takeIf { it.matches(Regex("[A-Za-z0-9]{17}")) } ?: invalid()
                 val generation = details["vehicleGeneration"].number()?.takeIf { it > 0 } ?: invalid()
@@ -121,12 +136,14 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             if (part.has("regid") && part["regid"].text() != selected.registration) invalid()
         }
         val ev = status["evStatus"].obj()
-        val evRange = ev?.get("drvDistance").array()?.firstOrNull().obj()
-            ?.get("rangeByFuel").obj()?.get("evModeRange").obj()
-        val evMiles = evRange?.takeIf { it["unit"].number() == 3 }?.get("value").number()
-        val dte = status["dte"].obj()
-        val iceMiles = dte?.takeIf { it["unit"].number() == 3 }?.get("value").number()
-        val miles = evMiles ?: iceMiles
+        val ranges = ev?.get("drvDistance").array()?.firstOrNull().obj()?.get("rangeByFuel").obj()
+        fun milesOf(field: JsonElement?) = field.obj()?.takeIf { it["unit"].number() == 3 }?.get("value").number()
+        val evMiles = milesOf(ranges?.get("evModeRange"))
+        val gasMiles = milesOf(ranges?.get("gasModeRange"))
+        val totalMiles = milesOf(ranges?.get("totalAvailableRange"))
+        val dte = milesOf(status["dte"])
+        val iceMiles = gasMiles ?: dte?.takeIf { evMiles == null && totalMiles == null }
+        val miles = evMiles ?: dte ?: totalMiles ?: gasMiles
 
         val time = try { status["dateTime"].text()?.let(Instant::parse) }
             catch (_: DateTimeParseException) { null }
@@ -160,9 +177,6 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
         val estDcMin = rt2?.get("etc1").obj()?.get("value").number()?.takeIf { it > 0 }
         val estL2Min = (rt2?.get("etc3").obj()?.get("value").number()
             ?: rt2?.get("etc2").obj()?.get("value").number())?.takeIf { it > 0 }
-
-        // Remote climate can power the ignition while the car remains in Park.
-        val driving = status["transCond"].flag()?.not()
 
         // Tires (255 = Genesis sentinel for no reading; supports PSI ints/floats, kPa, bar & lamp-only models)
         val tp = status["tirePressure"].obj()
@@ -214,14 +228,7 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
 
         // Windows & Openings
         val win = status["windowOpen"].obj()
-        val windowsOpen = listOf(
-            "frontLeft" to "flOpenLevel",
-            "frontRight" to "frOpenLevel",
-            "backLeft" to "blOpenLevel",
-            "backRight" to "brOpenLevel"
-        ).map { (flagKey, levelKey) ->
-            win?.get(flagKey).flagOrNum() == true || (win?.get(levelKey).number()?.let { it > 0 } == true)
-        }
+        val windowsOpen = openWindowFlags { key -> win?.get(key).scalar()?.asString }
         val doors = status["doorOpen"].obj()
         val doorsOpen = listOf("frontLeft", "frontRight", "backLeft", "backRight").map { key ->
             doors?.get(key).flagOrNum() == true
@@ -237,7 +244,8 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             vehicleId = id,
             observed = time,
             battery = ev?.get("batteryStatus").number()?.takeIf { it <= 100 },
-            rangeMiles = miles,
+            rangeMiles = miles, electricRangeMiles = evMiles, fuelRangeMiles = iceMiles,
+            combinedRangeMiles = totalMiles,
             locked = status["doorLock"].flag(),
             climateOn = status["airCtrlOn"].flag(),
             seats = listOf("drv", "ast", "rl", "rr").map { position ->
@@ -256,7 +264,8 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             chargeEstL2Min = estL2Min,
             chargeEstDcMin = estDcMin,
             fuelLevel = status["fuelLevel"].number()?.takeIf { it <= 100 },
-            driving = driving,
+            // Neither transmission condition nor ignition establishes motion.
+            driving = null,
             battery12v = status["battery"].obj()?.get("batSoc").number()?.takeIf { it <= 100 },
             tirePsi = tirePsi,
             tireWarnings = tireWarnings,
@@ -273,12 +282,13 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             lon = if (validCoords) lon else null,
             odometerMiles = status["odometer"].real()?.takeIf { it > 0.0 && it <= 2_000_000.0 }
                 ?: selected.vehicle.odometerMiles
-        )
+        ).also { reportedVehicle = id }
     }
 
     override fun close() {
         if (!closed) {
             closed = true
+            reportedVehicle = null
             bindings = null
             reads.close()
         }

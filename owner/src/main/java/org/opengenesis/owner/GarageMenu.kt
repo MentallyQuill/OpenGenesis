@@ -38,7 +38,13 @@ internal fun GarageMenu(
     val rows = remember(fleet, revision) { fleet.sortedBy { prefs.getInt("order${it.id}", Int.MAX_VALUE) } }
     fun update() { revision++; changed() }
     val car = selected
+    var custom by remember { mutableStateOf(false) }
+    if (custom && car != null) {
+        CustomProfileDialog(car, book, { custom = false }) { update(); close() }
+        return
+    }
     var artError by remember { mutableStateOf(false) }
+    var paintPicker by remember(car?.id) { mutableStateOf<ColorPickerRequest?>(null) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -110,6 +116,8 @@ internal fun GarageMenu(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val odo = book.odometer(item.id) ?: item.odometerMiles
+                        Text("${book.vinLabel(item)} · ${book.service(item.id).make} · ${book.accountLabel(item.id)}", color = Titanium, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -164,11 +172,11 @@ internal fun GarageMenu(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "＋ Add Vehicle",
+                    "Accounts",
                     color = accent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(TrackRadius).clickable { screen = "Add vehicle" }.padding(horizontal = 4.dp, vertical = 4.dp)
+                    modifier = Modifier.clip(TrackRadius).clickable { close(); connect() }.padding(horizontal = 4.dp, vertical = 4.dp)
                 )
                 Text(
                     "Manage",
@@ -199,7 +207,7 @@ internal fun GarageMenu(
                 }
                 when {
                     screen == "Remove vehicle?" && car != null -> {
-                        Text("Remove ${book.name(car)} from this device? Local schedules, timers and widget links will be cleared. Genesis enrollment stays unchanged. Commands already sent may still complete.")
+                        Text("Remove ${book.name(car)} from this device? Local schedules, timers and widget links will be cleared. Service enrollment stays unchanged. Commands already sent may still complete.")
                         option("Remove from Garage") { book.remove(car.id); update(); close() }
                     }
                     screen == "Add vehicle" -> {
@@ -210,7 +218,7 @@ internal fun GarageMenu(
                             } else Text("${book.name(item)}  ·  Added")
                         }
                         option("Refresh enrolled vehicles") { close(); refresh() }
-                        option("Connect another account") { close(); connect() }
+                        option("Accounts & services") { close(); connect() }
                     }
                     car != null -> {
                         var draft by remember(car.id) { mutableStateOf(book.appearance(car.id)) }
@@ -252,7 +260,13 @@ internal fun GarageMenu(
                                 )
                             }
                         }
-                        Text("Choose your vehicle for capacity estimates and artwork. Live controls follow this VIN.", fontSize = 12.sp)
+                        Text("${book.service(car.id).label} · ${book.accountLabel(car.id)}", color = Silver)
+                        option("Make, model, trim & equipment") { custom = true }
+                        if (book.service(car.id) == Service.GENESIS && draft.custom != null) {
+                            option("Choose from the Genesis catalog") { draft = GarageAppearance(null, null, null) }
+                        }
+                        if (book.service(car.id) == Service.GENESIS && draft.custom == null) {
+                        Text("Genesis artwork · Live controls follow this VIN.", fontSize = 12.sp)
                         OutlinedTextField(nickname, { nickname = it.take(32) }, singleLine = true,
                             label = { Text("Nickname") }, colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent, unfocusedBorderColor = Hairline,
@@ -375,6 +389,27 @@ internal fun GarageMenu(
                                         }
                                     }
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        val originalPaint = activePaint
+                                        val initialArgb = originalPaint?.swatchColor ?: 0xFF888F99.toInt()
+                                        val request = ColorPickerRequest(
+                                            title = "Custom Exterior Paint",
+                                            role = ColorPickerRole.PAINT,
+                                            initialArgb = initialArgb,
+                                            swatches = paintChoices.map { it.composeColor },
+                                            onPreview = { argb ->
+                                                draft = draft.copy(paint = customGenesisPaint(argb))
+                                            },
+                                            onRevert = { draft = draft.copy(paint = originalPaint) }
+                                        )
+                                        paintPicker = request
+                                        request.onPreview(initialArgb)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Custom color…", color = accent) }
+                                Text("Pick any RGB color for a custom paint. It is saved with this vehicle.",
+                                    color = Titanium, fontSize = 11.sp)
                                 if (activePaint != null) {
                                     Image(
                                         painter = remember(activeSil, activePaint) {
@@ -406,6 +441,7 @@ internal fun GarageMenu(
                                 }
                             }
                         }
+                        }
                         HorizontalDivider()
                         Text("Garage options · changes apply immediately", color = Titanium, fontSize = 11.sp)
                         option("Choose vehicle image") { picker.launch(arrayOf("image/*")) }
@@ -415,7 +451,6 @@ internal fun GarageMenu(
                         }
                         option("Use as default vehicle") {
                             prefs.edit().putString("default", car.id).apply()
-                            Vault(CarContext(context, car.id)).loadCredentials()?.let { Vault(context).saveCredentials(it) }
                             update(); close()
                         }
                         val index = rows.indexOf(car)
@@ -436,7 +471,7 @@ internal fun GarageMenu(
                                 prefs.edit().putString(key, car.id).apply(); WidgetUpdater.refreshAll(context); close()
                             }
                         }
-                        if (car.id == active.id) Text("Removing the active vehicle returns you to sign-in.")
+                        if (car.id == active.id) Text("Removing this vehicle returns you to My Garage.")
                         option("Remove from Garage") { screen = "Remove vehicle?" }
                     }
                     else -> {
@@ -445,11 +480,12 @@ internal fun GarageMenu(
                             val odoText = (book.odometer(item.id) ?: item.odometerMiles)?.let { " · ${units.formatOdometer(it)}" }.orEmpty()
                             val defaultTag = if (prefs.getString("default", null) == item.id) " · Default" else ""
                             val action = if (book.appearance(item.id).complete) "Edit ${book.name(item)}" else "Set up vehicle"
-                            option("${book.vinLabel(item)} · $action" + odoText + defaultTag) {
+                            option("${book.service(item.id).make} · ${book.accountLabel(item.id)}\n${book.vinLabel(item)} · $action" + odoText + defaultTag) {
                                 selected = item
                                 nickname = prefs.getString("nick${item.id}", "").orEmpty()
                             }
                         }
+                        option("Accounts & services") { close(); connect() }
                         option("＋ Add vehicle") { screen = "Add vehicle" }
                         prefs.all.keys.filter { it.startsWith("widget:") }.sorted().forEach { key ->
                             option("Widget #${key.substringAfter(':')} · Follow active vehicle") {
@@ -460,4 +496,14 @@ internal fun GarageMenu(
                 }
             }
         })
+    paintPicker?.let { request ->
+        MobileColorPickerSheet(
+            request = request,
+            accent = accent,
+            onDismiss = { revert ->
+                if (revert) request.onRevert(request.initialArgb)
+                paintPicker = null
+            }
+        )
+    }
 }

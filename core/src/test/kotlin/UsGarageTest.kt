@@ -41,6 +41,19 @@ class UsGarageTest {
         assertNotEquals(keys.first(), ids("second@example.invalid").first())
     }
 
+    @Test fun onlyReportedVehicleIsBoundUntilSessionCloses() {
+        val other = row.replace(vin, "TEST0000000000123").replace("reg\"", "reg2\"")
+        val garage = UsGarage(Fake("""{"enrolledVehicleDetails":[$row,$other]}""",
+            ReadResponse(200, """{"vehicleStatus":{"doorLock":true}}""")))
+        val (a, b) = garage.vehicles()
+        assertFalse(garage.isBoundTo(a.id))
+        requireNotNull(garage.cachedStatus(a.id))
+        assertTrue(garage.isBoundTo(a.id))
+        assertFalse(garage.isBoundTo(b.id))
+        garage.close()
+        assertFalse(garage.isBoundTo(a.id))
+    }
+
     @Test fun readUsesEnrollmentAndDropsPrivateFields() {
         val fake = Fake(normal, ReadResponse(200, """{"vehicleStatus":{
             "dateTime":"2026-01-01T12:00:00Z","doorLock":false,"airCtrlOn":true,
@@ -52,7 +65,7 @@ class UsGarageTest {
         val car = garage.vehicles().single()
         assertFalse(car.toString().contains(vin))
         assertEquals(car, garage.vehicles().single())
-        assertEquals(Report(car.id, Instant.parse("2026-01-01T12:00:00Z"), 78, 211, false, true),
+        assertEquals(Report(car.id, Instant.parse("2026-01-01T12:00:00Z"), 78, 211, false, true, electricRangeMiles = 211),
             garage.cachedStatus(car.id))
         assertEquals(1, fake.count)
         garage.close()
@@ -64,8 +77,38 @@ class UsGarageTest {
         val json = requireNotNull(javaClass.getResource("/us-ev.json")).readText()
         val garage = UsGarage(Fake(normal, ReadResponse(200, json)))
         val id = garage.vehicles().single().id
-        assertEquals(Report(id, Instant.parse("2026-01-01T01:00:00Z"), 70, 180, false, true),
+        assertEquals(Report(id, Instant.parse("2026-01-01T01:00:00Z"), 70, 180, false, true, electricRangeMiles = 180),
             garage.cachedStatus(id))
+    }
+
+    @Test fun electricRangeDoesNotTurnGenericDistanceIntoFuelRange() {
+        val status = ReadResponse(200, """{"vehicleStatus":{"fuelLevel":64,"dte":{"unit":3,"value":310},
+            "evStatus":{"batteryStatus":32,"drvDistance":[{"rangeByFuel":{"evModeRange":{"unit":3,"value":14}}}]}}}""")
+        val garage = UsGarage(Fake(normal, status))
+        val report = requireNotNull(garage.cachedStatus(garage.vehicles().single().id))
+        assertEquals(14, report.electricRangeMiles)
+        assertNull(report.fuelRangeMiles)
+        assertNull(report.combinedRangeMiles)
+    }
+
+    @Test fun sharedVinHasSeparateAuthorizationsAndSeparateRanges() {
+        val status = ReadResponse(200, """{"vehicleStatus":{"fuelLevel":64,"dte":{"unit":3,"value":310},
+            "evStatus":{"batteryStatus":32,"drvDistance":[{"rangeByFuel":{"evModeRange":{"unit":3,"value":14},
+                "gasModeRange":{"unit":3,"value":285},"totalAvailableRange":{"unit":3,"value":299}}}]}}}""")
+        val first = UsGarage(Fake(normal, status), "kia:us:one@example.invalid")
+        val second = UsGarage(Fake(normal, status), "kia:us:two@example.invalid")
+        val a = first.vehicles().single().id
+        val b = second.vehicles().single().id
+        assertNotEquals(a, b)
+        assertNotNull(first.physicalId(a))
+        assertEquals(first.physicalId(a), second.physicalId(b))
+        assertNull(first.cachedStatus(b))
+        val r = requireNotNull(first.cachedStatus(a))
+        assertEquals(14, r.electricRangeMiles)
+        assertEquals(285, r.fuelRangeMiles)
+        assertEquals(299, r.combinedRangeMiles)
+        assertEquals(32, r.battery)
+        assertEquals(64, r.fuelLevel)
     }
 
     @Test fun unknownIsNotLockedOrOff() {
@@ -116,19 +159,37 @@ class UsGarageTest {
     }
 
     @Test fun parkedIgnitionDoesNotImplyDrivingOrUnpluggedClimate() {
-        fun flow(transmission: String, plug: String): EnergyFlow {
+        fun flow(transmission: String, plug: String, climate: Boolean = true): EnergyFlow {
             val response = ReadResponse(200, """{"vehicleStatus":{
                 "dateTime":"2026-01-01T12:00:00Z","ign3":true,"engine":true,
-                "transCond":$transmission,"airCtrlOn":true,
+                "transCond":$transmission,"airCtrlOn":$climate,
                 "evStatus":{"batteryCharge":false,"batteryPlugin":$plug}
             }}""")
             val garage = UsGarage(Fake(normal, response))
-            return requireNotNull(garage.cachedStatus(garage.vehicles().single().id)).energyFlowDirection()
+            return requireNotNull(garage.cachedStatus(garage.vehicles().single().id)).energyFlowDirection(java.time.Instant.parse("2026-01-01T12:00:01Z"))
         }
         assertEquals(EnergyFlow.IDLE, flow("true", "2"))
         assertEquals(EnergyFlow.IDLE, flow("null", "null"))
         assertEquals(EnergyFlow.DRAINING, flow("true", "0"))
-        assertEquals(EnergyFlow.DRAINING, flow("false", "null"))
+        assertEquals(EnergyFlow.IDLE, flow("false", "null"))
+        assertEquals(EnergyFlow.IDLE, flow("false", "0", climate = false))
+    }
+
+    @Test fun onlyExplicitWindowFlagsTriggerOpenWarnings() {
+        fun windows(fields: String): List<Boolean> {
+            val response = ReadResponse(200, """{"vehicleStatus":{
+                "dateTime":"2026-01-01T12:00:00Z","doorLock":true,"airCtrlOn":false,
+                "windowOpen":{$fields}
+            }}""")
+            val garage = UsGarage(Fake(normal, response))
+            return requireNotNull(garage.cachedStatus(garage.vehicles().single().id)).windowsOpen
+        }
+        val levels = """"flOpenLevel":1,"frOpenLevel":2,"blOpenLevel":100,"brOpenLevel":255"""
+        assertEquals(List(4) { false }, windows(""""frontLeft":0,"frontRight":false,"backLeft":"0","backRight":0,$levels"""))
+        assertEquals(List(4) { false }, windows(levels))
+        assertEquals(List(4) { false }, windows(""""frontLeft":2,"frontRight":255,"backLeft":null,"backRight":"unknown""""))
+        assertEquals(listOf(false, true, true, false), windows(""""frontRight":true,"backLeft":"1","frOpenLevel":0"""))
+        assertEquals(List(4) { true }, windows(""""frontLeft":1,"frontRight":1,"backLeft":true,"backRight":true"""))
     }
 
     @Test fun parsesHealthChargingAndCoordinates() {

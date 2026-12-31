@@ -15,14 +15,51 @@ import androidx.compose.ui.window.DialogProperties
 import org.opengenesis.core.*
 import java.time.Instant
 
+internal fun Report.efficiencyRange(drive: Drive) =
+    if (drive.isHybrid) fuelRangeMiles else rangeMiles
+
 internal fun GarageAppearance.conflictsWith(enrolledEv: Boolean?) =
-    enrolledEv != null && model != null && model.isEvDefault != enrolledEv
+    enrolledEv != null && when {
+        model != null -> model.isEvDefault != enrolledEv
+        custom != null && custom.drive != Drive.UNKNOWN -> (custom.drive == Drive.EV) != enrolledEv
+        else -> false
+    }
 
 internal fun GarageAppearance.capacityModel(controls: Controls): String =
-    if (controls.supported && complete && !conflictsWith(controls.ev)) requireNotNull(model).displayLabel else controls.modelCode
+    if (controls.supported && complete && !conflictsWith(controls.ev)) custom?.model ?: requireNotNull(model).displayLabel else controls.modelCode
 
-internal fun Controls.rangeDestination() =
-    if (supported && ev && charging) SubScreen.CHARGING else SubScreen.EFFICIENCY
+internal fun Controls.permits(action: Remote): Boolean = supported && when (action) {
+    Remote.LOCK, Remote.UNLOCK -> locks
+    Remote.START, Remote.STOP -> climate
+    Remote.CHARGE_START, Remote.CHARGE_STOP -> charging && (ev || drive == Drive.PHEV)
+    Remote.LIGHTS, Remote.HORN_LIGHTS -> service == Service.GENESIS
+}
+
+internal val Drive.isHybrid get() = this == Drive.HEV || this == Drive.PHEV
+
+internal fun Drive.lowEnergyLabels(fuel: Int?, battery: Int?) = buildList {
+    if ((isHybrid || this@lowEnergyLabels == Drive.GAS || this@lowEnergyLabels == Drive.DIESEL) &&
+        fuel != null && fuel in 0..19) add("Low fuel · $fuel%")
+    if ((this@lowEnergyLabels == Drive.EV || this@lowEnergyLabels == Drive.PHEV) &&
+        battery != null && battery in 0..19) add("Low battery · $battery%")
+}
+
+internal fun Controls.rangeDestination() = when {
+    drive.isHybrid -> SubScreen.HYBRID
+    supported && ev && charging -> SubScreen.CHARGING
+    else -> SubScreen.EFFICIENCY
+}
+
+internal fun Controls.efficiencyParent() =
+    rangeDestination().takeUnless { it == SubScreen.EFFICIENCY } ?: SubScreen.HOME
+
+internal fun Dashboard.canEditTargets(): Boolean {
+    if (!controls.supported || !controls.charging || !controls.limits) return false
+    if (controls.ev) return true
+    // The current write API always sends both values, even when editing just one.
+    return controls.drive == Drive.PHEV && listOf(report.acChargeLimit, report.dcChargeLimit)
+        .all { it != null && it in 50..100 && it % 10 == 0 }
+}
 
 internal fun Report.powertrainPercent(ev: Boolean) = if (ev) battery else fuelLevel
 
@@ -46,13 +83,13 @@ internal fun ProfileConflict(
     ) {
         Text("Review vehicle profile", color = Platinum, fontSize = 24.sp)
         Text(book.vinLabel(d.car), color = LocalAppearance.current.accent)
-        val type = if (d.controls.ev) "an electric vehicle" else "a gasoline vehicle"
-        Text("Connected Services reports $type. Your saved ${profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
+        val type = d.controls.drive.label
+        Text("Connected Services reports $type. Your saved ${profile.custom?.label ?: profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
         Button(onClick = { manage = true }) { Text("Manage garage") }
         if (profile.complete) TextButton(onClick = { preview = true }) { Text("Explore with sample data") }
         TextButton(onClick = {
             val id = d.car.id
-            book.prefs.edit().remove("silhouette$id").remove("year$id").remove("paint$id")
+            book.prefs.edit().remove("custom$id").remove("silhouette$id").remove("year$id").remove("paint$id")
                 .putBoolean("skipSetup$id", true).apply()
             changed()
         }) { Text("Clear model, year and paint") }
@@ -62,21 +99,28 @@ internal fun ProfileConflict(
 
 internal fun GarageAppearance.sampleDashboard(now: Instant): Dashboard {
     require(complete)
-    val selected = requireNotNull(model)
-    val ev = selected.isEvDefault
-    val car = Vehicle("sample", "$year ${selected.displayLabel}", 12480.0)
+    val drive = custom?.drive ?: if (requireNotNull(model).isEvDefault) Drive.EV else Drive.GAS
+    val ev = drive == Drive.EV
+    val plug = ev || drive == Drive.PHEV
+    val name = custom?.label ?: "$year ${requireNotNull(model).displayLabel}"
+    val car = Vehicle("sample", name, 12480.0)
     return Dashboard(
         car = car,
         profile = this,
         controls = Controls(
-            ev = ev, climate = true, generation = 3, modelCode = selected.displayLabel,
+            ev = ev, climate = true, generation = 3, modelCode = custom?.model ?: requireNotNull(model).displayLabel,
+            drive = drive, charging = plug, limits = ev,
+            service = Service.entries.find { it.make == custom?.make } ?: Service.GENESIS,
             heat = List(4) { listOf(6, 7, 8) }, vent = listOf(true, true, false, false)
-        ),
+        ).restrict(custom),
         report = Report(
-            vehicleId = car.id, observed = now, battery = if (ev) 68 else null,
-            fuelLevel = if (ev) null else 68, rangeMiles = if (ev) 171 else 312,
-            locked = true, climateOn = false, charging = if (ev) false else null,
-            pluggedIn = if (ev) true else null, acChargeLimit = if (ev) 80 else null,
+            vehicleId = car.id, observed = now, battery = if (plug || drive == Drive.HEV) 68 else null,
+            electricRangeMiles = if (plug) (if (ev) 171 else 26) else null,
+            fuelRangeMiles = if (ev) null else 312,
+            combinedRangeMiles = if (drive == Drive.PHEV) 334 else null,
+            fuelLevel = if (ev) null else if (drive.isHybrid) 54 else 68, rangeMiles = if (ev) 171 else 312,
+            locked = true, climateOn = false, charging = if (plug) false else null,
+            pluggedIn = if (plug) true else null, acChargeLimit = if (plug) 80 else null,
             dcChargeLimit = if (ev) 90 else null, battery12v = 91,
             tirePsi = listOf(35, 35, 34, 34), odometerMiles = car.odometerMiles
         )

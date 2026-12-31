@@ -1,6 +1,10 @@
 package org.opengenesis.owner
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -16,6 +20,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,8 +66,10 @@ private class PhoneReads(private val api: PyObject) : UsReads {
         return ReadResponse(200, text)
     }
 
-    fun login(email: String, password: String, pin: String) {
-        enrollment = response(api.callAttr("sign_in", email, password, pin))
+    fun login(creds: SavedCredentials): SavedCredentials {
+        enrollment = response(api.callAttr("sign_in", creds.email, creds.password, creds.pin))
+        val extra = JSONObject(api.callAttr("connection").toString())
+        return creds.copy(device = extra.optString("device", ""), token = extra.optString("token", ""))
     }
 
     override fun enrollment() = checkNotNull(enrollment).also { enrollment = null }
@@ -101,7 +109,11 @@ private class PhoneReads(private val api: PyObject) : UsReads {
             steeringWheel = data.optBoolean("steering_wheel", true),
             rearMirror = data.optBoolean("rear_mirror", true),
             vent = List(4) { idx -> ventArr?.optBoolean(idx, false) ?: false },
-            modelCode = data.optString("model_code", "")
+            modelCode = data.optString("model_code", ""),
+            service = Service.valueOf(data.optString("provider", "GENESIS")),
+            drive = Drive.valueOf(data.optString("powertrain", "UNKNOWN")),
+            limits = data.optBoolean("limits", ev),
+            locks = data.optBoolean("locks", data.optBoolean("supported", ev))
         )
     }
 
@@ -142,8 +154,10 @@ private sealed interface Page {
     data object Incompatible : Page
     data object BiometricLock : Page
     data object Login : Page
+    data object Accounts : Page
+    class Connect(val service: Service, val account: String? = null) : Page
     class Pending(val label: String) : Page
-    class Select(val vehicles: List<Vehicle>) : Page
+    class Select(val vehicles: List<Vehicle>, val restoreLogin: SavedCredentials? = null) : Page
     class Result(val dashboard: Dashboard) : Page
     class Error(val detail: String) : Page
 }
@@ -159,12 +173,73 @@ class MainActivity : ComponentActivity() {
     private val dashboards = mutableMapOf<String, Dashboard>()
     private val logins = mutableMapOf<String, SavedCredentials>()
     private var beforeSwitch: Dashboard? = null
+    private var accountMessage by mutableStateOf<String?>(null)
+    private var accountsRevision by mutableIntStateOf(0)
+    private var showAccountsOnUnlock = false
+    private var destination: GarageDestination? = null
+
+    private fun hasSavedAccess() = vault.hasCredentials() || book.cars().any {
+        book.access(it.id).active && Vault(scoped(it)).hasCredentials()
+    }
+
+    private fun openDestination(): Boolean {
+        val requested = destination ?: return false
+        if (page == Page.Preparing || page == Page.BiometricLock) return false
+        destination = null
+        val current = currentDashboard()
+        if (page != Page.Accounts && current == null) return false
+        if (current?.busy != null || prompt != null) {
+            android.widget.Toast.makeText(this, "Finish the current action before switching vehicles.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val car = requested.resolve(savedCars(), book::access)
+        when {
+            car == null -> {
+                if (current != null) returnToAccounts()
+                accountMessage = "This vehicle link is no longer active. Choose a vehicle in My Garage."
+            }
+            current == null -> openSaved(car)
+            current.car.id == car.id -> subScreen = SubScreen.HOME
+            fleet.any { it.id == car.id } -> switchVehicle(car)
+            else -> returnToAccounts()
+        }
+        return true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        destination = intent.garageDestination()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        openDestination()
+    }
     private var linkingGroup: String? = null
+    private var verification by mutableStateOf<Verification?>(null)
+
+    private fun reader(creds: SavedCredentials, interactive: Boolean = false): PhoneReads {
+        val ticket = epoch
+        val callback = if (interactive && creds.provider == Service.KIA) java.util.function.Function<String, String> { choices ->
+            val request = Verification(choices)
+            runOnUiThread { if (epoch == ticket) verification = request else request.reply("") }
+            val code = request.waitForReply()
+            runOnUiThread { if (verification === request) verification = null }
+            code
+        } else null
+        return PhoneReads(Python.getInstance().getModule("owner_api").callAttr(
+            "make_garage", creds.provider.name, creds.device, creds.token, callback
+        ))
+    }
     private var group = ""
     private fun scoped(car: Vehicle) = CarContext(this, car.id)
     private fun activate(car: Vehicle, controls: Controls) {
         val powertrainKey = "enrolledEv${car.id}"
-        if (controls.supported) book.prefs.edit().putBoolean(powertrainKey, controls.ev).apply()
+        book.prefs.edit().putString("drive${car.id}", controls.drive.name)
+            .putBoolean("locks${car.id}", controls.supported && controls.locks)
+            .putBoolean("climate${car.id}", controls.climate).apply()
+        if (controls.drive != Drive.UNKNOWN) book.prefs.edit().putBoolean(powertrainKey, controls.ev).apply()
         else book.prefs.edit().remove(powertrainKey).apply()
         carContext = scoped(car)
         store = PreWarmStore(carContext)
@@ -191,14 +266,14 @@ class MainActivity : ComponentActivity() {
         val cap = effStore.loadCapacity(book.appearance(car.id).capacityModel(controls), controls.ev)
         val odo = report.odometerMiles ?: car.odometerMiles ?: book.odometer(car.id)
         if (odo != null) book.saveOdometer(car.id, odo)
-        val pct = report.powertrainPercent(controls.ev)
+        val pct = report.powertrainPercent(controls.ev).takeUnless { controls.drive == Drive.UNKNOWN || controls.drive == Drive.FCEV }
         val updatedSamples = if (odo != null && pct != null) {
             effStore.recordSample(
                 EfficiencySample(
                     timestampMs = report.observed?.toEpochMilli() ?: System.currentTimeMillis(),
                     odometerMiles = odo,
                     energyPct = pct,
-                    rangeMiles = report.rangeMiles,
+                    rangeMiles = report.efficiencyRange(controls.drive),
                     charging = report.charging == true,
                     pluggedIn = report.pluggedIn == true,
                     climateOn = report.climateOn == true
@@ -212,32 +287,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun returnToAccounts() {
+        val sessionOnly = logins.filterKeys { book.access(it).active }
+        end(Page.Accounts)
+        logins.putAll(sessionOnly)
+        accountsRevision++
+        if (savedCars().isEmpty()) page = Page.Login
+    }
+
     private fun updateGarage() {
         val current = currentDashboard() ?: return
         if (book.hidden(current.car.id)) {
-            end(Page.Login)
+            replaceRetiredPrimary(book.account(current.car.id))
+            returnToAccounts()
             return
         }
         for (id in parkedSessions.keys.filter { book.hidden(it) }) parkedSessions.remove(id)?.first?.close()
         dashboards.keys.removeAll { book.hidden(it) }
-        WidgetUpdater.refreshAll(this)
         val original = fleet.single { it.id == current.car.id }
+        val adjusted = current.enrollment.restrict(book.appearance(original.id).custom)
+        book.prefs.edit().putBoolean("climate${original.id}", adjusted.climate).apply()
+        WidgetUpdater.refreshAll(this)
         efficiencyCapacity = EfficiencyStore(carContext).loadCapacity(
             book.appearance(original.id).capacityModel(current.controls), current.controls.ev
         )
-        page = Page.Result(current.copy(car = original.copy(name = book.name(original)), profile = book.appearance(original.id)))
+        page = Page.Result(current.copy(car = original.copy(name = book.name(original)), profile = book.appearance(original.id),
+            controls = adjusted))
     }
 
     private fun switchVehicle(car: Vehicle, reload: Boolean = false) {
         val old = currentDashboard() ?: return
-        if (old.busy != null || prompt != null || book.hidden(car.id)) return
+        if (old.busy != null || prompt != null || !book.access(car.id).active ||
+            fleet.none { it.id == car.id } || book.prefs.getString("group${car.id}", null) != group) return
         beforeSwitch = old
         dashboards[old.car.id] = old.copy(locationUntilMs = 0L, svm = SvmUiState())
-        val cached = dashboards[car.id]?.copy(car = car.copy(name = book.name(car)), profile = book.appearance(car.id))
+        val cached = dashboards[car.id]?.let { previous ->
+            val profile = book.appearance(car.id)
+            previous.copy(car = car.copy(name = book.name(car)), profile = profile,
+                controls = previous.enrollment.restrict(profile.custom))
+        }
         val id = ++epoch
         subScreen = SubScreen.HOME
-        if (cached != null) activate(car, cached.controls)
-        page = Page.Result((cached ?: old).copy(busy = "Opening ${book.name(car)}…"))
+        page = Page.Result(old.copy(busy = "Opening ${book.name(car)}…"))
         job = scope.launch {
             var candidate: UsGarage? = null
             try {
@@ -254,24 +345,34 @@ class MainActivity : ComponentActivity() {
                 }
                 parked?.first?.close()
                 val creds = logins[car.id] ?: withContext(Dispatchers.IO) {
-                    val local = Vault(scoped(car))
-                    local.loadCredentials() ?: run {
-                        val account = book.prefs.getString("account${car.id}", null)
-                        val source = fleet.firstOrNull { it.id != car.id && account != null &&
-                            book.prefs.getString("account${it.id}", null) == account && Vault(scoped(it)).hasCredentials() }
-                        source?.let { Vault(scoped(it)).loadCredentials() }?.also { local.saveCredentials(it) }
+                    val access = book.access(car.id)
+                    Vault(scoped(car)).loadCredentials() ?: fleet.firstNotNullOfOrNull { other ->
+                        if (other.id != car.id && book.account(other.id) == access.account)
+                            Vault(scoped(other)).loadCredentials()?.takeIf(access::accepts) else null
                     }
                 }
                     ?: throw Failure("Sign in to this vehicle’s account.")
-                val (session, reads, vehicles) = withContext(Dispatchers.IO) {
-                    val reader = PhoneReads(Python.getInstance().getModule("owner_api").callAttr("Garage"))
-                    val next = UsGarage(reader, creds.email)
+                if (!book.access(car.id).accepts(creds))
+                    throw Failure("Reconnect this vehicle’s account.")
+                val (session, reads, refreshed) = withContext(Dispatchers.IO) {
+                    val reader = reader(creds)
+                    val next = UsGarage(reader, creds.identity)
                     candidate = next
-                    reader.login(creds.email, creds.password, creds.pin)
-                    Triple(next, reader, next.vehicles())
+                    val updated = reader.login(creds)
+                    Triple(next, reader, updated)
                 }
-                val target = vehicles.singleOrNull { it.id == car.id } ?: throw Failure("Vehicle no longer enrolled.")
-                if (reload) registerFleet(vehicles, creds, Vault(scoped(car)).hasCredentials())
+                val vehicles = session.vehicles()
+                val target = vehicles.singleOrNull { it.id == car.id }
+                if (target == null) {
+                    retireMissing(vehicles, creds.accountId)
+                    if (!book.access(old.car.id).active) {
+                        returnToAccounts()
+                        accountMessage = "Vehicle no longer enrolled. Reconnect the account to refresh its vehicles."
+                        return@launch
+                    }
+                    throw Failure("Vehicle no longer enrolled.")
+                }
+                registerFleet(vehicles, refreshed, car.id !in logins, session)
                 val result = openVehicle(session, reads, target) as? Page.Result ?: throw Failure("Report unavailable.")
                 installSession(old.car.id, car.id, session, reads)
                 candidate = null
@@ -280,10 +381,14 @@ class MainActivity : ComponentActivity() {
                 throw cancel
             } catch (error: Exception) {
                 if (epoch == id) {
-                    if (cached != null && error is Failure && listOf("timed out", "interrupted", "Network unavailable", "service unavailable", "didn't wake").any { error.reason.contains(it, true) }) {
+                    if (!book.access(old.car.id).active) {
+                        returnToAccounts()
+                        accountMessage = "The previous vehicle is no longer enrolled."
+                    } else if (cached != null && book.access(car.id).active && error is Failure && listOf("timed out", "interrupted", "Network unavailable", "service unavailable", "didn't wake").any { error.reason.contains(it, true) }) {
                         garage?.close()
                         garage = null
                         phone = null
+                        activate(car, cached.controls)
                         page = Page.Result(cached.copy(notice = "Offline · Showing saved report."))
                     } else {
                         activate(old.car, old.controls)
@@ -300,40 +405,82 @@ class MainActivity : ComponentActivity() {
     private fun installSession(previous: String, next: String, session: UsGarage, reads: PhoneReads) {
         val existing = garage
         val adapter = phone
-        if (previous != next && existing != null && adapter != null) {
+        if (previous != next && existing != null && adapter != null &&
+            book.access(previous).active && existing.isBoundTo(previous)) {
             parkedSessions.put(previous, existing to adapter)?.first?.close()
         } else existing?.close()
         garage = session
         phone = reads
     }
 
-    private suspend fun registerFleet(vehicles: List<Vehicle>, creds: SavedCredentials, remember: Boolean) {
-        val account = vehicleKey(creds.email, "account")
+    private suspend fun registerFleet(vehicles: List<Vehicle>, creds: SavedCredentials, remember: Boolean, session: UsGarage) {
+        val account = creds.accountId
+        retireMissing(vehicles, account)
+        storeFleet(vehicles, creds, remember, session)
+    }
+
+    private fun pauseAutomation(context: Context) {
+        PreWarmScheduler.suspendAll(context)
+        val local = PreWarmStore(context)
+        val schedules = local.loadSchedules()
+        if (schedules.any { it.enabled }) local.saveSchedules(schedules.map { it.copy(enabled = false) })
+        local.saveTripBoost(TripBoostState())
+    }
+
+    private fun retireMissing(vehicles: List<Vehicle>, account: String) {
         val enrolled = vehicles.map { it.id }.toSet()
         for (id in book.keys()) {
-            if (book.prefs.getString("account$id", null) == account && id !in enrolled) {
+            if (book.account(id) == account && id !in enrolled && !book.prefs.getBoolean("retired$id", false)) {
                 parkedSessions.remove(id)?.first?.close()
                 dashboards.remove(id)
                 logins.remove(id)
-                Vault(CarContext(this, id)).clearCredentials()
+                book.prefs.edit().putBoolean("retired$id", true).apply()
+                book.revokeWork(id)
+                val retired = CarContext(this, id)
+                Vault(retired).clearCredentials()
+                pauseAutomation(retired)
             }
+        }
+        fleet = fleet.filterNot { book.prefs.getBoolean("retired${it.id}", false) }
+        accountsRevision++
+    }
+
+    private suspend fun storeFleet(vehicles: List<Vehicle>, creds: SavedCredentials, remember: Boolean, session: UsGarage) {
+        val account = creds.accountId
+        val visible = vehicles.filterNot { book.hidden(it.id) }
+        val ids = visible.map { it.id }.toSet()
+        val previouslySaved = visible.filter { Vault(scoped(it)).hasCredentials() }.map { it.id }.toSet()
+        val saved = creds.takeIf { remember }
+        val otherCars = savedCars().filter { book.account(it.id) != account }
+        withContext(Dispatchers.IO) {
+            val primary = vault.loadCredentials()
+            val replacement = primaryForFleet(primary, account, saved) {
+                otherCars.firstNotNullOfOrNull { other ->
+                    Vault(scoped(other)).loadCredentials()?.takeIf(book.access(other.id)::accepts)
+                }
+            }
+            val task = currentCoroutineContext()
+            vault.saveFleet(ids, saved, replacement) { task.isActive }
         }
         val edit = book.prefs.edit()
         for (car in vehicles) {
+            if (!remember && car.id in previouslySaved) {
+                book.revokeWork(car.id)
+                pauseAutomation(scoped(car))
+            }
+            edit.remove("retired${car.id}").putString("service${car.id}", creds.provider.name)
+                .putString("physical${car.id}", session.physicalId(car.id))
+                .putString("mask$account", creds.email.take(1) + "•••@" + creds.email.substringAfter('@'))
             edit.putString("group${car.id}", group).putString("account${car.id}", account)
             if (!book.hidden(car.id)) book.register(car)
             if (!remember) logins[car.id] = creds else logins.remove(car.id)
         }
         edit.apply()
-        withContext(Dispatchers.IO) {
-            for (car in vehicles) if (!book.hidden(car.id)) {
-                val local = Vault(scoped(car))
-                if (remember) local.saveCredentials(creds) else local.clearCredentials()
-            }
-        }
+        if (remember) visible.filter { it.id !in previouslySaved }.forEach { PreWarmScheduler.syncAll(scoped(it)) }
+        WidgetUpdater.refreshAll(this)
         fleet = (vehicles + book.cars().filter {
             book.prefs.getString("group${it.id}", null) == group &&
-                book.prefs.getString("account${it.id}", null) != account && Vault(scoped(it)).hasCredentials()
+                book.account(it.id) != account && (it.id in logins || Vault(scoped(it)).hasCredentials())
         }).distinctBy { it.id }
     }
 
@@ -371,6 +518,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) destination = intent.garageDestination()
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -380,6 +528,8 @@ class MainActivity : ComponentActivity() {
             android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         vault = Vault(applicationContext)
+        ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
         store = PreWarmStore(applicationContext)
         appearanceStore = AppearanceStore(applicationContext)
         presets = store.loadPresets()
@@ -404,7 +554,7 @@ class MainActivity : ComponentActivity() {
             }
             if (!ready) {
                 page = Page.Incompatible
-            } else if (vault.hasCredentials() && Build.VERSION.SDK_INT >= 30) {
+            } else if (hasSavedAccess() && Build.VERSION.SDK_INT >= 30) {
                 page = Page.BiometricLock
                 if (screenVisible) promptBiometricSignIn()
             } else {
@@ -450,8 +600,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun end(next: Page = if (vault.hasCredentials() && Build.VERSION.SDK_INT >= 30) Page.BiometricLock else Page.Login) {
+    private fun end(next: Page = if (hasSavedAccess() && Build.VERSION.SDK_INT >= 30) Page.BiometricLock else Page.Login) {
+        clearGrace()
+        destination = null
         epoch++
+        accountMessage = null
+        verification?.reply("")
+        verification = null
         beforeSwitch = null
         parkedSessions.values.forEach { it.first.close() }
         parkedSessions.clear()
@@ -499,18 +654,54 @@ class MainActivity : ComponentActivity() {
 
     private var screenVisible by mutableStateOf(false)
 
+    private val grace = SessionGrace()
+    private var lockTimer: Job? = null
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF && page != Page.Preparing && page != Page.Incompatible) end()
+        }
+    }
+
+    private fun clearGrace() {
+        lockTimer?.cancel()
+        lockTimer = null
+        grace.clear()
+    }
+
     override fun onStart() {
         super.onStart()
+        // Android may suspend the timer while backgrounded. Check before showing the dashboard.
+        if (grace.expired(SystemClock.elapsedRealtime())) {
+            val requested = destination
+            end()
+            destination = requested
+        } else clearGrace()
         screenVisible = true
     }
 
     override fun onStop() {
         screenVisible = false
-        if (page != Page.Preparing && page != Page.Incompatible) end()
+        val pendingPrompt = prompt
+        prompt = null
+        pendingPrompt?.cancel()
+        when {
+            page == Page.Preparing || page == Page.Incompatible -> Unit
+            !getSystemService(android.os.PowerManager::class.java).isInteractive ||
+                getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked -> end()
+            page is Page.Result || page == Page.Accounts || page is Page.Connect || page is Page.Select || verification != null -> {
+                grace.background(SystemClock.elapsedRealtime())
+                if (lockTimer == null) lockTimer = scope.launch {
+                    delay(SessionGrace.TIMEOUT_MS)
+                    if (!screenVisible && grace.expired(SystemClock.elapsedRealtime())) end()
+                }
+            }
+            else -> end()
+        }
         super.onStop()
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOff)
         end(Page.Login)
         scope.cancel()
         super.onDestroy()
@@ -520,13 +711,15 @@ class MainActivity : ComponentActivity() {
         val previous = store.loadWidgetSnapshot()
         val climateActive = report.climateOn ?: previous.climateOn
         val electric = book.enrolledEv(car.id)
-        val charging = electric == true && (report.charging ?: previous.charging)
-        val flow = report.energyFlowDirection(climateActiveOverride = climateActive)
+        val plug = electric == true || book.drive(car.id) == Drive.PHEV
+        val charging = plug && (report.charging ?: previous.charging)
+        val flow = report.energyFlowDirection(Instant.now())
         store.saveWidgetSnapshot(
             WidgetSnapshot(
                 vehicleName = car.name,
-                rangeMiles = report.rangeMiles ?: previous.rangeMiles,
+                rangeMiles = report.efficiencyRange(book.drive(car.id)) ?: previous.rangeMiles.takeUnless { book.drive(car.id).isHybrid },
                 battery = electric?.let { report.powertrainPercent(it) } ?: previous.battery,
+                traction = if (book.drive(car.id) in listOf(Drive.PHEV, Drive.HEV)) report.battery ?: previous.traction else null,
                 acLimit = if (electric == true) report.acChargeLimit ?: previous.acLimit else null,
                 charging = charging,
                 draining = !charging && flow == EnergyFlow.DRAINING,
@@ -559,12 +752,32 @@ class MainActivity : ComponentActivity() {
                         if (prompt !== signal) return
                         prompt = null
                         if (!screenVisible || page != Page.BiometricLock) return
-                        val creds = vault.loadCredentials()
+                        val creds = vault.loadCredentials() ?: book.cars().firstNotNullOfOrNull { car ->
+                            Vault(scoped(car)).loadCredentials()?.takeIf(book.access(car.id)::accepts)
+                        }
                         if (creds == null) {
-                            page = Page.Error("Saved login unavailable. Sign out to reset it.")
+                            // A damaged credential should not require wiping every profile.
+                            val recoverable = book.cars().firstOrNull {
+                                book.access(it.id).active && Vault(scoped(it)).hasCredentials()
+                            }
+                            group = recoverable?.let { book.prefs.getString("group${it.id}", null) }.orEmpty()
+                            destination = null
+                            accountMessage = "Saved login unavailable. Reconnect your account in My Garage."
+                            page = if (group.isEmpty()) Page.Login else Page.Accounts
                             return
                         }
-                        login(creds.email, creds.password, creds.pin, saveEmail = true, useBiometrics = true)
+                        group = book.prefs.getString("link${creds.accountId}", null) ?: creds.accountId
+                        page = Page.Accounts
+                        if (openDestination()) return
+                        val cars = savedCars()
+                        val active = cars.singleOrNull { it.id == book.prefs.getString("default", null) }
+                            ?: cars.singleOrNull()
+                        if (cars.isEmpty()) login(creds, true, true)
+                        else if (appPrefs.autoSelectVehicle && active != null && !showAccountsOnUnlock) {
+                            page = Page.Accounts
+                            openSaved(active)
+                        }
+                        else { showAccountsOnUnlock = false; page = Page.Accounts }
                     }
 
                     override fun onAuthenticationError(code: Int, message: CharSequence) {
@@ -579,6 +792,7 @@ class MainActivity : ComponentActivity() {
 
     private fun work(label: String, action: suspend () -> Page) {
         val id = epoch
+        val returningToGarage = page == Page.Accounts || linkingGroup != null || page is Page.Select
         page = Page.Pending(label)
         job = scope.launch {
             val result = try {
@@ -593,7 +807,15 @@ class MainActivity : ComponentActivity() {
                 Page.Error("Connection stopped. No retry sent.")
             }
             if (epoch != id) return@launch
-            if (result is Page.Select || result is Page.Result) page = result else end(result)
+            if (result is Page.Select || result is Page.Result) page = result
+            else if (result is Page.Error && screenVisible && (linkingGroup != null || returningToGarage)) {
+                garage?.close()
+                garage = null
+                phone = null
+                linkingGroup = null
+                accountMessage = result.detail
+                page = Page.Accounts
+            } else end(result)
         }
     }
 
@@ -617,6 +839,10 @@ class MainActivity : ComponentActivity() {
         beforeSwitch?.let { original ->
             beforeSwitch = null
             epoch++
+            if (!book.access(original.car.id).active) {
+                returnToAccounts()
+                return
+            }
             activate(original.car, original.controls)
             page = Page.Result(original)
             return
@@ -635,41 +861,97 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun login(
-        email: String,
-        password: String,
-        pin: String,
-        saveEmail: Boolean,
-        useBiometrics: Boolean
-    ) {
-        work("Signing in…") {
-            val reads = withContext(Dispatchers.IO) {
-                PhoneReads(Python.getInstance().getModule("owner_api").callAttr("Garage"))
+    private fun savedCars() = book.cars().filter {
+        book.access(it.id).active && book.prefs.getString("group${it.id}", null) == group &&
+            (it.id in logins || Vault(scoped(it)).hasCredentials())
+    }
+
+    private fun openSaved(car: Vehicle) {
+        accountMessage = null
+        val creds = logins[car.id] ?: Vault(scoped(car)).loadCredentials()
+        if (creds == null || !book.access(car.id).accepts(creds)) {
+            accountMessage = "Reconnect this vehicle’s account."
+            return
+        }
+        login(creds, vault.loadSavedEmail().isNotBlank(), car.id !in logins, car.id)
+    }
+
+    private fun replaceRetiredPrimary(account: String) {
+        val current = vault.loadCredentials() ?: return
+        if (current.accountId != account) return
+        val next = savedCars().firstNotNullOfOrNull { other ->
+            Vault(scoped(other)).loadCredentials()?.takeIf(book.access(other.id)::accepts)
+        }
+        if (next == null) vault.clearPrimary() else vault.saveCredentials(next)
+    }
+
+    private fun disconnect(account: String) {
+        if (page != Page.Accounts || account.isBlank() || group.isBlank()) return
+        val affected = book.accountScopes(account, group)
+        if (affected.isEmpty()) return
+        val primary = vault.loadCredentials()
+        val next = primaryForFleet(primary, account, null) {
+            savedCars().filterNot { it.id in affected }.firstNotNullOfOrNull { other ->
+                Vault(scoped(other)).loadCredentials()?.takeIf(book.access(other.id)::accepts)
             }
-            val session = UsGarage(reads, email)
+        }
+        // Remove saved access before tearing down any UI, schedules or local profiles.
+        try {
+            vault.saveFleet(affected, null, next) { true }
+        } catch (_: Exception) {
+            accountMessage = "Could not remove the saved login. Try disconnecting again."
+            return
+        }
+        for (id in affected) {
+            logins.remove(id)
+            parkedSessions.remove(id)?.first?.close()
+            dashboards.remove(id)
+            book.forgetScope(id)
+        }
+        val emailService = book.prefs.getString("emailService", "GENESIS")
+        val hint = Service.entries.find { it.name == emailService }?.identity(vault.loadSavedEmail())
+        if (hint != null && vehicleKey(hint, "account") == account) {
+            vault.saveSavedEmail(null)
+            book.prefs.edit().remove("emailService").apply()
+        }
+        accountMessage = null
+        book.prefs.edit().remove("link$account").remove("alias$account").remove("mask$account").apply()
+        accountsRevision++
+        page = if (savedCars().isEmpty()) Page.Login else Page.Accounts
+    }
+
+    private fun login(
+        input: SavedCredentials, saveEmail: Boolean, useBiometrics: Boolean, targetId: String? = null
+    ) {
+        work("Connecting to ${input.provider.label}…") {
+            val reads = withContext(Dispatchers.IO) { reader(input, interactive = true) }
+            val session = UsGarage(reads, input.identity)
             garage = session
             phone = reads
-            val vehicles = withContext(Dispatchers.IO) {
-                reads.login(email, password, pin)
-                session.vehicles()
+            val (creds, vehicles) = withContext(Dispatchers.IO) {
+                reads.login(input) to session.vehicles()
             }
-            if (vehicles.isEmpty()) return@work Page.Error("No active vehicles found.")
-
+            if (!screenVisible) return@work if (hasSavedAccess() && Build.VERSION.SDK_INT >= 30) Page.BiometricLock else Page.Login
+            if (vehicles.isEmpty()) {
+                retireMissing(vehicles, creds.accountId)
+                replaceRetiredPrimary(creds.accountId)
+                return@work Page.Error("Vehicle no longer enrolled. Reconnect the account to refresh the garage.")
+            }
             val prior = vault.loadCredentials()
-            val savedVin = prior?.takeIf { it.email.equals(email, true) }?.vinLast4.orEmpty()
-            val account = vehicleKey(email, "account")
+            val savedVin = prior?.takeIf { it.accountId == creds.accountId }?.vinLast4.orEmpty()
+            val account = creds.accountId
             group = linkingGroup ?: book.prefs.getString("link$account", null) ?: account
             linkingGroup = null
             book.prefs.edit().putString("link$account", group).apply()
-            registerFleet(vehicles, SavedCredentials(email, password, pin), useBiometrics)
-            if (savedVin.length == 4 && !book.prefs.getBoolean("migrated", false)) {
+            registerFleet(vehicles, creds, useBiometrics, session)
+            if (creds.provider == Service.GENESIS && savedVin.length == 4 && !book.prefs.getBoolean("migrated", false)) {
                 vehicles.singleOrNull { it.name.endsWith(savedVin) }?.let { owner ->
                     book.migrate(owner)
                 }
             }
-            vault.saveSavedEmail(if (saveEmail || useBiometrics) email else null)
+            book.prefs.edit().putString("emailService", creds.provider.name).apply()
+            vault.saveSavedEmail(if (saveEmail || useBiometrics) creds.email else null)
             if (useBiometrics) {
-                vault.saveCredentials(SavedCredentials(email, password, pin, savedVin))
                 hasSavedCreds = true
                 val nextPrefs = vault.loadPrefs()
                 vault.savePrefs(nextPrefs)
@@ -678,8 +960,10 @@ class MainActivity : ComponentActivity() {
                 hasSavedCreds = false
             }
 
+            if (targetId != null && vehicles.none { it.id == targetId })
+                return@work Page.Error("Vehicle no longer enrolled. The garage has been refreshed.")
             val visible = vehicles.filterNot { book.hidden(it.id) }
-            val autoMatch = if (appPrefs.autoSelectVehicle) {
+            val autoMatch = if (targetId != null) vehicles.single { it.id == targetId } else if (appPrefs.autoSelectVehicle) {
                 visible.singleOrNull { it.id == book.prefs.getString("default", null) }
                     ?: visible.singleOrNull { it.id == book.prefs.getString("active", null) }
                     ?: visible.singleOrNull()
@@ -689,22 +973,28 @@ class MainActivity : ComponentActivity() {
             if (autoMatch != null) {
                 openVehicle(session, reads, autoMatch)
             } else {
-                Page.Select(visible.ifEmpty { vehicles })
+                Page.Select(visible.ifEmpty { vehicles }, creds.takeIf { visible.isEmpty() && useBiometrics })
             }
         }
     }
 
-    private suspend fun openVehicle(session: UsGarage, reads: PhoneReads, car: Vehicle): Page {
+    private suspend fun openVehicle(
+        session: UsGarage, reads: PhoneReads, car: Vehicle, restoreLogin: SavedCredentials? = null
+    ): Page {
         val report = withContext(Dispatchers.IO) { session.cachedStatus(car.id) }
             ?: return Page.Error("No report available.")
-        val controls = withContext(Dispatchers.IO) { reads.capabilities() }
+        val enrollment = withContext(Dispatchers.IO) { reads.capabilities() }
+        val controls = enrollment.restrict(book.appearance(car.id).custom)
         if (book.hidden(car.id)) {
+            val creds = logins[car.id] ?: restoreLogin
+            if (creds == null || creds.accountId != book.account(car.id) || creds.provider != book.service(car.id) ||
+                enrollment.service != creds.provider || !session.isBoundTo(car.id))
+                return Page.Error("Reconnect this vehicle’s account.")
+            if (car.id !in logins) Vault(scoped(car)).saveCredentials(creds)
             book.register(car)
-            if (car.id !in logins) withContext(Dispatchers.IO) {
-                vault.loadCredentials()?.takeIf { vehicleKey(it.email, "account") == book.prefs.getString("account${car.id}", null) }
-                    ?.let { Vault(scoped(car)).saveCredentials(it) }
-            }
         }
+        if (!book.access(car.id).active || !session.isBoundTo(car.id) || controls.service != book.service(car.id))
+            return Page.Error("Vehicle account mismatch. Please reconnect.")
         activate(car, controls)
         val savedSession = store.loadClimateSession()?.takeIf { report.climateOn != false || it.extendedArmed }
         if (savedSession == null && report.climateOn == false) store.clearClimateSession()
@@ -720,7 +1010,7 @@ class MainActivity : ComponentActivity() {
                 car = car.copy(name = book.name(car), odometerMiles = mergedOdo),
                 history = dashboards[car.id]?.history.orEmpty(),
                 report = report,
-                controls = controls,
+                controls = controls, enrollment = enrollment,
                 profile = book.appearance(car.id),
                 climateSession = savedSession,
                 tripBoost = tripBoost,
@@ -730,10 +1020,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun select(car: Vehicle) {
-        if (page !is Page.Select) return
+        val selection = page as? Page.Select ?: return
+        val selected = selection.vehicles.singleOrNull { it.id == car.id } ?: return
         val session = garage ?: return
         val reads = phone ?: return
-        work("Reading vehicle…") { openVehicle(session, reads, fleet.single { it.id == car.id }) }
+        work("Reading vehicle…") { openVehicle(session, reads, selected, selection.restoreLogin) }
     }
 
     private data class ActiveSession(
@@ -743,29 +1034,39 @@ class MainActivity : ComponentActivity() {
     private suspend fun ensureAliveSession(car: Vehicle, live: Boolean = false): ActiveSession? {
         finishingCall?.join()
         finishingCall = null
+        if (!book.access(car.id).active || book.prefs.getString("group${car.id}", null) != group ||
+            carContext.carKey != car.id || currentDashboard()?.car?.id != car.id) return null
         val existingGarage = garage
         val existingPhone = phone
         if (existingGarage != null && existingPhone != null &&
             withContext(Dispatchers.IO) { existingPhone.alive() }
         ) {
-            val vehicles = existingGarage.vehicles()
-            val target = vehicles.singleOrNull { it.id == car.id }
-                ?: throw Failure("Vehicle unavailable.")
-            return ActiveSession(existingGarage, existingPhone, target.id)
+            if (!existingGarage.isBoundTo(car.id)) throw Failure("Session does not match this vehicle.")
+            return ActiveSession(existingGarage, existingPhone, car.id)
         }
         val creds = logins[car.id] ?: withContext(Dispatchers.IO) { Vault(scoped(car)).loadCredentials() } ?: return null
+        if (!book.access(car.id).accepts(creds)) return null
         var candidate: UsGarage? = null
         try {
-            val renewed = withContext(Dispatchers.IO) {
+            val (renewed, updated) = withContext(Dispatchers.IO) {
                 existingGarage?.close()
-                val reads = PhoneReads(Python.getInstance().getModule("owner_api").callAttr("Garage"))
-                val session = UsGarage(reads, creds.email)
+                val reads = reader(creds)
+                val session = UsGarage(reads, creds.identity)
                 candidate = session
-                reads.login(creds.email, creds.password, creds.pin)
+                val updated = reads.login(creds)
                 val target = session.vehicles().singleOrNull { it.id == car.id }
-                    ?: throw Failure("Vehicle unavailable.")
-                val report = session.status(target.id, live) ?: throw Failure("Status unavailable.")
-                ActiveSession(session, reads, target.id, report)
+                val report = target?.let { session.status(it.id, live) }
+                ActiveSession(session, reads, car.id, report) to updated
+            }
+            val vehicles = renewed.session.vehicles()
+            if (renewed.initial == null || !renewed.session.isBoundTo(car.id)) {
+                retireMissing(vehicles, creds.accountId)
+                return null
+            }
+            if (updated != creds || vehicles.map { it.id }.toSet() != fleet.filter {
+                    book.account(it.id) == creds.accountId
+                }.map { it.id }.toSet()) {
+                registerFleet(vehicles, updated, car.id !in logins, renewed.session)
             }
             // Publish only after dispatch back to the active UI job. Sign-out cancels this handoff.
             garage = renewed.session
@@ -784,7 +1085,7 @@ class MainActivity : ComponentActivity() {
         page = Page.Result(d.copy(busy = label, syncing = true, notice = null))
         job = scope.launch {
             try {
-                val (session, _, targetId, initial) = ensureAliveSession(d.car, live) ?: run {
+                val (session, adapter, targetId, initial) = ensureAliveSession(d.car, live) ?: run {
                     end(Page.Error("Session expired."))
                     return@launch
                 }
@@ -794,6 +1095,8 @@ class MainActivity : ComponentActivity() {
                     end(Page.Error("Report unavailable."))
                     return@launch
                 }
+                val updatedEnrollment = withContext(Dispatchers.IO) { adapter.capabilities() }
+                if (epoch != id) return@launch
                 val current = currentDashboard() ?: d
                 val updatedSession = reconcileClimateSession(current.climateSession, latest)
                 val updatedCoords = if (latest.lat != null && latest.lon != null) {
@@ -808,6 +1111,8 @@ class MainActivity : ComponentActivity() {
                     current.copy(
                         car = current.car.copy(id = targetId, odometerMiles = mergedOdo),
                         report = latest.copy(vehicleId = targetId),
+                        enrollment = updatedEnrollment,
+                        controls = updatedEnrollment.restrict(current.profile?.custom),
                         retrieved = Instant.now(),
                         lastSyncWasLive = live,
                         busy = null,
@@ -854,8 +1159,20 @@ class MainActivity : ComponentActivity() {
         return existing ?: store.loadClimateSession()
     }
 
+    private fun canSchedule(d: Dashboard): Boolean {
+        if (currentDashboard()?.car?.id != d.car.id || carContext.carKey != d.car.id) return false
+        val problem = when {
+            !d.controls.permits(Remote.START) || book.conflict(d.car.id) -> "Climate is unavailable for this vehicle."
+            !Vault(carContext).backgroundReady -> "Save this account securely to use timers and schedules."
+            else -> return true
+        }
+        android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
+        return false
+    }
+
     private fun runPreset(d: Dashboard, preset: ClimatePreset) {
-        if (d.busy != null || prompt != null) return
+        if (currentDashboard() !== d || d.car.id != carContext.carKey || !d.controls.permits(Remote.START) ||
+            d.busy != null || prompt != null) return
         if (preset.delayMinutes > 0) {
             val activeTimer = timer?.takeIf { it.isActiveAt(Instant.now()) }
             if (activeTimer?.presetId == preset.id) {
@@ -894,6 +1211,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extendClimate(d: Dashboard) {
+        if (currentDashboard() !== d || d.car.id != carContext.carKey || !d.controls.permits(Remote.START)) return
         if (!hasSavedCreds) {
             page = Page.Result(d.copy(notice = "Extensions require a saved login."))
             return
@@ -963,7 +1281,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setChargeLimits(d: Dashboard, acLimit: Int, dcLimit: Int, boost: TripBoostState? = null) {
-        if (!d.controls.charging || currentDashboard() !== d || d.busy != null || prompt != null) return
+        if (!d.canEditTargets() || currentDashboard() !== d || d.busy != null || prompt != null) return
         val id = epoch
         page = Page.Result(d.copy(busy = "Saving charge limit…", notice = null))
         job = scope.launch {
@@ -1025,7 +1343,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleTripBoost(d: Dashboard) {
-        if (!d.controls.charging) return
+        if (currentDashboard() !== d || d.car.id != carContext.carKey || !d.canEditTargets()) return
         if (!d.tripBoost.active && !hasSavedCreds) {
             page = Page.Result(d.copy(notice = "Trip Boost requires a saved login."))
             return
@@ -1222,8 +1540,13 @@ class MainActivity : ComponentActivity() {
                         delay(15_000L)
                         var received = false
                         for (attempt in 1..8) {
-                            if (epoch != id || !screenVisible) return@launch
+                            if (epoch != id) return@launch
                             cur = currentDashboard() ?: d
+                            if (!screenVisible) {
+                                setDashboard(id, cur.copy(busy = null, svm = cur.svm.copy(
+                                    busyLabel = null, lastStatus = "Capture polling paused. Refresh to check.")))
+                                return@launch
+                            }
                             setDashboard(
                                 id,
                                 cur.copy(svm = cur.svm.copy(busyLabel = "Checking for fresh 360° image ($attempt/8)…"))
@@ -1374,7 +1697,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         try {
-            val builder = BiometricPrompt.Builder(this).setTitle(title).setSubtitle(d.car.name)
+            val builder = BiometricPrompt.Builder(this).setTitle(title).setSubtitle(book.commandLabel(d.car.id) ?: d.car.name)
                 .setConfirmationRequired(true)
             if (biometricOnly) {
                 builder.requireStrongBiometric(this) { finishAuth(false) }
@@ -1417,7 +1740,7 @@ class MainActivity : ComponentActivity() {
     private fun send(d: Dashboard, action: Remote, deadline: Long? = null) {
         val authenticated = deadline != null && SystemClock.elapsedRealtime() < deadline
         val now = Instant.now()
-        if (currentDashboard() !== d || d.busy != null || action in d.blocked(now) ||
+        if (!d.controls.permits(action) || currentDashboard() !== d || d.busy != null || action in d.blocked(now) ||
             (action == Remote.UNLOCK && !authenticated)) return
         val id = epoch
         val started = Instant.now()
@@ -1624,6 +1947,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Screen() {
         val state = page
+        verification?.let { VerificationDialog(it) }
+        BackHandler(enabled = state is Page.Connect) {
+            page = if (linkingGroup != null) Page.Accounts else Page.Login
+        }
         var confirmSignOut by remember { mutableStateOf(false) }
         if (confirmSignOut) {
             AlertDialog(
@@ -1657,7 +1984,7 @@ class MainActivity : ComponentActivity() {
                     subScreen == SubScreen.EDIT_PRESET -> subScreen = SubScreen.PRESETS
                     subScreen == SubScreen.EDIT_SCHEDULE -> subScreen = SubScreen.PREWARM
                     subScreen == SubScreen.SURROUND_VIEW -> subScreen = SubScreen.HEALTH
-                    subScreen == SubScreen.EFFICIENCY -> subScreen = if (state.dashboard.controls.charging) SubScreen.CHARGING else SubScreen.HOME
+                    subScreen == SubScreen.EFFICIENCY -> subScreen = state.dashboard.controls.efficiencyParent()
                     subScreen == SubScreen.NOTIFICATIONS || subScreen == SubScreen.APPEARANCE || subScreen == SubScreen.HOME_CONTROLS || subScreen == SubScreen.ACTIVITY || subScreen == SubScreen.TELEMETRY || subScreen == SubScreen.ABOUT || subScreen == SubScreen.UNITS -> subScreen = SubScreen.SETTINGS
                     subScreen != SubScreen.HOME -> {
                         if (subScreen == SubScreen.HEALTH) page = Page.Result(state.dashboard.copy(locationUntilMs = 0L))
@@ -1675,11 +2002,36 @@ class MainActivity : ComponentActivity() {
                     onUnlock = ::promptBiometricSignIn,
                     onUsePassword = { confirmSignOut = true }
                 )
-                Page.Login -> LoginScreen(
-                    initialEmail = vault.loadSavedEmail(),
+                Page.Login, Page.Accounts -> AccountHub(
+                    cars = remember(state, accountsRevision) { if (state == Page.Accounts) savedCars() else emptyList() },
+                    book = book, message = accountMessage, open = ::openSaved,
+                    connect = { service, account ->
+                        linkingGroup = group.takeIf { state == Page.Accounts }
+                        page = Page.Connect(service, account)
+                    },
+                    disconnect = ::disconnect,
+                    lock = { end() }
+                )
+                is Page.Connect -> LoginScreen(
+                    service = state.service,
+                    initialEmail = if (state.account == null) {
+                        if (book.prefs.getString("emailService", "GENESIS") == state.service.name) vault.loadSavedEmail() else ""
+                    } else savedCars()
+                        .firstOrNull { book.account(it.id) == state.account }?.let {
+                            (logins[it.id] ?: Vault(scoped(it)).loadCredentials())?.email
+                        }.orEmpty(),
+                    initiallySaved = state.account != null && savedCars().any {
+                        book.account(it.id) == state.account && Vault(scoped(it)).hasCredentials()
+                    },
                     canBiometric = Build.VERSION.SDK_INT >= 30 &&
                         getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure,
-                    onSubmit = ::login
+                    onSubmit = { email, password, pin, save, biometric ->
+                        val creds = SavedCredentials(email, password, pin, provider = state.service)
+                        if (state.account != null && state.account != creds.accountId) {
+                            returnToAccounts()
+                            accountMessage = "Reconnect using the same account."
+                        } else login(creds, save, biometric)
+                    }
                 )
                 is Page.Pending -> CenterMessage(state.label, showProgress = true, onCancel = { end() })
                 is Page.Select -> VehicleSelectScreen(
@@ -1687,11 +2039,11 @@ class MainActivity : ComponentActivity() {
                     onSelect = ::select,
                     onSignOut = { confirmSignOut = true }
                 )
-                is Page.Result -> VehicleApp(
+                is Page.Result -> key(state.dashboard.car.id) { VehicleApp(
                     fleet = fleet,
                     onSwitch = { switchVehicle(it) },
                     onReload = { switchVehicle(fleet.single { it.id == state.dashboard.car.id }, true) },
-                    onConnect = { end(Page.Login); linkingGroup = group },
+                    onConnect = ::returnToAccounts,
                     onGarageChange = ::updateGarage,
                     d = state.dashboard,
                     visible = screenVisible,
@@ -1766,12 +2118,15 @@ class MainActivity : ComponentActivity() {
                         homePresetSlots = normalized
                         store.saveHomePresetSlots(normalized)
                     },
-                    onSaveSchedules = { next ->
+                    onSaveSchedules = save@{ next ->
+                        if (currentDashboard()?.car?.id != state.dashboard.car.id || state.dashboard.car.id != carContext.carKey) return@save
+                        if (next.any { it.enabled } && !canSchedule(state.dashboard)) return@save
                         requestNotificationPermissionIfNeeded()
                         schedules = next
                         store.saveSchedules(next)
                     },
-                    onStartTimer = { mins, presetId ->
+                    onStartTimer = start@{ mins, presetId ->
+                        if (!canSchedule(state.dashboard)) return@start
                         requestNotificationPermissionIfNeeded()
                         val next = CountdownTimer(
                             targetEpochMs = System.currentTimeMillis() + mins * 60_000L,
@@ -1809,11 +2164,12 @@ class MainActivity : ComponentActivity() {
                     onCancelWork = ::cancelActiveWork,
                     onSignOut = { end() },
                     onClearVault = { confirmSignOut = true }
-                )
+                ) }
                 is Page.Error -> ErrorScreen(
                     detail = state.detail,
                     onRetry = {
-                        if (vault.hasCredentials() && Build.VERSION.SDK_INT >= 30) {
+                        showAccountsOnUnlock = true
+                        if (hasSavedAccess() && Build.VERSION.SDK_INT >= 30) {
                             page = Page.BiometricLock
                         } else {
                             page = Page.Login
@@ -1929,7 +2285,9 @@ private fun BiometricLockScreen(
 
 @Composable
 private fun LoginScreen(
+    service: Service,
     initialEmail: String,
+    initiallySaved: Boolean,
     canBiometric: Boolean,
     onSubmit: (String, String, String, Boolean, Boolean) -> Unit
 ) {
@@ -1939,7 +2297,7 @@ private fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var saveLogin by remember(initialEmail) { mutableStateOf(true) }
-    var useBiometrics by remember { mutableStateOf(false) }
+    var useBiometrics by remember { mutableStateOf(canBiometric && initiallySaved) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = accent,
@@ -1957,7 +2315,7 @@ private fun LoginScreen(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .imePadding()
+            .imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1967,12 +2325,8 @@ private fun LoginScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OpenGenesisWordmark(modifier = Modifier.width(232.dp).padding(top = 6.dp))
-            Image(
-                painter = gv70GraySilhouettePainter(),
-                contentDescription = "GV70 stylized silhouette",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().height(132.dp)
-            )
+            Text(service.label, color = accent, fontSize = 20.sp)
+            Text("US accounts · ${if (service == Service.GENESIS) "Connected services" else "Experimental integration"}", color = Silver)
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
@@ -1994,7 +2348,7 @@ private fun LoginScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
             )
-            OutlinedTextField(
+            if (service != Service.KIA) OutlinedTextField(
                 value = pin,
                 onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) pin = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -2010,17 +2364,22 @@ private fun LoginScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CompactCheck("Save Login", saveLogin) {
+                CompactCheck("Remember email", saveLogin) {
                     saveLogin = !saveLogin
                 }
                 if (canBiometric) {
-                    CompactCheck("Use Biometrics", useBiometrics) {
+                    CompactCheck("Save securely", useBiometrics) {
                         useBiometrics = !useBiometrics
                     }
                 }
             }
         }
 
+        Text(if (initiallySaved && !useBiometrics)
+            "Session only removes this account’s saved login, disables schedules and cancels pending charge resets. Check your charge limits first."
+        else "Save securely enables biometric access and background schedules. Otherwise access lasts for this session.",
+            color = Titanium, fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
         Button(
             onClick = {
                 val e = email.trim()
@@ -2030,7 +2389,7 @@ private fun LoginScreen(
                 pin = ""
                 onSubmit(e, p, n, saveLogin, useBiometrics)
             },
-            enabled = email.isNotBlank() && password.isNotEmpty() && pin.length == 4,
+            enabled = email.isNotBlank() && password.isNotEmpty() && (service == Service.KIA || pin.length == 4),
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = appearance.buttonRadius,
             colors = ButtonDefaults.buttonColors(

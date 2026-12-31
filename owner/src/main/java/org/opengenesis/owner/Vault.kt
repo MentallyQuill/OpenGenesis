@@ -12,8 +12,15 @@ internal data class SavedCredentials(
     val email: String,
     val password: String,
     val pin: String,
-    val vinLast4: String = ""
-)
+    val vinLast4: String = "",
+    val provider: Service = Service.GENESIS,
+    val device: String = "",
+    val token: String = ""
+) {
+    val identity get() = provider.identity(email)
+    val accountId get() = org.opengenesis.core.vehicleKey(identity, "account")
+    override fun toString() = "SavedCredentials($provider)"
+}
 
 internal val SECURITY_REMINDER_INTERVALS = listOf(10, 20, 30, 60)
 
@@ -71,7 +78,8 @@ internal class Vault(private val context: Context) {
     // foreground sign-in can migrate those records. Never create that key again.
     private val needsAuthentication get() = records.getBoolean("maximum", false)
     private val migrated get() = records.contains("format") || records.contains("maximum")
-    val backgroundReady get() = !needsAuthentication && hasCredentials()
+    val backgroundReady get() = !needsAuthentication && hasCredentials() &&
+        (scope.isEmpty() || GarageBook(context).access(scope).active)
 
     private fun key(alias: String, create: Boolean): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
@@ -90,7 +98,8 @@ internal class Vault(private val context: Context) {
 
     private fun encrypt(creds: SavedCredentials): String {
         val plain = JSONObject().put("email", creds.email).put("password", creds.password)
-            .put("pin", creds.pin).put("vinLast4", creds.vinLast4).toString().toByteArray()
+            .put("pin", creds.pin).put("vinLast4", creds.vinLast4)
+            .put("provider", creds.provider.name).put("device", creds.device).put("token", creds.token).toString().toByteArray()
         return try {
             CredentialEnvelope.seal(key(CURRENT_KEY, true), scope, plain)
         } finally { plain.fill(0) }
@@ -100,7 +109,9 @@ internal class Vault(private val context: Context) {
         else prefs.contains(KEY_CIPHER) && prefs.contains(KEY_IV)
 
     fun loadBackgroundCredentials(): SavedCredentials? = synchronized(lock) {
-        if (!backgroundReady || scope !in GarageBook(context).keys()) null else loadCredentials()
+        if (!backgroundReady) return@synchronized null
+        val access = GarageBook(context).access(scope)
+        loadCredentials()?.takeIf(access::accepts)
     }
 
     fun loadCredentials(): SavedCredentials? = synchronized(lock) {
@@ -114,7 +125,8 @@ internal class Vault(private val context: Context) {
             try {
                 val obj = JSONObject(String(plain, Charsets.UTF_8))
                 SavedCredentials(obj.getString("email"), obj.getString("password"),
-                    obj.getString("pin"), obj.optString("vinLast4", ""))
+                    obj.getString("pin"), obj.optString("vinLast4", ""),
+                    Service.valueOf(obj.optString("provider", "GENESIS")), obj.optString("device"), obj.optString("token"))
             } finally { plain.fill(0) }
         }.getOrNull()
     }
@@ -178,6 +190,39 @@ internal class Vault(private val context: Context) {
     fun saveCredentials(creds: SavedCredentials) = synchronized(lock) {
         migrateIfNeeded()
         check(records.edit().putString("entry:$scope", encrypt(creds)).commit())
+    }
+
+    // Stage all encrypted entries before one commit. Never publish only part of a fleet.
+    fun saveFleet(ids: Set<String>, creds: SavedCredentials?, primary: SavedCredentials?, stillActive: () -> Boolean) = synchronized(lock) {
+        check(scope.isEmpty() && ids.none { it.isBlank() })
+        if (!stillActive()) return@synchronized
+        migrateIfNeeded()
+        val edit = records.edit()
+        for (id in ids) {
+            if (creds == null) edit.remove("entry:$id")
+            else edit.putString("entry:$id", Vault(CarContext(context, id)).encrypt(creds))
+        }
+        if (primary == null) edit.remove("entry:") else edit.putString("entry:", encrypt(primary))
+        if (stillActive()) {
+            val before = records.all
+            if (!edit.commit()) {
+                // SharedPreferences can already have changed its in-memory map on disk failure.
+                val restore = records.edit()
+                for (id in ids + "") {
+                    val key = "entry:$id"
+                    val previous = before[key] as? String
+                    if (previous == null) restore.remove(key) else restore.putString(key, previous)
+                }
+                restore.commit()
+                error("Credential update failed")
+            }
+        }
+    }
+
+    fun clearPrimary() = synchronized(lock) {
+        check(scope.isEmpty())
+        check(records.edit().remove("entry:").commit())
+        clearLegacy()
     }
 
     fun clearCredentials() = synchronized(lock) {

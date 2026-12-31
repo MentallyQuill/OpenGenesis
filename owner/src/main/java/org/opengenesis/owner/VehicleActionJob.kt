@@ -32,6 +32,10 @@ class VehicleActionJob : JobService() {
             return false
         }
         val work = Work(intent.data?.host ?: return false)
+        if (!GarageBook(this).access(work.vehicle).acceptsWork(intent.getStringExtra(GENERATION))) {
+            params.completeWork(item)
+            return false
+        }
         running[params.jobId] = work
         active.add(work)
         scope.launch {
@@ -78,6 +82,7 @@ class VehicleActionJob : JobService() {
             active.filter { it.vehicle == key }.forEach { it.stopped.set(true) }
         }
 
+        private const val GENERATION = "org.opengenesis.generation"
         private const val QUEUED = "org.opengenesis.queued"
 
         private fun interrupted(context: Context) {
@@ -88,6 +93,8 @@ class VehicleActionJob : JobService() {
         }
 
         internal fun enqueue(context: Context, intent: Intent) {
+            val access = GarageBook(context).access(intent.data?.host ?: return)
+            if (!access.active) return
             val result = runCatching {
                 val job = JobInfo.Builder(Random.nextInt(Int.MAX_VALUE),
                     ComponentName(context, VehicleActionJob::class.java))
@@ -95,6 +102,7 @@ class VehicleActionJob : JobService() {
                     .setOverrideDeadline(0)
                     .build()
                 val work = Intent(intent).putExtra(QUEUED, SystemClock.elapsedRealtime())
+                    .putExtra(GENERATION, access.generation)
                 context.getSystemService(JobScheduler::class.java).enqueue(job, JobWorkItem(work))
             }
             if (result.getOrNull() != JobScheduler.RESULT_SUCCESS) interrupted(context)

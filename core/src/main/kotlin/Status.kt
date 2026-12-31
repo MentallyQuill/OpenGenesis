@@ -3,6 +3,11 @@ package org.opengenesis.core
 import java.time.Duration
 import java.time.Instant
 
+fun isFreshObservation(observed: Instant?, now: Instant): Boolean {
+    val age = Duration.between(observed ?: return false, now)
+    return !age.isNegative && age < Duration.ofMinutes(5)
+}
+
 enum class EnergyFlow { CHARGING, DRAINING, IDLE }
 
 data class Vehicle(
@@ -46,12 +51,12 @@ data class Report(
     val keyFobLow: Boolean? = null,
     val lat: Double? = null,
     val lon: Double? = null,
-    val odometerMiles: Double? = null
+    val odometerMiles: Double? = null,
+    val electricRangeMiles: Int? = null,
+    val fuelRangeMiles: Int? = null,
+    val combinedRangeMiles: Int? = null
 ) {
-    fun freshAt(now: Instant): Boolean {
-        val age = Duration.between(observed ?: return false, now)
-        return !age.isNegative && age < Duration.ofMinutes(5)
-    }
+    fun freshAt(now: Instant) = isFreshObservation(observed, now)
 
     /** Primary energy percentage (EV traction battery, or fuel tank % on ICE models). */
     fun energyPercent(): Int? = battery ?: fuelLevel
@@ -87,11 +92,12 @@ data class Report(
      * - DRAINING (right -> left): actively driving OR unplugged while climate is active
      * - IDLE (static): parked, idle, or plugged-in paused
      */
-    fun energyFlowDirection(climateActiveOverride: Boolean? = null): EnergyFlow {
+    fun energyFlowDirection(now: Instant, climateActiveOverride: Boolean? = null): EnergyFlow {
         if (charging == true) return EnergyFlow.CHARGING
         val climateRunning = climateActiveOverride ?: (climateOn == true)
+        if (!freshAt(now) || pluggedIn != false) return EnergyFlow.IDLE
         if (driving == true) return EnergyFlow.DRAINING
-        if (pluggedIn == false && climateRunning) return EnergyFlow.DRAINING
+        if (climateRunning) return EnergyFlow.DRAINING
         return EnergyFlow.IDLE
     }
 }

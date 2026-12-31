@@ -35,9 +35,7 @@ internal object WidgetUpdater {
     }
 
     private fun openAppPendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context.applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val intent = context.openGarageIntent()
         return PendingIntent.getActivity(
             context.applicationContext, 7001, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -45,7 +43,11 @@ internal object WidgetUpdater {
     }
 
     private fun commandPendingIntent(context: Context, cmd: String, widgetId: Int): PendingIntent {
-        if (GarageBook(context).conflict(context.carKey) || !Vault(context).backgroundReady) return openAppPendingIntent(context)
+        val book = GarageBook(context)
+        val key = context.carKey
+        val allowed = if (cmd == "LOCK") book.prefs.getBoolean("locks$key", book.service(key) == Service.GENESIS)
+            else book.prefs.getBoolean("climate$key", book.service(key) == Service.GENESIS) && book.appearance(key).custom?.climate != "Absent"
+        if (!book.access(key).active || !allowed || book.conflict(key) || !Vault(context).backgroundReady) return openAppPendingIntent(context)
         val intent = Intent(context.applicationContext, WidgetCommandActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             bindCar(context)
@@ -125,6 +127,7 @@ internal object WidgetUpdater {
         val rangeNum = snap.rangeMiles?.let { units.distValue(it).toString() } ?: "—"
         val batMeta = "${units.dist.symbol} · ${energyLabel(context, snap)}"
         val statusStr = buildString {
+            snap.traction?.let { append("Battery $it% · ") }
             append(when (snap.locked) { true -> "Locked"; false -> "Unlocked"; null -> "Genesis" })
             append(" · ")
             append(

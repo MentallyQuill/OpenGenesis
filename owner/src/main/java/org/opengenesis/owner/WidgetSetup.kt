@@ -39,7 +39,7 @@ class WidgetSetup : ComponentActivity() {
         fun assign(key: String) {
             if (manager.getAppWidgetInfo(id)?.provider?.packageName != packageName ||
                 getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked ||
-                (key != "follow" && key !in book.keys())) {
+                (key != "follow" && !book.access(key).active)) {
                 finish()
                 return
             }
@@ -66,7 +66,7 @@ class WidgetSetup : ComponentActivity() {
                     Text("Widget vehicle", color = Platinum, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     Text("Choose which vehicle this widget controls.", color = Titanium, fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
-                    val cars = book.cars()
+                    val cars = book.cars().filter { book.access(it.id).active }
                     if (cars.isEmpty()) {
                         Box(
                             Modifier
@@ -87,7 +87,11 @@ class WidgetSetup : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(book.name(car), color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Column(Modifier.weight(1f)) {
+                                Text(book.name(car), color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text("${book.vinLabel(car)} · ${book.service(car.id).make} · ${book.accountLabel(car.id)}",
+                                    color = Silver, fontSize = 12.sp)
+                            }
                             ChevronGlyph(color = Titanium)
                         }
                     }

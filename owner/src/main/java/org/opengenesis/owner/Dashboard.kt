@@ -82,12 +82,17 @@ internal data class Controls(
     val steeringWheel: Boolean = true,
     val rearMirror: Boolean = true,
     val vent: List<Boolean> = List(4) { false },
-    val modelCode: String = ""
+    val modelCode: String = "",
+    val service: Service = Service.GENESIS,
+    val drive: Drive = if (ev) Drive.EV else Drive.GAS,
+    val limits: Boolean = charging && ev,
+    val locks: Boolean = supported
 )
 
 internal enum class SubScreen(val depth: Int, val order: Int) {
     HOME(0, 0),
     CHARGING(1, 1),
+    HYBRID(1, 18),
     HEALTH(1, 2),
     CLIMATE(1, 3),
     PRESETS(1, 4),
@@ -132,6 +137,7 @@ internal data class Dashboard(
     val car: Vehicle,
     val report: Report,
     val controls: Controls,
+    val enrollment: Controls = controls,
     val profile: GarageAppearance? = null,
     val climate: Climate = Climate(),
     val activePresetId: String? = null,
@@ -209,9 +215,9 @@ internal data class EnergyEscalation(
     val tag: String?
 )
 
-internal fun energyEscalation(r: Report, isEv: Boolean, accent: Color): EnergyEscalation {
+internal fun energyEscalation(r: Report, isEv: Boolean, accent: Color, drive: Drive = Drive.UNKNOWN): EnergyEscalation {
     val pct = r.powertrainPercent(isEv)
-    val range = r.rangeMiles
+    val range = r.efficiencyRange(drive)
     val isCritical = (pct != null && pct <= 10) || (range != null && range <= 25)
     if (isCritical) {
         return EnergyEscalation(
@@ -223,7 +229,7 @@ internal fun energyEscalation(r: Report, isEv: Boolean, accent: Color): EnergyEs
             tag = if (isEv) "Charge soon" else "Refuel soon"
         )
     }
-    val isLow = r.isLowEnergy()
+    val isLow = (pct != null && pct <= 20) || (range != null && range <= 45)
     if (isLow) {
         return EnergyEscalation(
             isLow = true,
@@ -326,7 +332,7 @@ internal fun VehicleApp(
 ) {
     val garageContext = androidx.compose.ui.platform.LocalContext.current
     val preview = LocalPreviewProfile.current != null
-    if (!preview && d.controls.supported && d.busy == null && d.profile?.conflictsWith(d.controls.ev) == true) {
+    if (!preview && d.controls.drive != Drive.UNKNOWN && d.busy == null && d.profile?.conflictsWith(d.controls.ev) == true) {
         ProfileConflict(d, fleet, onSwitch, onReload, onConnect, onGarageChange)
         return
     }
@@ -364,7 +370,7 @@ internal fun VehicleApp(
         // Subtle horizontal slide + crossfade with native Compose mid-flight interruptibility.
         // Stationary gradient canvas remains still beneath gliding screens.
         AnimatedContent(
-            targetState = if (subScreen == SubScreen.CHARGING) d.controls.rangeDestination() else subScreen,
+            targetState = if (subScreen == SubScreen.CHARGING || subScreen == SubScreen.HYBRID) d.controls.rangeDestination() else subScreen,
             transitionSpec = {
                 val forward = if (targetState.depth != initialState.depth) {
                     targetState.depth > initialState.depth
@@ -468,7 +474,7 @@ internal fun VehicleApp(
                     onClearDiagnostic = { updateDashboard(d.copy(svm = d.svm.copy(diagnostic = null))) }
                 )
 
-                SubScreen.CHARGING -> {
+                SubScreen.CHARGING, SubScreen.HYBRID -> {
                     val effSummary = remember(efficiencySamples, efficiencyOverrides, d.controls.ev, efficiencyCapacity) {
                         EfficiencyAnalyzer.compute(
                             samples = efficiencySamples,
@@ -508,7 +514,7 @@ internal fun VehicleApp(
                         onUpdatePrefs(prefs.copy(units = prefs.units.cycleEfficiencyUnit(d.controls.ev)))
                     },
                     onOpenUnits = { onNavigate(SubScreen.UNITS) },
-                    onBack = { onNavigate(if (d.controls.charging) SubScreen.CHARGING else SubScreen.HOME) }
+                    onBack = { onNavigate(d.controls.efficiencyParent()) }
                 )
 
                 SubScreen.HEALTH -> VehicleHealthScreen(
@@ -748,7 +754,10 @@ internal fun VehicleApp(
                     Remote.LIGHTS -> "Flash exterior lights on ${d.car.name}."
                     Remote.HORN_LIGHTS -> "Triggers an audible horn and exterior lights on ${d.car.name}."
                 }
-                Text(detail, color = Silver, fontSize = 14.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(GarageBook(garageContext).authorityLabel(d.car), color = Platinum, fontSize = 13.sp)
+                    Text(detail, color = Silver, fontSize = 14.sp)
+                }
             },
             confirmButton = {
                 TextButton(
@@ -816,8 +825,8 @@ private fun HomeScreen(
         null -> "Lock —"
     }
     val energyPct = r.powertrainPercent(d.controls.ev)
-    val tone = remember(r, d.controls.ev, accent) { energyEscalation(r, d.controls.ev, accent) }
-    val energyFlow = r.energyFlowDirection(climateActiveOverride = climateActive)
+    val tone = remember(r, d.controls, accent) { energyEscalation(r, d.controls.ev, accent, d.controls.drive) }
+    val energyFlow = r.energyFlowDirection(now, climateActiveOverride = climateActive)
     val haptic = LocalHapticFeedback.current
     val cautions = remember(r, units) { buildHealthCautions(r, units) }
 
@@ -904,6 +913,23 @@ private fun HomeScreen(
             }
         }
 
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val authority = remember(d.car.id, context) {
+            val book = GarageBook(context)
+            if (book.keys().size > 1 && d.car.id in book.keys()) book.authorityLabel(d.car) else null
+        }
+        if (authority != null) Text(authority, color = Silver, fontSize = 12.sp)
+        if (d.controls.service != Service.GENESIS || d.controls.drive != Drive.GAS && !d.controls.ev) {
+            Text("${d.controls.service.label} · ${d.controls.drive.label}" +
+                if (!d.controls.supported) " · Status only" else "", color = Silver, fontSize = 12.sp)
+        }
+        if (!d.controls.climate && d.controls.service != Service.GENESIS) {
+            Text("Remote climate unavailable · Check equipment and service enrollment", color = Titanium, fontSize = 12.sp)
+        }
+        if (d.controls.drive == Drive.PHEV || d.controls.drive == Drive.HEV) {
+            Text(hybridReading(d.report, units), color = accent, fontSize = 13.sp,
+                modifier = Modifier.clickable(onClick = onOpenCharging).padding(vertical = 4.dp))
+        }
         // Telemetry + Twin Parallel Energy Lines (Progressive Accent Escalation)
         Column(
             modifier = Modifier
@@ -920,7 +946,7 @@ private fun HomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        r.rangeMiles?.let { units.distValue(it).toString() } ?: "—",
+                        r.efficiencyRange(d.controls.drive)?.let { units.distValue(it).toString() } ?: "—",
                         color = tone.numColor,
                         fontSize = 38.sp,
                         lineHeight = 40.sp,
@@ -934,7 +960,9 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(bottom = 2.dp)
                 ) {
-                    if (d.controls.charging && chargingActive) {
+                    if (d.controls.drive.isHybrid) {
+                        Text(tone.tag ?: "Gasoline", color = if (tone.isLow) accent else Titanium, fontSize = 12.sp)
+                    } else if (d.controls.charging && chargingActive) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -999,8 +1027,8 @@ private fun HomeScreen(
             TwinParallelLines(
                 modifier = Modifier.fillMaxWidth(),
                 progress = energyPct?.let { it / 100f } ?: 0f,
-                targetProgress = if (d.controls.charging) r.acChargeLimit?.let { it / 100f } else null,
-                flow = if (d.controls.charging) energyFlow else EnergyFlow.IDLE,
+                targetProgress = if (d.controls.ev && d.controls.charging) r.acChargeLimit?.let { it / 100f } else null,
+                flow = if (d.controls.ev && d.controls.charging) energyFlow else EnergyFlow.IDLE,
                 lowEnergy = tone.isLow,
                 breathe = tone.isCritical && !(d.controls.charging && r.charging == true),
                 fillColor = tone.barColor,
@@ -1377,7 +1405,7 @@ private fun LocationCard(
                 )
             }
         }
-        Row(
+        if (d.controls.service == Service.GENESIS) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
@@ -1461,8 +1489,7 @@ private fun LocationCard(
             }
         }
 
-        // Surround View button tucked cleanly under Location (matches v0.97 mockup 1:1)
-        Row(
+        if (d.controls.service == Service.GENESIS) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
@@ -1502,7 +1529,7 @@ private fun LocationCard(
         }
 
         // Dedicated Find-My-Car Controls (always accessible even when not pinned to Home)
-        if (d.controls.supported) {
+        if (d.controls.supported && d.controls.service == Service.GENESIS) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1596,10 +1623,12 @@ private fun ChargingScreen(
     val climateActive = d.history.climateIlluminated(r, now)
     val chargingActive = d.history.chargingIlluminated(r, now)
     val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
-    val flow = r.energyFlowDirection(climateActiveOverride = climateActive)
+    val flow = r.energyFlowDirection(now, climateActiveOverride = climateActive)
     val tone = remember(r, accent) { energyEscalation(r, isEv = true, accent = accent) }
     val isActivelyCharging = r.pluggedIn == true && chargingActive
 
+    val hybrid = d.controls.drive.isHybrid
+    val editable = d.canEditTargets()
     val savedAc = (r.acChargeLimit ?: 80).coerceIn(50, 100)
     val savedDc = (r.dcChargeLimit ?: 90).coerceIn(50, 100)
     val isDcPlug = r.isDcPlugged()
@@ -1636,224 +1665,251 @@ private fun ChargingScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader(
-            title = "Charging",
-            onBack = onBack
+            title = if (hybrid) d.controls.drive.label else "Charging",
+            onBack = onBack,
+            trailing = {
+                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                    SyncGlyph(color = if (d.syncing) accent else Titanium, spinning = d.syncing)
+                }
+            }
         )
 
-        // Hero SoC + At Target (Progressive Accent Escalation + Limit Reached)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        r.battery?.let { "$it%" } ?: "—%",
-                        color = tone.numColor,
-                        fontSize = 46.sp,
-                        lineHeight = 48.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                    if (limitReached) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            CheckGlyph(color = accent, size = 13.dp)
+        val age = r.observed?.takeUnless { it.isAfter(now) }?.let {
+            val seconds = java.time.Duration.between(it, now).seconds
+            if (seconds < 60) "just now" else "${formatCompactAge(it, now)} ago"
+        }
+        Text(
+            when {
+                d.syncing -> "Updating vehicle status…"
+                age == null -> "Vehicle report time unknown"
+                else -> "Vehicle report · $age"
+            },
+            color = if (r.freshAt(now)) Titanium else Silver,
+            fontSize = 12.sp
+        )
+
+        if (hybrid) {
+            HybridOverview(d, chargingActive, editable)
+        } else {
+            // Hero SoC + At Target (Progressive Accent Escalation + Limit Reached)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            r.battery?.let { "$it%" } ?: "—%",
+                            color = tone.numColor,
+                            fontSize = 46.sp,
+                            lineHeight = 48.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        if (limitReached) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                CheckGlyph(color = accent, size = 13.dp)
+                                Text(
+                                    "$activeTarget% $activeModeTag",
+                                    color = accent,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        } else {
                             Text(
-                                "$activeTarget% $activeModeTag",
+                                "→ $activeTarget% $activeModeTag",
                                 color = accent,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (r.pluggedIn != true && tone.isCritical && tone.tag != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                tone.tag,
+                                color = appearance.accentForeground,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(accent)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                            Text(
+                                "$formattedRange left",
+                                color = accent,
+                                fontSize = 12.sp,
                                 style = TextStyle(fontFeatureSettings = "tnum")
                             )
                         }
                     } else {
                         Text(
-                            "→ $activeTarget% $activeModeTag",
-                            color = accent,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                if (r.pluggedIn != true && tone.isCritical && tone.tag != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            tone.tag,
-                            color = appearance.accentForeground,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(accent)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                        Text(
-                            "$formattedRange left",
-                            color = accent,
+                            subStatus,
+                            color = if (tone.isLow && !chargingActive) accent else Silver,
                             fontSize = 12.sp,
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
-                } else {
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("AT $activeModeTag TARGET", color = Titanium, fontSize = 11.sp, letterSpacing = 1.2.sp)
                     Text(
-                        subStatus,
-                        color = if (tone.isLow && !chargingActive) accent else Silver,
-                        fontSize = 12.sp,
+                        projectedRange?.let { units.formatDist(it) } ?: "— ${units.dist.symbol}",
+                        color = Platinum,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 2.dp),
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("AT $activeModeTag TARGET", color = Titanium, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                Text(
-                    projectedRange?.let { units.formatDist(it) } ?: "— ${units.dist.symbol}",
-                    color = Platinum,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 2.dp),
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-            }
         }
 
-        // Unified Charging & Mirrored Twin-Line Vernier Target Gauge (Upper = AC, Lower = DC)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editable) {
+            // Unified Charging & Mirrored Twin-Line Vernier Target Gauge (Upper = AC, Lower = DC)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "CHARGING & LIMITS",
+                        color = Titanium,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        val statusTint = when {
+                            isActivelyCharging -> accent
+                            limitReached -> accent
+                            flow == EnergyFlow.DRAINING -> accent
+                            tone.isLow && r.pluggedIn != true -> accent
+                            else -> Titanium
+                        }
+                        if (limitReached) CheckGlyph(color = statusTint, size = 12.dp)
+                        else BoltGlyph(color = statusTint, size = 11.dp)
+                        Text(
+                            text = when {
+                                isActivelyCharging -> "Active · $activeModeTag"
+                                limitReached -> "Limit reached"
+                                flow == EnergyFlow.DRAINING -> "Draining"
+                                r.pluggedIn == true -> "Paused · Ready"
+                                else -> "Unplugged"
+                            },
+                            color = statusTint,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                }
+
+                MirroredChargeLimitGauge(
+                    soc = currentSoc,
+                    acLimit = displayAc,
+                    dcLimit = displayDc,
+                    isCharging = isActivelyCharging,
+                    tone = tone,
+                    enabled = !isBusy,
+                    onRequestChange = { mode, fromVal, toVal ->
+                        if (toVal != fromVal) {
+                            pendingChange = PendingLimitChange(mode = mode, from = fromVal, to = toVal)
+                        }
+                    }
+                )
+            }
+
+            // One-Tap Trip Boost · 100%
+            val boostOn = d.tripBoost.active
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .luxCardSurface(appearance, accentBorder = boostOn, radiusDp = 11.dp)
+                    .tactileClickable(enabled = !isBusy, onClick = onToggleTripBoost)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    "CHARGING & LIMITS",
-                    color = Titanium,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    val statusTint = when {
-                        isActivelyCharging -> accent
-                        limitReached -> accent
-                        flow == EnergyFlow.DRAINING -> accent
-                        tone.isLow && r.pluggedIn != true -> accent
-                        else -> Titanium
+                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BoltGlyph(color = accent, size = 12.dp)
+                        Text(
+                            "Trip Boost · 100%",
+                            color = if (boostOn) accent else Platinum,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                    if (limitReached) CheckGlyph(color = statusTint, size = 12.dp)
-                    else BoltGlyph(color = statusTint, size = 11.dp)
                     Text(
-                        text = when {
-                            isActivelyCharging -> "Active · $activeModeTag"
-                            limitReached -> "Limit reached"
-                            flow == EnergyFlow.DRAINING -> "Draining"
-                            r.pluggedIn == true -> "Paused · Ready"
-                            else -> "Unplugged"
-                        },
-                        color = statusTint,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        if (boostOn) "AC set to 100% · Reverts to ${d.tripBoost.revertAcLimit}% at 6:00 AM"
+                        else "One-time 100% top-off · Auto-reverts",
+                        color = Titanium,
+                        fontSize = 11.sp
                     )
                 }
-            }
-
-            MirroredChargeLimitGauge(
-                soc = currentSoc,
-                acLimit = displayAc,
-                dcLimit = displayDc,
-                isCharging = isActivelyCharging,
-                tone = tone,
-                enabled = !isBusy,
-                onRequestChange = { mode, fromVal, toVal ->
-                    if (toVal != fromVal) {
-                        pendingChange = PendingLimitChange(mode = mode, from = fromVal, to = toVal)
-                    }
-                }
-            )
-        }
-
-        // One-Tap Trip Boost · 100%
-        val boostOn = d.tripBoost.active
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .luxCardSurface(appearance, accentBorder = boostOn, radiusDp = 11.dp)
-                .tactileClickable(enabled = !isBusy, onClick = onToggleTripBoost)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BoltGlyph(color = accent, size = 12.dp)
+                Box(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .then(
+                            if (boostOn) Modifier.clip(RoundedCornerShape(6.dp)).background(accent)
+                            else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
+                        )
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        "Trip Boost · 100%",
-                        color = if (boostOn) accent else Platinum,
+                        if (boostOn) "Active" else "Boost",
+                        color = if (boostOn) appearance.accentForeground else Silver,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Text(
-                    if (boostOn) "AC set to 100% · Reverts to ${d.tripBoost.revertAcLimit}% at 6:00 AM"
-                    else "One-time 100% top-off · Auto-reverts",
-                    color = Titanium,
-                    fontSize = 11.sp
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .height(28.dp)
-                    .then(
-                        if (boostOn) Modifier.clip(RoundedCornerShape(6.dp)).background(accent)
-                        else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
-                    )
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (boostOn) "Active" else "Boost",
-                    color = if (boostOn) appearance.accentForeground else Silver,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
         }
 
-        // 3 Separate Passive Estimate Cards
-        val acDone = r.battery != null && r.battery!! >= savedAc
-        val dcDone = r.battery != null && r.battery!! >= savedDc
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChargeEstimateCard(
-                "LEVEL 2",
-                if (acDone) "Done" else formatDurationMin(r.chargeEstL2Min),
-                Modifier.weight(1f),
-                valueColor = if (acDone) accent else Platinum
-            )
-            ChargeEstimateCard(
-                "DC FAST",
-                if (dcDone) "Done" else formatDurationMin(r.chargeEstDcMin),
-                Modifier.weight(1f),
-                valueColor = if (dcDone) accent else Platinum
-            )
-            ChargeEstimateCard(
-                "PLUG",
-                if (r.pluggedIn == true) "Connected" else "Unplugged",
-                Modifier.weight(1f),
-                valueColor = if (r.pluggedIn == true) accent else Silver
-            )
+        if (!hybrid) {
+            // 3 Separate Passive Estimate Cards
+            val acDone = r.battery != null && r.battery!! >= savedAc
+            val dcDone = r.battery != null && r.battery!! >= savedDc
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChargeEstimateCard(
+                    "LEVEL 2",
+                    if (acDone) "Done" else formatDurationMin(r.chargeEstL2Min),
+                    Modifier.weight(1f),
+                    valueColor = if (acDone) accent else Platinum
+                )
+                ChargeEstimateCard(
+                    "DC FAST",
+                    if (dcDone) "Done" else formatDurationMin(r.chargeEstDcMin),
+                    Modifier.weight(1f),
+                    valueColor = if (dcDone) accent else Platinum
+                )
+                ChargeEstimateCard(
+                    "PLUG",
+                    if (r.pluggedIn == true) "Connected" else "Unplugged",
+                    Modifier.weight(1f),
+                    valueColor = if (r.pluggedIn == true) accent else Silver
+                )
+            }
         }
 
         // Compact Living Efficiency Card (placed directly above Start / Stop Charging CTA per v097 mockup)
@@ -1864,64 +1920,71 @@ private fun ChargingScreen(
             onClick = onOpenEfficiency
         )
 
-        // Start / Stop Charging Primary Button (calm matte disabled state when charge limit is reached)
-        val chargePending = d.pendingAction == Remote.CHARGE_START || d.pendingAction == Remote.CHARGE_STOP
-        val canToggleCharge = !isBusy && (
-            (chargingActive && Remote.CHARGE_STOP !in blocked) ||
-                (!chargingActive && r.pluggedIn == true && !limitReached && Remote.CHARGE_START !in blocked)
-            )
-        val ctaAccentFill = !chargePending && !chargingActive && r.pluggedIn == true && !limitReached && canToggleCharge
-        val ctaTextColor = when {
-            chargePending -> accent
-            chargingActive -> Platinum
-            ctaAccentFill -> appearance.accentForeground
-            limitReached -> Titanium
-            else -> Color(0xFF5C626B)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .then(
-                    when {
-                        chargePending -> Modifier.clip(appearance.buttonRadius).background(PendingSurface)
-                        ctaAccentFill -> Modifier.clip(appearance.buttonRadius).background(accent)
-                        chargingActive -> Modifier.luxButtonSurface(appearance, active = true)
-                        else -> Modifier.luxCardSurface(appearance, radiusDp = appearance.buttonRadiusDp)
-                    }
+        if (hybrid) Text("Fuel efficiency includes distance driven on battery power.",
+            color = Titanium, fontSize = 12.sp)
+        if (d.controls.permits(Remote.CHARGE_START)) {
+            // Start / Stop Charging Primary Button (calm matte disabled state when charge limit is reached)
+            val chargePending = d.pendingAction == Remote.CHARGE_START || d.pendingAction == Remote.CHARGE_STOP
+            val canToggleCharge = !isBusy && (!hybrid || chargingActive || r.charging == false) && (
+                (chargingActive && Remote.CHARGE_STOP !in blocked) ||
+                    (!chargingActive && r.pluggedIn == true && !limitReached && Remote.CHARGE_START !in blocked)
                 )
-                .perimeterSnakeBorder(active = chargePending, cornerRadius = appearance.buttonRadiusDp)
-                .tactileClickable(enabled = canToggleCharge) {
-                    if (chargingActive) onStopCharge() else onStartCharge()
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            if (limitReached && !chargePending) {
-                CheckGlyph(color = accent, size = 14.dp)
-            } else {
-                BoltGlyph(color = ctaTextColor, size = 14.dp)
+            val ctaAccentFill = !chargePending && !chargingActive && r.pluggedIn == true && !limitReached && canToggleCharge
+            val ctaTextColor = when {
+                chargePending -> accent
+                chargingActive -> Platinum
+                ctaAccentFill -> appearance.accentForeground
+                limitReached -> Titanium
+                else -> Color(0xFF5C626B)
             }
-            Text(
-                when {
-                    d.pendingAction == Remote.CHARGE_START -> "Starting…"
-                    d.pendingAction == Remote.CHARGE_STOP -> "Stopping…"
-                    chargingActive -> "Stop Charging"
-                    limitReached -> "Charge limit reached"
-                    r.pluggedIn == true -> "Start Charging"
-                    else -> "Plug in to charge"
-                },
-                color = ctaTextColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .then(
+                        when {
+                            chargePending -> Modifier.clip(appearance.buttonRadius).background(PendingSurface)
+                            ctaAccentFill -> Modifier.clip(appearance.buttonRadius).background(accent)
+                            chargingActive -> Modifier.luxButtonSurface(appearance, active = true)
+                            else -> Modifier.luxCardSurface(appearance, radiusDp = appearance.buttonRadiusDp)
+                        }
+                    )
+                    .perimeterSnakeBorder(active = chargePending, cornerRadius = appearance.buttonRadiusDp)
+                    .tactileClickable(enabled = canToggleCharge) {
+                        if (chargingActive) onStopCharge() else onStartCharge()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                if (limitReached && !chargePending) {
+                    CheckGlyph(color = accent, size = 14.dp)
+                } else {
+                    BoltGlyph(color = ctaTextColor, size = 14.dp)
+                }
+                Text(
+                    when {
+                        d.pendingAction == Remote.CHARGE_START -> "Starting…"
+                        d.pendingAction == Remote.CHARGE_STOP -> "Stopping…"
+                        chargingActive -> "Stop Charging"
+                        limitReached -> "Charge limit reached"
+                        hybrid && (r.pluggedIn == null || r.charging == null) -> "Charging status unavailable"
+                        r.pluggedIn == true -> "Start Charging"
+                        else -> "Plug in to charge"
+                    },
+                    color = ctaTextColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
+
     }
 
     // Confirmation Modal before saving AC / DC charge limit change
-    pendingChange?.let { pend ->
-        val pendEstRange = if (r.rangeMiles != null && r.battery != null && r.battery!! > 0) {
-            ((r.rangeMiles!!.toFloat() / r.battery!!) * pend.to).roundToInt()
+    pendingChange?.takeIf { editable }?.let { pend ->
+        val electricMiles = if (hybrid) r.electricRangeMiles else r.rangeMiles
+        val pendEstRange = if (electricMiles != null && r.battery != null && r.battery!! > 0) {
+            ((electricMiles.toFloat() / r.battery!!) * pend.to).roundToInt()
         } else null
         AlertDialog(
             onDismissRequest = { pendingChange = null },
@@ -4167,7 +4230,7 @@ private fun TelemetryScreen(
                 Modifier.fillMaxWidth().luxCardSurface(appearance).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TelemetryPair("MODEL", d.controls.modelCode.ifBlank { "Genesis" }, "POWERTRAIN", if (d.controls.ev) "EV · Gen ${d.controls.generation}" else "ICE · Gen ${d.controls.generation}")
+                TelemetryPair("MODEL", d.controls.modelCode.ifBlank { "Genesis" }, "POWERTRAIN", d.controls.drive.label)
                 TelemetryPair("ODOMETER", odometerMiles?.let(units::formatOdometer) ?: "—", "CAPACITY", units.formatCapacity(efficiencyCapacity, d.controls.ev))
                 TelemetryPair("OBSERVED", r.observed?.let(clockTime::format) ?: "—", "SYNC", if (d.lastSyncWasLive) "Live" else "Cached")
                 TelemetryPair("TARGET TEMP", r.targetTempF?.let(units::formatTempWithUnit) ?: "—", "DEFROST", r.defrostOn?.let { if (it) "On" else "Off" } ?: "—")

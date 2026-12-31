@@ -100,20 +100,26 @@ class RemoteTest {
 
     @Test fun energyFlowAndLowEnergyRules() {
         val parked = prior.copy(battery = 74, rangeMiles = 178, charging = false, pluggedIn = false, driving = false, climateOn = false)
-        assertEquals(EnergyFlow.IDLE, parked.energyFlowDirection())
+        assertEquals(EnergyFlow.IDLE, parked.energyFlowDirection(now))
         assertFalse(parked.isLowEnergy())
 
         val charging = parked.copy(charging = true, pluggedIn = true)
-        assertEquals(EnergyFlow.CHARGING, charging.energyFlowDirection())
+        assertEquals(EnergyFlow.CHARGING, charging.energyFlowDirection(now))
 
         val driving = parked.copy(driving = true)
-        assertEquals(EnergyFlow.DRAINING, driving.energyFlowDirection())
+        assertEquals(EnergyFlow.DRAINING, driving.energyFlowDirection(now))
 
         val unpluggedClimate = parked.copy(pluggedIn = false, climateOn = true)
-        assertEquals(EnergyFlow.DRAINING, unpluggedClimate.energyFlowDirection())
+        assertEquals(EnergyFlow.DRAINING, unpluggedClimate.energyFlowDirection(now))
+
+        assertEquals(EnergyFlow.IDLE, driving.energyFlowDirection(sent.plusSeconds(285)))
+        assertEquals(EnergyFlow.IDLE, unpluggedClimate.energyFlowDirection(sent.plusSeconds(285)))
+        assertEquals(EnergyFlow.IDLE, driving.copy(observed = null).energyFlowDirection(now))
+        assertEquals(EnergyFlow.IDLE, driving.copy(pluggedIn = true).energyFlowDirection(now))
+        assertEquals(EnergyFlow.IDLE, driving.copy(observed = now.plusSeconds(30)).energyFlowDirection(now))
 
         val pluggedClimate = parked.copy(pluggedIn = true, climateOn = true)
-        assertEquals(EnergyFlow.IDLE, pluggedClimate.energyFlowDirection())
+        assertEquals(EnergyFlow.IDLE, pluggedClimate.energyFlowDirection(now))
 
         assertTrue(parked.copy(battery = 20).isLowEnergy())
         assertTrue(parked.copy(rangeMiles = 45).isLowEnergy())
