@@ -24,6 +24,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -70,6 +73,7 @@ import org.opengenesis.core.*
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class Controls(
@@ -3148,35 +3152,16 @@ private fun ClimateScreen(
                     Text("Cancel", color = Platinum, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(0, 10, 15, 20, 30, 45, 60).forEach { mins ->
-                        val selected = selectedDelay == mins
-                        Box(
-                            modifier = Modifier
-                                .width(if (mins == 0) 52.dp else 48.dp)
-                                .height(32.dp)
-                                .then(
-                                    if (selected) Modifier.clip(RoundedCornerShape(8.dp)).background(accent)
-                                    else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 8.dp)
-                                )
-                                .tactileClickable(enabled = !isBusy && d.controls.climate) {
-                                    selectedDelay = mins
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                if (mins == 0) "Now" else "${mins}m",
-                                color = if (selected) appearance.accentForeground else Silver,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
+                ClimateTimerRuler(
+                    selectedMinutes = selectedDelay,
+                    enabled = !isBusy && d.controls.climate,
+                    onSelect = { mins ->
+                        if (mins != selectedDelay) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedDelay = mins
                         }
                     }
-                }
+                )
             }
         }
 
@@ -4746,6 +4731,95 @@ internal fun TemperatureRuler(
         ) {
             listOf(62, 67, 72, 77, 82).forEach { tempF ->
                 Text(units.formatTemp(tempF), color = Titanium, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+internal val CLIMATE_TIMER_OPTIONS = listOf(0, 10, 15, 20, 30, 45, 60)
+
+internal fun nearestClimateTimerIndex(
+    visibleItems: List<Triple<Int, Int, Int>>,
+    viewportWidth: Int
+): Int? {
+    val center = viewportWidth / 2f
+    return visibleItems.minByOrNull { abs((it.second + it.third / 2f) - center) }?.first
+}
+
+/** Horizontal start-delay ruler with centered snapping and a diamond index marker. */
+@Composable
+internal fun ClimateTimerRuler(
+    selectedMinutes: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val selectedIndex = CLIMATE_TIMER_OPTIONS.indexOf(selectedMinutes).coerceAtLeast(0)
+
+    LaunchedEffect(selectedIndex) { listState.animateScrollToItem(selectedIndex) }
+    LaunchedEffect(listState.isScrollInProgress, selectedIndex) {
+        if (!listState.isScrollInProgress) {
+            val info = listState.layoutInfo
+            val nearest = nearestClimateTimerIndex(
+                info.visibleItemsInfo.map { Triple(it.index, it.offset, it.size) },
+                info.viewportSize.width
+            )
+            if (nearest != null && nearest != selectedIndex) {
+                onSelect(CLIMATE_TIMER_OPTIONS[nearest])
+                listState.animateScrollToItem(nearest)
+            }
+        }
+    }
+
+    Box(
+        Modifier.fillMaxWidth().height(76.dp).luxCardSurface(appearance)
+            .padding(horizontal = 4.dp)
+    ) {
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxSize().semantics {
+                contentDescription = "Start timer, ${if (selectedMinutes == 0) "Now" else "$selectedMinutes minutes"}"
+            },
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            userScrollEnabled = enabled
+        ) {
+            items(CLIMATE_TIMER_OPTIONS) { minutes ->
+                val selected = minutes == selectedMinutes
+                Column(
+                    Modifier.width(64.dp).clickable(enabled = enabled) {
+                        onSelect(minutes)
+                        scope.launch { listState.animateScrollToItem(CLIMATE_TIMER_OPTIONS.indexOf(minutes)) }
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        if (minutes == 0) "Now" else "${minutes}m",
+                        color = if (selected) accent else Titanium,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.width(2.dp).height(if (selected) 26.dp else 14.dp)
+                            .background(if (selected) accent else Color(0xFF32363B))
+                    )
+                    if (selected) Canvas(Modifier.padding(top = 4.dp).size(10.dp)) {
+                        val d = 5f
+                        drawPath(
+                            Path().apply {
+                                moveTo(d, 0f); lineTo(d * 2, d); lineTo(d, d * 2); lineTo(0f, d); close()
+                            },
+                            accent
+                        )
+                    }
+                }
             }
         }
     }

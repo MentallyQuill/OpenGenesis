@@ -161,4 +161,20 @@ class UnifiedGarageTest {
         assertEquals(listOf(2, 6, 2, 8), session.toClimate().seats)
         assertEquals(List(4) { 2 }, ClimateSessionState(confirmedAtMs = 0L, seats = listOf(6)).toClimate().seats)
     }
+
+    @Test fun climateTimerRulerStartsAtNowAndUsesExpectedIntervals() {
+        assertEquals(listOf(0, 10, 15, 20, 30, 45, 60), CLIMATE_TIMER_OPTIONS)
+    }
+
+    @Test fun climateTimerRulerSnapsToTheItemClosestToTheViewportCenter() {
+        val items = listOf(
+            Triple(0, 0, 64),
+            Triple(1, 68, 64),
+            Triple(2, 136, 64)
+        )
+        assertEquals(0, nearestClimateTimerIndex(items, 100))
+        assertEquals(1, nearestClimateTimerIndex(items, 200))
+        assertEquals(2, nearestClimateTimerIndex(items, 300))
+        assertNull(nearestClimateTimerIndex(emptyList(), 200))
+    }
 }
