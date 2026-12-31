@@ -187,30 +187,51 @@ internal enum class GenesisModelSilhouette(
     }
 }
 
-internal fun detectGenesisSilhouette(
-    vehicleName: String,
-    modelCode: String = "",
-    isEv: Boolean? = null
-): GenesisModelSilhouette {
-    val combined = "$vehicleName $modelCode".uppercase()
-    val evHint = isEv == true ||
-        combined.contains("ELECTRIFIED") ||
-        combined.contains(" EV") ||
-        combined.endsWith("EV") ||
-        combined.contains("GV60")
-    return when {
-        combined.contains("GV60") -> GenesisModelSilhouette.GV60
-        combined.contains("GV80") && combined.contains("COUPE") -> GenesisModelSilhouette.GV80_COUPE
-        combined.contains("GV80") -> GenesisModelSilhouette.GV80_SUV
-        combined.contains("GV70") && evHint -> GenesisModelSilhouette.GV70_EV
-        combined.contains("GV70") -> GenesisModelSilhouette.GV70_SUV
-        combined.contains("G90") -> GenesisModelSilhouette.G90_SEDAN
-        combined.contains("G70") -> GenesisModelSilhouette.G70_SEDAN
-        combined.contains("G80") && evHint -> GenesisModelSilhouette.G80_EV
-        combined.contains("G80") -> GenesisModelSilhouette.G80_SEDAN
-        isEv == false -> GenesisModelSilhouette.G80_SEDAN
-        else -> GenesisModelSilhouette.GV70_EV
+internal data class GarageAppearance(
+    val model: GenesisModelSilhouette?,
+    val year: Int?,
+    val paint: GenesisPaint?
+) {
+    val complete get() = model != null && year != null && year in model.years && paint != null
+
+    fun chooseModel(next: GenesisModelSilhouette) =
+        if (model == next) this else GarageAppearance(next, null, null)
+
+    fun chooseYear(next: Int) = if (year == next) this else copy(year = next, paint = null)
+
+    companion object {
+        fun fromSaved(modelName: String?, year: Int, paintCode: String?): GarageAppearance {
+            val model = GenesisModelSilhouette.entries.find { it.name == modelName }
+            return GarageAppearance(model, year.takeIf { model != null && it in model.years },
+                GENESIS_PAINTS.find { it.code == paintCode })
+        }
     }
+}
+
+// Shared neutral artwork for the dashboard and Android widgets.
+private fun garagePlaceholder(): Bitmap {
+    val image = Bitmap.createBitmap(420, 152, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(image)
+    val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF929AA4.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(Path().apply {
+        moveTo(142f, 124f)
+        lineTo(142f, 56f)
+        lineTo(210f, 22f)
+        lineTo(278f, 56f)
+        lineTo(278f, 124f)
+        lineTo(252f, 124f)
+        lineTo(252f, 68f)
+        lineTo(168f, 68f)
+        lineTo(168f, 124f)
+        close()
+    }, pen)
+    canvas.drawLine(168f, 86f, 252f, 86f, pen)
+    return image
 }
 
 private const val STUDIO_CANVAS_W = 1774f
@@ -265,16 +286,14 @@ internal fun renderPaintedSilhouetteBitmap(
 internal fun renderWidgetSilhouetteBitmap(context: Context): Bitmap {
     val book = GarageBook(context)
     val id = context.carKey
-    val storedName = if (id.isNotBlank()) book.prefs.getString("model$id", null).orEmpty() else ""
-    val overrideModel = if (id.isNotBlank()) book.prefs.getString("silhouette$id", null) else null
-    val model = overrideModel?.let { name -> GenesisModelSilhouette.entries.firstOrNull { it.name == name } }
-        ?: if (storedName.isNotBlank()) detectGenesisSilhouette(storedName) else GenesisModelSilhouette.GV70_EV
-    val paintCode = if (id.isNotBlank()) book.prefs.getString("paint$id", null) else null
-    val paint = findGenesisPaint(paintCode ?: model.defaultPaint)
+    val profile = book.appearance(id)
+    if (!profile.complete) return garagePlaceholder()
+    val model = requireNotNull(profile.model)
+    val paint = requireNotNull(profile.paint)
     return renderPaintedSilhouetteBitmap(context.applicationContext, model, paint, scale = 0.24f)
 }
 
-private fun renderPaintedSilhouette(
+internal fun renderPaintedSilhouette(
     context: Context,
     model: GenesisModelSilhouette,
     paint: GenesisPaint
@@ -315,24 +334,19 @@ internal suspend fun readArtwork(context: Context, uri: Uri, width: Int) = withC
 @Composable
 internal fun vehicleArtwork(
     id: String,
-    width: Int = 1024,
-    vehicleName: String = "",
-    modelCode: String = "",
-    isEv: Boolean? = null
+    width: Int = 1024
 ): Painter {
     val context = LocalContext.current
     val prefs = remember { GarageBook(context).prefs }
     val key = "art$id"
-    val modelKey = "silhouette$id"
-    val paintKey = "paint$id"
+    val book = remember(context) { GarageBook(context) }
     var path by remember(key) { mutableStateOf(prefs.getString(key, null)) }
-    var overrideModel by remember(modelKey) { mutableStateOf(prefs.getString(modelKey, null)) }
-    var paintCode by remember(paintKey) { mutableStateOf(prefs.getString(paintKey, null)) }
-    DisposableEffect(key, modelKey, paintKey) {
+    var profile by remember(id) { mutableStateOf(book.appearance(id)) }
+    DisposableEffect(id) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, field ->
             if (field == key) path = prefs.getString(key, null)
-            if (field == modelKey) overrideModel = prefs.getString(modelKey, null)
-            if (field == paintKey) paintCode = prefs.getString(paintKey, null)
+            if (field == "silhouette$id" || field == "year$id" || field == "paint$id")
+                profile = book.appearance(id)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -342,17 +356,9 @@ internal fun vehicleArtwork(
     }
     if (customImage != null) return customImage!!
 
-    val storedName = remember(id, vehicleName) {
-        vehicleName.ifBlank { prefs.getString("model$id", null).orEmpty() }
-    }
-    val resolvedModel = remember(overrideModel, storedName, modelCode, isEv) {
-        overrideModel?.let { name -> GenesisModelSilhouette.entries.firstOrNull { it.name == name } }
-            ?: detectGenesisSilhouette(storedName, modelCode, isEv)
-    }
-    val resolvedPaint = remember(paintCode, resolvedModel) {
-        findGenesisPaint(paintCode ?: resolvedModel.defaultPaint)
-    }
-    return remember(resolvedModel, resolvedPaint) {
-        renderPaintedSilhouette(context.applicationContext, resolvedModel, resolvedPaint)
+    return remember(profile) {
+        if (profile.complete) renderPaintedSilhouette(context.applicationContext,
+            requireNotNull(profile.model), requireNotNull(profile.paint))
+        else BitmapPainter(garagePlaceholder().asImageBitmap())
     }
 }

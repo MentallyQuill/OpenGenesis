@@ -10,7 +10,7 @@ OpenGenesis is an open-source Android companion for Genesis vehicles. Check rang
 
 Requires Android 8 or newer, a 64-bit ARM or x86_64 device and an enrolled US account. You can also [build the offline demo](docs/build.md) with sample vehicles.
 
-Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice of measurement units. You can check GitHub for updates from the app.
+Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice of measurement units. You can check GitHub for stable updates from the app. To test upcoming changes, see [Preview builds](PREVIEW.md).
 
 [Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [User manual](docs/guide.md) · [Quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
 

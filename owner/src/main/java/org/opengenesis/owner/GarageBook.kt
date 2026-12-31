@@ -29,17 +29,21 @@ internal class GarageBook(private val context: Context) {
         return null
     }
 
+    fun appearance(id: String) = GarageAppearance.fromSaved(
+        prefs.getString("silhouette$id", null), prefs.getInt("year$id", -1), prefs.getString("paint$id", null)
+    )
+
+    fun vinLabel(car: Vehicle) = vinLast4(car)?.let { "VIN ••••$it" } ?: "Vehicle"
+
     fun name(car: Vehicle): String {
-        val nick = prefs.getString("nick${car.id}", null)?.takeIf { it.isNotBlank() }
-        if (nick != null) return nick
-        val base = stripVin(car.name)
-        val duplicates = cars().filter { it.id != car.id && stripVin(it.name) == base && prefs.getString("nick${it.id}", null).isNullOrBlank() }
-        if (duplicates.isNotEmpty()) {
-            val ordered = cars().sortedBy { prefs.getInt("order${it.id}", Int.MAX_VALUE) }
-            val pos = ordered.indexOfFirst { it.id == car.id }
-            if (pos >= 0) return "$base ${pos + 1}"
+        prefs.getString("nick${car.id}", null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val profile = appearance(car.id)
+        if (!profile.complete) return vinLabel(car)
+        val label = "${profile.year} ${profile.model?.displayLabel}"
+        val duplicate = keys().any { id ->
+            id != car.id && appearance(id).let { it.model == profile.model && it.year == profile.year }
         }
-        return base
+        return if (duplicate) "$label · ${vinLabel(car)}" else label
     }
     fun odometer(id: String): Double? {
         val raw = prefs.getString("odo$id", null)?.toDoubleOrNull() ?: return null

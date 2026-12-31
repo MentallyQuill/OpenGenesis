@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.2-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.2-alpha.1) — Preview
+
+- Choose a vehicle by VIN ending and save its model, year, paint and optional nickname in My Garage. Incomplete profiles use a neutral garage icon on the dashboard and widgets.
+
 ## [0.8.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.1) — 2026-12-30
 
 - Deleting a climate preset disables schedules that used it. Select another preset before turning those schedules back on. Queued alarms check the current schedule before starting climate control.

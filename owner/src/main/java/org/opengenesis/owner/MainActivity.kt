@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
         appPrefs = Vault(carContext).loadPrefs().copy(
             autoSelectVehicle = global.autoSelectVehicle,
             units = global.units,
-            lastVehicleName = car.name
+            lastVehicleName = book.name(car)
         )
         hasSavedCreds = Vault(carContext).hasCredentials()
         book.prefs.edit().putString("active", car.id).apply()
@@ -1675,7 +1675,7 @@ class MainActivity : ComponentActivity() {
                 )
                 is Page.Pending -> CenterMessage(state.label, showProgress = true, onCancel = { end() })
                 is Page.Select -> VehicleSelectScreen(
-                    vehicles = state.vehicles.map { it.copy(name = if (book.hidden(it.id)) "Restore ${book.stripVin(it.name)}" else book.name(it)) },
+                    vehicles = state.vehicles.map { it.copy(name = if (book.hidden(it.id)) "Restore ${book.vinLabel(it)}" else book.name(it)) },
                     onSelect = ::select,
                     onSignOut = { confirmSignOut = true }
                 )

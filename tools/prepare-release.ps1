@@ -29,7 +29,7 @@ try {
     $element = $metadata.elements[0]
     if ($metadata.applicationId -ne 'org.opengenesis.owner' -or $metadata.variantName -ne 'release' -or
         $metadata.elements.Count -ne 1 -or $element.outputFile -ne 'owner-release.apk' -or
-        $element.versionName -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected owner release metadata.' }
+        $element.versionName -cnotmatch '^\d+\.\d+\.\d+(-(alpha|beta|rc)\.[1-9]\d*)?$') { throw 'Unexpected owner release metadata.' }
     $version = $element.versionName
     $filename = "OpenGenesis-$version.apk"
     $apk = "$dir/$filename"
@@ -49,6 +49,8 @@ try {
     "$hash  $filename" | Set-Content -Encoding ascii "$apk.sha256"
     Write-Output "$apk SHA-256 $hash"
     if ($Draft) {
-        Invoke-CheckedCommand gh @('release','create',$Tag,$apk,"$apk.sha256",'--repo',$repo,'--draft','--verify-tag','--title',"OpenGenesis $Tag",'--notes-file',$Notes)
+        $releaseArgs = @('release','create',$Tag,$apk,"$apk.sha256",'--repo',$repo,'--draft','--verify-tag','--title',"OpenGenesis $Tag",'--notes-file',$Notes)
+        if ($version.Contains('-')) { $releaseArgs += @('--prerelease','--latest=false') }
+        Invoke-CheckedCommand gh $releaseArgs
     }
 } finally { Pop-Location }

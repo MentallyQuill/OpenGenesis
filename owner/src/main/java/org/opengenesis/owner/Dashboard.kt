@@ -323,7 +323,12 @@ internal fun VehicleApp(
     onSignOut: () -> Unit,
     onClearVault: () -> Unit
 ) {
-    var garageMode by remember(d.car.id) { mutableStateOf<String?>(null) }
+    val garageContext = androidx.compose.ui.platform.LocalContext.current
+    var garageMode by remember(d.car.id) {
+        val book = GarageBook(garageContext)
+        val setup = !book.appearance(d.car.id).complete && !book.prefs.getBoolean("skipSetup${d.car.id}", false)
+        mutableStateOf(if (setup) "Set up garage" else null)
+    }
     var editingPresetId by remember { mutableStateOf<String?>(null) }
     var editingScheduleId by remember { mutableStateOf<String?>(null) }
     var homeControlsOrigin by remember { mutableStateOf(SubScreen.SETTINGS) }
@@ -1002,12 +1007,7 @@ private fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Image(
-                painter = vehicleArtwork(
-                    id = d.car.id,
-                    vehicleName = d.car.name,
-                    modelCode = d.controls.modelCode,
-                    isEv = d.controls.ev
-                ),
+                painter = vehicleArtwork(d.car.id),
                 contentDescription = "Open vehicle status for ${d.car.name}",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.opengenesis.core.Vehicle
@@ -101,7 +103,7 @@ internal fun GarageMenu(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Image(
-                        painter = vehicleArtwork(item.id, 160, vehicleName = item.name),
+                        painter = vehicleArtwork(item.id, 160),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(56.dp, 34.dp)
@@ -179,9 +181,17 @@ internal fun GarageMenu(
         }
         return
     }
-    AlertDialog(onDismissRequest = close, containerColor = Color(0xFF131519), titleContentColor = Platinum,
-        textContentColor = Silver, shape = PanelRadius, title = { Text(screen, fontWeight = FontWeight.Medium) }, confirmButton = {
-            TextButton(onClick = close) { Text("Done", color = accent) }
+    val setup = mode == "Set up garage"
+    fun dismiss() {
+        if (setup) prefs.edit().putBoolean("skipSetup${active.id}", true).apply()
+        close()
+    }
+    AlertDialog(onDismissRequest = ::dismiss, containerColor = Color(0xFF131519), titleContentColor = Platinum,
+        textContentColor = Silver, shape = PanelRadius, title = { Text(if (car != null && screen != "Remove vehicle?") book.vinLabel(car) else screen, fontWeight = FontWeight.Medium) }, confirmButton = {
+            if (car != null && screen != "Remove vehicle?") {
+                TextButton(onClick = { selected = null }) { Text("Back", color = accent) }
+            }
+            TextButton(onClick = ::dismiss) { Text(if (setup) "Skip for now" else "Close", color = accent) }
         }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 @Composable fun option(label: String, action: () -> Unit) {
@@ -195,7 +205,7 @@ internal fun GarageMenu(
                     screen == "Add vehicle" -> {
                         Text("Enrolled vehicles")
                         rows.forEach { item ->
-                            if (book.hidden(item.id)) option("＋ Restore ${book.stripVin(item.name)}") {
+                            if (book.hidden(item.id)) option("＋ Restore ${book.vinLabel(item)}") {
                                 book.register(item); update(); close(); switch(item)
                             } else Text("${book.name(item)}  ·  Added")
                         }
@@ -203,8 +213,11 @@ internal fun GarageMenu(
                         option("Connect another account") { close(); connect() }
                     }
                     car != null -> {
-                        var revealVin by remember(car.id) { mutableStateOf(false) }
-                        val vinLast4 = remember(car.id) { book.vinLast4(car) }
+                        var draft by remember(car.id) { mutableStateOf(book.appearance(car.id)) }
+                        val activeSil = draft.model
+                        val activeYear = draft.year
+                        val activePaint = draft.paint
+                        var showAllPaints by remember(car.id, activeYear) { mutableStateOf(false) }
                         val carOdo = remember(car.id, car.odometerMiles, revision) {
                             book.odometer(car.id) ?: car.odometerMiles
                         }
@@ -235,76 +248,13 @@ internal fun GarageMenu(
                                 )
                             }
                         }
-                        if (vinLast4 != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .luxCardSurface(appearance, radiusDp = 9.dp)
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("VIN", color = Titanium, fontSize = 11.sp)
-                                    Text(
-                                        if (revealVin) "•••••••••••••$vinLast4" else "•••••••••••••••••",
-                                        color = if (revealVin) accent else Color(0xFF6B717A),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .height(30.dp)
-                                        .luxButtonSurface(appearance, active = revealVin, radiusDp = 7.dp)
-                                        .clickable { revealVin = !revealVin }
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    EyeGlyph(
-                                        visible = revealVin,
-                                        color = if (revealVin) accent else Silver,
-                                        size = 15.dp
-                                    )
-                                    Text(
-                                        if (revealVin) "Hide" else "Show",
-                                        color = if (revealVin) accent else Silver,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
+                        Text("These choices only change how this vehicle appears on this device.", fontSize = 12.sp)
                         OutlinedTextField(nickname, { nickname = it.take(32) }, singleLine = true,
                             label = { Text("Nickname") }, colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent, unfocusedBorderColor = Hairline,
                                 focusedLabelColor = accent, unfocusedLabelColor = Titanium,
                                 focusedTextColor = Platinum, unfocusedTextColor = Platinum))
-                        Image(
-                            painter = vehicleArtwork(car.id, vehicleName = car.name),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().height(104.dp)
-                        )
-                        val activeSil = remember(car.id, revision) {
-                            prefs.getString("silhouette${car.id}", null)
-                                ?.let { n -> GenesisModelSilhouette.entries.firstOrNull { it.name == n } }
-                                ?: detectGenesisSilhouette(car.name)
-                        }
-                        val activeYear = remember(car.id, activeSil, revision) {
-                            val savedYr = prefs.getInt("year${car.id}", -1)
-                            if (savedYr in activeSil.years) savedYr else activeSil.years.last()
-                        }
-                        var showAllPaints by remember(car.id) { mutableStateOf(false) }
-                        val activePaint = remember(car.id, activeSil, revision) {
-                            findGenesisPaint(prefs.getString("paint${car.id}", null) ?: activeSil.defaultPaint)
-                        }
-                        val paintChoices = remember(activeSil, activeYear, showAllPaints) {
-                            if (showAllPaints) GENESIS_PAINTS else activeSil.paintsForYear(activeYear)
-                        }
-
-                        Text("Genesis Model (All 9 GCS Models)", color = Titanium, fontSize = 11.sp)
+                        Text("1   Model and variant", color = Platinum, fontSize = 13.sp)
                         GenesisModelSilhouette.entries.chunked(3).forEach { chunk ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 chunk.forEach { model ->
@@ -316,15 +266,7 @@ internal fun GarageMenu(
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(if (sel) accent else Color(0xFF1A1D22))
                                             .clickable {
-                                                val nextYr = if (activeYear in model.years) activeYear else model.years.last()
-                                                val nextYearPaints = model.paintsForYear(nextYr)
-                                                val nextPaint = if (nextYearPaints.any { it.code == activePaint.code }) activePaint.code else model.defaultPaint
-                                                prefs.edit()
-                                                    .putString("silhouette${car.id}", model.name)
-                                                    .putInt("year${car.id}", nextYr)
-                                                    .putString("paint${car.id}", nextPaint)
-                                                    .apply()
-                                                update()
+                                                draft = draft.chooseModel(model)
                                             }
                                             .padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.Center
@@ -342,100 +284,120 @@ internal fun GarageMenu(
                             }
                         }
 
-                        // Model Year chips
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            activeSil.years.forEach { yr ->
-                                val sel = yr == activeYear
-                                Box(
-                                    modifier = Modifier
-                                        .height(26.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (sel) accent else Color(0xFF181B20))
-                                        .clickable {
-                                            val nextPaints = activeSil.paintsForYear(yr)
-                                            val edit = prefs.edit().putInt("year${car.id}", yr)
-                                            if (!showAllPaints && nextPaints.none { it.code == activePaint.code } && nextPaints.isNotEmpty()) {
-                                                edit.putString("paint${car.id}", nextPaints.first().code)
-                                            }
-                                            edit.apply()
-                                            update()
-                                        }
-                                        .padding(horizontal = 9.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        yr.toString(),
-                                        color = if (sel) appearance.accentForeground else Silver,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                }
-                            }
-                        }
-
-                        // Exterior Paint Swatches (all supported factory Genesis paints)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "${activePaint.name} · ${activePaint.finish}",
-                                color = Platinum,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                if (showAllPaints) "Year colors" else "All 22",
-                                color = accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(TrackRadius)
-                                    .clickable { showAllPaints = !showAllPaints }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        paintChoices.chunked(6).forEach { swatchRow ->
+                        if (activeSil != null) {
+                            Text("2   Model year", color = Platinum, fontSize = 13.sp)
                             Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                swatchRow.forEach { paint ->
-                                    val sel = paint.code == activePaint.code
+                                activeSil.years.forEach { yr ->
+                                    val sel = yr == activeYear
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(paint.composeColor)
-                                            .border(
-                                                width = if (sel) 2.5.dp else 1.dp,
-                                                color = if (sel) accent else Color.White.copy(alpha = 0.24f),
-                                                shape = CircleShape
-                                            )
+                                            .height(26.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (sel) accent else Color(0xFF181B20))
                                             .clickable {
-                                                prefs.edit().putString("paint${car.id}", paint.code).apply()
-                                                update()
+                                                draft = draft.chooseYear(yr)
                                             }
+                                            .padding(horizontal = 9.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            yr.toString(),
+                                            color = if (sel) appearance.accentForeground else Silver,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (activeYear != null) {
+                                val paintChoices = if (showAllPaints) GENESIS_PAINTS else activeSil.paintsForYear(activeYear)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        activePaint?.let { "${it.name} · ${it.finish}" } ?: "3   Exterior paint",
+                                        color = Platinum,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    Text(
+                                        if (showAllPaints) "Year colors" else "All ${GENESIS_PAINTS.size}",
+                                        color = accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(TrackRadius)
+                                            .clickable { showAllPaints = !showAllPaints }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                paintChoices.chunked(6).forEach { swatchRow ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        swatchRow.forEach { paint ->
+                                            val sel = paint.code == activePaint?.code
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(paint.composeColor)
+                                                    .border(
+                                                        width = if (sel) 2.5.dp else 1.dp,
+                                                        color = if (sel) accent else Color.White.copy(alpha = 0.24f),
+                                                        shape = CircleShape
+                                                    )
+                                                    .semantics { contentDescription = paint.name }
+                                                    .clickable { draft = draft.copy(paint = paint) }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (activePaint != null) {
+                                    Image(
+                                        painter = remember(activeSil, activePaint) {
+                                            renderPaintedSilhouette(context.applicationContext, activeSil, activePaint)
+                                        },
+                                        contentDescription = "$activeYear ${activeSil.displayLabel} in ${activePaint.name}",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth().height(104.dp)
+                                    )
+                                    Text("$activeYear ${activeSil.displayLabel} · ${activePaint.name}", color = Platinum)
+                                    if (prefs.contains("art${car.id}")) Text("Your custom image overrides this preview.")
+                                    Button(onClick = {
+                                        prefs.edit()
+                                            .putString("silhouette${car.id}", activeSil.name)
+                                            .putInt("year${car.id}", activeYear)
+                                            .putString("paint${car.id}", activePaint.code)
+                                            .putString("nick${car.id}", nickname.trim())
+                                            .remove("skipSetup${car.id}")
+                                            .apply()
+                                        update()
+                                        if (setup && rows.any { !book.hidden(it.id) && !book.appearance(it.id).complete })
+                                            selected = null
+                                        else close()
+                                    }, modifier = Modifier.fillMaxWidth()) { Text("Save vehicle") }
                                 }
                             }
                         }
+                        HorizontalDivider()
+                        Text("Garage options · changes apply immediately", color = Titanium, fontSize = 11.sp)
                         option("Choose vehicle image") { picker.launch(arrayOf("image/*")) }
                         if (artError) Text("Image unavailable. Try a local image.")
                         if (prefs.contains("art${car.id}")) option("Reset image") {
                             prefs.edit().remove("art${car.id}").apply(); update()
-                        }
-                        option("Save nickname") {
-                            prefs.edit().putString("nick${car.id}", nickname.trim()).apply(); update(); close()
                         }
                         option("Use as default vehicle") {
                             prefs.edit().putString("default", car.id).apply()
@@ -464,10 +426,12 @@ internal fun GarageMenu(
                         option("Remove from Garage") { screen = "Remove vehicle?" }
                     }
                     else -> {
+                        Text("Choose a vehicle by the last four digits of its VIN.")
                         rows.filterNot { book.hidden(it.id) }.forEach { item ->
                             val odoText = (book.odometer(item.id) ?: item.odometerMiles)?.let { " · ${units.formatOdometer(it)}" }.orEmpty()
                             val defaultTag = if (prefs.getString("default", null) == item.id) " · Default" else ""
-                            option(book.name(item) + odoText + defaultTag) {
+                            val action = if (book.appearance(item.id).complete) "Edit ${book.name(item)}" else "Set up vehicle"
+                            option("${book.vinLabel(item)} · $action" + odoText + defaultTag) {
                                 selected = item
                                 nickname = prefs.getString("nick${item.id}", "").orEmpty()
                             }
