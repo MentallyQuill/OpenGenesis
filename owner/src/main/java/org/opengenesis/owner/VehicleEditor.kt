@@ -25,7 +25,9 @@ private enum class ProfileStep(val title: String) {
 }
 
 private fun blankProfile(make: String = "") =
-    CustomProfile(make, "", 0, "", "", Drive.UNKNOWN, "Unknown", "Unknown", "")
+    CustomProfile(make, "", 0, "", "", Drive.UNKNOWN, "Absent", "Absent", "",
+        rearSeats = "Absent", steering = "Absent", mirrors = "Absent", charging = "Absent",
+        limits = "Absent", locks = "Absent", camera = "Absent", location = "Absent")
 
 @Composable
 private fun ProfileChoice(label: String, value: String, choices: List<String>, select: (String) -> Unit) {
@@ -53,10 +55,10 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
     val setup = original?.complete != true
     val catalog = remember { FleetCatalog.load(context.applicationContext) }
     val oldModel = original?.model
-    val initial = original?.equipment ?: if (oldModel != null) blankProfile("Genesis").copy(
+    val initial = (original?.equipment ?: if (oldModel != null) blankProfile("Genesis").copy(
         model = oldModel.displayLabel, year = original.year ?: 0,
         drive = if (oldModel.isEvDefault) Drive.EV else Drive.GAS
-    ) else blankProfile()
+    ) else blankProfile()).normalizedEquipment()
     var profile by remember(id) { mutableStateOf(initial) }
     var model by remember(id) { mutableStateOf(oldModel) }
     var paint by remember(id) { mutableStateOf(original?.paint) }
@@ -103,7 +105,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             }
             editor.putString("art$id", uri)
         }
-        val details = p.copy(model = p.model.trim(), trim = p.trim.trim(), pack = p.pack.trim())
+        val details = p.copy(model = p.model.trim(), trim = p.trim.trim(), pack = p.pack.trim()).normalizedEquipment()
         if (sil == null) editor.putString("custom$id", details.json()).remove("equipment$id")
             .remove("silhouette$id").remove("year$id").remove("paint$id")
         else editor.remove("custom$id").putString("equipment$id", details.json())
@@ -196,7 +198,9 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                         ProfileStep.FEATURES -> {
                             Text("Leave uncertain items as Unknown. Installed equipment cannot enable unsupported commands.", color = Silver)
                             @Composable fun feature(label: String, value: String, change: (String) -> CustomProfile) {
-                                ProfileChoice(label, value, listOf("Unknown", "Installed", "Absent")) { profile = change(it) }
+                                ProfileChoice(label, equipmentLabel(value), listOf("Equipped", "Unequipped")) {
+                                    profile = change(equipmentValue(it))
+                                }
                             }
                             feature("Automatic climate", p.climate) { p.copy(climate = it) }
                             if (p.climate != "Absent") {

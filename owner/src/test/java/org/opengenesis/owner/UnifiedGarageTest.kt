@@ -123,4 +123,21 @@ class UnifiedGarageTest {
             charging = "Installed", limits = "Installed", locks = "Installed")
         assertEquals(unsupported, unsupported.restrict(installed))
     }
+
+    @Test fun equipmentChoicesHaveTwoLabelsAndNormalizeLegacyValues() {
+        assertEquals("Equipped", equipmentLabel("Unknown"))
+        assertEquals("Equipped", equipmentLabel("Installed"))
+        assertEquals("Unequipped", equipmentLabel("Absent"))
+        assertEquals("Unequipped", equipmentLabel("Unequipped"))
+        assertEquals("Installed", equipmentValue("Equipped"))
+        assertEquals("Absent", equipmentValue("Unequipped"))
+        val legacy = sample.copy(seats = "Unknown", climate = "Unknown", rearSeats = "Unknown",
+            steering = "Unknown", mirrors = "Unknown", charging = "Unknown", limits = "Unknown",
+            locks = "Unknown", camera = "Unknown", location = "Unknown")
+        val normalized = legacy.normalizedEquipment()
+        assertEquals("Installed", normalized.seats)
+        assertEquals("Installed", normalized.climate)
+        assertEquals("Installed", normalized.rearSeats)
+        assertEquals("Installed", normalized.location)
+    }
 }

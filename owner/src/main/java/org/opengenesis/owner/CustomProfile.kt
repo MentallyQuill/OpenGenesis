@@ -41,6 +41,24 @@ internal data class CustomProfile(
     }
 }
 
+internal fun equipmentLabel(value: String) =
+    if (value == "Absent" || value == "Unequipped") "Unequipped" else "Equipped"
+
+internal fun equipmentValue(label: String) = if (label == "Unequipped") "Absent" else "Installed"
+
+internal fun CustomProfile.normalizedEquipment() = copy(
+    seats = equipmentValue(equipmentLabel(seats)),
+    climate = equipmentValue(equipmentLabel(climate)),
+    rearSeats = equipmentValue(equipmentLabel(rearSeats)),
+    steering = equipmentValue(equipmentLabel(steering)),
+    mirrors = equipmentValue(equipmentLabel(mirrors)),
+    charging = equipmentValue(equipmentLabel(charging)),
+    limits = equipmentValue(equipmentLabel(limits)),
+    locks = equipmentValue(equipmentLabel(locks)),
+    camera = equipmentValue(equipmentLabel(camera)),
+    location = equipmentValue(equipmentLabel(location))
+)
+
 internal fun CustomProfile.allowsSeat(index: Int) = climate != "Absent" && (if (index < 2) seats else rearSeats) != "Absent"
 
 internal fun CustomProfile.filterSeatCodes(codes: String) =
