@@ -43,7 +43,7 @@ Jump straight to step-by-step instructions for common tasks:
 7. **[Vehicle Reports, Location, and Cameras](user-manual/07-vehicle-reports-location-and-cameras.md)** — **Vehicle Status** diagram (tires, openings, 12V, key fob, fluids), authenticated 3D **LOCATION** compass & Maps handoff, and **Surround View** 360° camera capture, dewarp, zoom, and privacy.
 8. **[Garage and Personalization](user-manual/08-garage-and-personalization.md)** — Switching vehicles in **MY GARAGE**, nicknames, model silhouettes, factory paints, custom images, **Appearance**, **Screen transitions**, **Home Controls**, **Units & Region**, and per-vehicle vs. app-wide settings.
 9. **[Schedules, Reminders, and Widgets](user-manual/09-schedules-reminders-and-widgets.md)** — **Pre-Warm** timers and weekly schedules, **Notifications & Guards** (Walk-Away, Evening Plug-In, 12V, TPMS, fluids/fob), Android battery & Bluetooth settings, and `4×2`, `2×2`, and `2×1` home-screen widgets.
-10. **[Updates, Account, and Privacy](user-manual/10-updates-account-and-privacy.md)** — Manual GitHub update checks, on-device storage and network boundaries, **Lock app** vs. **Sign out**, and transferring safely to a new phone.
+10. **[Updates, Account, and Privacy](user-manual/10-updates-account-and-privacy.md)** — Update notifications and manual GitHub checks, on-device storage and network boundaries, **Lock app** vs. **Sign out**, and transferring safely to a new phone.
 11. **[Troubleshooting and Reference](user-manual/11-troubleshooting-and-reference.md)** — Symptom-by-symptom recovery, glossary, icon key, FAQ, and a sanitized bug-report template.
 
 ---

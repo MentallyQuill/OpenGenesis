@@ -25,7 +25,7 @@ Surround View can request a new camera image or retrieve a previous capture from
 
 Each vehicle has its own local efficiency history of up to 400 readings. Readings can include time, odometer, energy level, estimated range, charging, plug and climate status. Clearing history removes the readings and your edits while keeping the capacity setting. Removing a vehicle clears its efficiency data and capacity. Signing out clears them for all registered vehicles.
 
-When you check for updates, the app requests the latest public release from GitHub. The request includes the installed app version. It does not send your vehicle readings or Genesis credentials. Downloads open in your browser.
+By default, OpenGenesis checks GitHub for the latest public release each afternoon. Turn off **Automatic update checks** in Settings to contact GitHub for updates only when you check manually. Turning off **Update notifications** alone keeps the in-app indicator and automatic checks. The request includes the installed app version. It does not send your vehicle readings or Genesis credentials. Downloads open in your browser.
 
 ## Removing access
 

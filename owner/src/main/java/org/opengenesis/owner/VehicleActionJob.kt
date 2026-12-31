@@ -77,6 +77,7 @@ class VehicleActionJob : JobService() {
         // JobService callbacks and garage changes run on the main thread. Only the
         // atomic flag crosses into the blocking Python transport on an IO thread.
         private val active = mutableSetOf<Work>()
+        internal fun hasActiveWork() = active.isNotEmpty()
 
         internal fun stopForVehicle(key: String) {
             active.filter { it.vehicle == key }.forEach { it.stopped.set(true) }

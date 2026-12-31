@@ -17,6 +17,8 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
+internal const val CURRENT_CLIMATE_TIMER_ID = "__current_climate__"
+
 internal data class ClimateSessionState(
     val confirmedAtMs: Long,
     val temperature: Int = 72,
@@ -207,38 +209,47 @@ internal class PreWarmStore(private val context: Context) {
         PreWarmScheduler.syncAll(context)
     }
 
-    fun matchesTimer(target: Long, preset: String): Boolean =
-        target > 0 && prefs.getLong(KEY_TIMER_TARGET, 0L) == target &&
-            prefs.getString(KEY_TIMER_PRESET, null) == preset
-
-    fun loadTimer(): CountdownTimer? {
+    // UI reads must not consume a due timer while its broadcast is in flight.
+    fun loadTimer(includeExpired: Boolean = false): CountdownTimer? = synchronized(timerLock) {
         val target = prefs.getLong(KEY_TIMER_TARGET, 0L)
         if (target <= 0L) return null
+        val climate = prefs.getString(KEY_TIMER_CLIMATE, null)?.let {
+            Climate.restore(it, List(4) { listOf(6, 7, 8) })
+        }
         val timer = CountdownTimer(
             targetEpochMs = target,
             durationMinutes = prefs.getInt(KEY_TIMER_MINS, 30),
-            presetId = prefs.getString(KEY_TIMER_PRESET, "warmup") ?: "warmup"
+            presetId = prefs.getString(KEY_TIMER_PRESET, "warmup") ?: "warmup",
+            climate = climate
         )
-        return if (timer.isActiveAt(Instant.now())) timer else {
-            clearTimer()
-            null
-        }
+        timer.takeIf { includeExpired || it.isActiveAt(Instant.now()) }
     }
 
-    fun saveTimer(timer: CountdownTimer) {
-        prefs.edit()
+    fun consumeTimer(target: Long, preset: String): CountdownTimer? = synchronized(timerLock) {
+        val timer = loadTimer(includeExpired = true) ?: return null
+        if (!timer.matchesAlarm(target, preset)) return null
+        clearTimer()
+        timer
+    }
+
+    fun saveTimer(timer: CountdownTimer) = synchronized(timerLock) {
+        val editor = prefs.edit()
             .putLong(KEY_TIMER_TARGET, timer.targetEpochMs)
             .putInt(KEY_TIMER_MINS, timer.durationMinutes)
             .putString(KEY_TIMER_PRESET, timer.presetId)
-            .apply()
+        val climate = timer.climate
+        if (climate != null) editor.putString(KEY_TIMER_CLIMATE, climate.encode())
+        else editor.remove(KEY_TIMER_CLIMATE)
+        editor.apply()
         PreWarmScheduler.syncAll(context)
     }
 
-    fun clearTimer() {
+    fun clearTimer() = synchronized(timerLock) {
         prefs.edit()
             .remove(KEY_TIMER_TARGET)
             .remove(KEY_TIMER_MINS)
             .remove(KEY_TIMER_PRESET)
+            .remove(KEY_TIMER_CLIMATE)
             .apply()
         PreWarmScheduler.cancelTimer(context)
     }
@@ -372,12 +383,14 @@ internal class PreWarmStore(private val context: Context) {
     fun markFluidsFobAlertNow() { prefs.edit().putLong(KEY_LAST_FLUIDS_FOB_ALERT, System.currentTimeMillis()).apply() }
 
     companion object {
+        private val timerLock = Any()
         private const val KEY_PRESETS = "presets_v1"
         private const val KEY_HOME_PRESET_SLOTS = "home_preset_slots_v1"
         private const val KEY_SCHEDULES = "schedules_v1"
         private const val KEY_TIMER_TARGET = "timer_target"
         private const val KEY_TIMER_MINS = "timer_mins"
         private const val KEY_TIMER_PRESET = "timer_preset"
+        private const val KEY_TIMER_CLIMATE = "timer_climate"
         private const val KEY_CLIMATE_SESSION = "climate_session_v1"
         private const val KEY_BOOST_ACTIVE = "boost_active"
         private const val KEY_BOOST_AC = "boost_ac"
@@ -666,11 +679,12 @@ internal object PreWarmScheduler {
         val am = alarmManager(context)
         val now = ZonedDateTime.now()
 
-        val timer = store.loadTimer()
-        if (timer != null && timer.isActiveAt(now.toInstant())) {
-            armAlarm(am, timer.targetEpochMs, timerIntent(context, timer.presetId, timer.targetEpochMs))
-        } else {
-            cancelTimer(context)
+        val timer = store.loadTimer(includeExpired = true)
+        when {
+            timer == null -> cancelTimer(context)
+            timer.isActiveAt(now.toInstant()) ->
+                armAlarm(am, timer.targetEpochMs, timerIntent(context, timer.presetId, timer.targetEpochMs))
+            // Leave a due alarm intact until the receiver validates and consumes it.
         }
 
         for (sched in store.loadSchedules()) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.1) — Android preview
+
+- Expanded My Garage with custom vehicle profiles, transparent Hyundai and Kia artwork, and custom paint. Fixed profile persistence, trim lookup, vehicle switching and GV70 artwork caching.
+- Added delayed starts to Cabin Climate. The timer saves the selected settings independently of the runtime.
+- Added optional afternoon checks for stable releases, a Settings indicator and silent update notifications. Both automatic checks and notifications default to on.
+
 ## [0.8.2-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.2-alpha.1) — Preview
 
 - Choose a vehicle by VIN ending and save its model, year, paint and optional nickname in My Garage. Incomplete profiles use a neutral garage icon on the dashboard and widgets.

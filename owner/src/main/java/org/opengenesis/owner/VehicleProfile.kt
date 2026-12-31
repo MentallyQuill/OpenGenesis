@@ -175,6 +175,14 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
                         updateDashboard = { dashboard = it }, onSavePresets = { presets = it },
                         onSaveHomePresetSlots = { slots = it }, onSaveSchedules = { schedules = it },
                         onStartTimer = { minutes, id -> timer = CountdownTimer(System.currentTimeMillis() + minutes * 60000L, minutes, id) },
+                        onStartClimateTimer = { minutes, climate ->
+                            timer = CountdownTimer(
+                                System.currentTimeMillis() + minutes * 60000L,
+                                minutes,
+                                CURRENT_CLIMATE_TIMER_ID,
+                                climate
+                            )
+                        },
                         onCancelTimer = { timer = null }, onUpdatePrefs = { prefs = it },
                         onRequestLocationPermission = ::unavailable, onRequestBluetoothPermission = ::unavailable,
                         onRefresh = { _, _ -> unavailable() }, onConfirmCommand = { _, _ -> unavailable() },

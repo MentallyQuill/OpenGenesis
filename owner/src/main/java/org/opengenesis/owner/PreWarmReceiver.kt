@@ -13,6 +13,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+import org.opengenesis.core.ClimatePreset
 import org.opengenesis.core.OwnerAccess
 import org.opengenesis.core.openWindowFlags
 import org.opengenesis.core.OwnerAccess.Source
@@ -26,6 +27,7 @@ class PreWarmReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
+            ReleaseUpdates.schedule(context, replace = true)
             book.keys().forEach { PreWarmScheduler.syncAll(CarContext(context, it)) }
             WidgetUpdater.refreshAll(context)
             return
@@ -319,9 +321,8 @@ class PreWarmReceiver : BroadcastReceiver() {
         val scheduleId = intent.getStringExtra(PreWarmScheduler.EXTRA_ID)
         if (expectedMs <= 0L || expectedMs > System.currentTimeMillis()) return
 
-        if (action == PreWarmScheduler.ACTION_TIMER) {
-            if (!store.matchesTimer(expectedMs, presetId)) return
-            store.clearTimer()
+        val timer = if (action == PreWarmScheduler.ACTION_TIMER) {
+            store.consumeTimer(expectedMs, presetId) ?: return
         } else {
             if (scheduleId == null) return
             val schedules = store.loadSchedules()
@@ -331,6 +332,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                 if (s.id == scheduleId && s.days.isEmpty()) s.copy(enabled = false) else s
             }
             store.saveSchedules(updated)
+            null
         }
 
         if (System.currentTimeMillis() - expectedMs > 15 * 60_000L) {
@@ -340,7 +342,11 @@ class PreWarmReceiver : BroadcastReceiver() {
             return
         }
 
-        val preset = store.loadPresets().firstOrNull { it.id == presetId }
+        val preset = if (timer != null && presetId == CURRENT_CLIMATE_TIMER_ID) {
+            timer.climate?.let { ClimatePreset(presetId, "Current climate", it) }
+        } else {
+            store.loadPresets().firstOrNull { it.id == presetId }
+        }
         if (preset == null) {
             if (prefs.scheduleAlerts) {
                 PreWarmNotifications.post(context, "Pre-Warm skipped", "The selected preset no longer exists.")

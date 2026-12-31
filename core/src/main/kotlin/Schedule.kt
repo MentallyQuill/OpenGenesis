@@ -104,12 +104,16 @@ data class WeeklySchedule(
 data class CountdownTimer(
     val targetEpochMs: Long,
     val durationMinutes: Int,
-    val presetId: String
+    val presetId: String,
+    val climate: Climate? = null
 ) {
     fun remainingMinutes(now: Instant): Int {
-        val secs = (targetEpochMs - now.toEpochMilli()) / 1000L
-        return if (secs <= 0L) 0 else ((secs + 59L) / 60L).toInt()
+        val remaining = targetEpochMs - now.toEpochMilli()
+        return if (remaining <= 0L) 0 else ((remaining + 59_999L) / 60_000L).toInt()
     }
+
+    fun matchesAlarm(target: Long, preset: String): Boolean =
+        target > 0 && targetEpochMs == target && presetId == preset
 
     fun isActiveAt(now: Instant): Boolean = targetEpochMs > now.toEpochMilli()
 }

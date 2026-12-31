@@ -404,7 +404,6 @@ internal fun GarageMenu(
                                             onRevert = { draft = draft.copy(paint = originalPaint) }
                                         )
                                         paintPicker = request
-                                        request.onPreview(initialArgb)
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Custom color…", color = accent) }
@@ -427,6 +426,7 @@ internal fun GarageMenu(
                                     Button(enabled = !conflict, onClick = {
                                         if (draft.conflictsWith(book.enrolledEv(car.id))) return@Button
                                         prefs.edit()
+                                            .remove("custom${car.id}")
                                             .putString("silhouette${car.id}", activeSil.name)
                                             .putInt("year${car.id}", activeYear)
                                             .putString("paint${car.id}", activePaint.code)
