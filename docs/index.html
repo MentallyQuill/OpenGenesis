@@ -579,6 +579,25 @@
     body.demo-site > div > div:nth-child(2) > div:first-child > div:first-child,
     body.demo-site > div > div:nth-child(2) > div:first-child > div:last-child { display:none !important; }
     body.demo-site #live-phone { margin:0 auto; }
+    body.demo-site .demo-choice{display:none!important}
+    body.demo-site > div > div:nth-child(2) > div:first-child > div:not(#live-phone){display:none!important}
+    .vin-garage{color:#eef1f5;gap:14px}
+    .vin-garage h1{font-size:22px;font-weight:550;letter-spacing:-.4px}
+    .vin-garage h3{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#b8bec8;font-weight:600;margin-top:8px}
+    .vin-garage p{color:#aab2bf;font-size:13px;line-height:1.5}
+    .vin-card{padding:18px 14px;display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center;text-align:left;border-radius:14px}
+    .vin-card small{margin:4px 0}
+    .vin-card em,.vin-link,.vin-key{font-style:normal;color:var(--accent,#dfbe94);font-size:14px}
+    .vin-key{border-radius:50%;border:1px solid #d4b48355;display:grid;place-items:center;height:42px}
+    .vin-link{border-top:1px solid #ffffff22;padding:14px 0;text-align:left}
+    .vin-progress{height:3px;background:linear-gradient(to right,var(--accent,#dfbe94) var(--progress),#343a42 var(--progress))}
+    .vin-fields{display:grid;gap:10px}
+    .vin-fields .garage-pair{min-width:0}
+    .garage-ui .equipment-row{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#e1e5e9;font-size:14px}
+    .garage-ui .equipment-row select{width:46%;margin:0}
+    .garage-options label:has([data-alias]){display:block}
+    .garage-options input[data-alias]{position:static;opacity:1;cursor:text}
+    @media(max-width:480px){body.demo-site #live-phone{height:calc(100dvh - 44px)}}
   </style>
 
 
@@ -1158,7 +1177,7 @@
       fleetPaintCache.set(cacheKey, url);
       return url;
     }
-    function initFleetRenderer() { visibleVehicles().filter(carIsFleet).forEach(v=>ensureFleetBody(v.fleetId)); }
+    function initFleetRenderer() { readyCars().filter(carIsFleet).forEach(v=>ensureFleetBody(v.fleetId)); }
 
     function renderAppIconSvg(conceptId, opts = {}) {
       const {
@@ -1271,13 +1290,13 @@
       const drive = v.drive || "ALL";
       return FLEET_PAINTS[`${model.id}|${v.year}|${drive}`] || FLEET_PAINTS[`${model.id}|${v.year}|ALL`] || [];
     }
-    function carMake(v) { return v.other ? "Other" : carIsFleet(v) ? fleetModel(v)?.make || "Unknown" : "Genesis"; }
+    function carMake(v) { return v.make || (v.other ? "Unknown" : carIsFleet(v) ? fleetModel(v)?.make || "Unknown" : "Genesis"); }
     function carService(v) { return v.linkedService || (v.other ? "Local profile" : carIsFleet(v) ? (carMake(v) === "Kia" ? "Kia Connect" : "Hyundai Bluelink") : "Genesis Connected Services"); }
-    function carAccount(v) { return v.account || "Primary"; }
+    function carAccount(v) { return accountName(v); }
     function paintChoiceInfo(v, code) { return carIsFleet(v) ? paintInfo({ ...v, paintCode: code }) : PAINTS[code]; }
 
     function carCatalogEntry(v) {
-      if(v.other)return {label:garageText(v.otherName)||"Custom model",short:"Other",ev:v.drive==="EV"||v.drive==="PHEV",studioPaint:false,years:{[v.year]:{}}};
+      if(v.other)return {label:garageText(v.otherName)||"Custom model",short:"Custom",ev:v.drive==="EV"||v.drive==="PHEV",studioPaint:false,years:{[v.year]:{}}};
       if (carIsFleet(v)) {
         const model = fleetModel(v), years = {};
         if (model.first > 0) for (let year = model.first; year <= model.last; year++) years[year] = {};
@@ -1286,7 +1305,7 @@
       }
       return US_GENESIS_CATALOG[v.modelFamily] || US_GENESIS_CATALOG.GV70_EV;
     }
-    function carIsEv(v) { return Boolean(carCatalogEntry(v).ev); }
+    function carIsEv(v) { return (!v.pending || !!v.modelFamily || v.other) && Boolean(carCatalogEntry(v).ev); }
     function carSupportsStudioPaint(v) { return Boolean(carCatalogEntry(v).studioPaint); }
     function carYearsList(v) {
       if (carIsFleet(v)) {
@@ -1306,6 +1325,7 @@
       return yr?.colors || entry.previewColors || [];
     }
     function carImageUrl(v) {
+      if(v.pending&&!v.modelFamily&&!v.other)return "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E";
       if(v.photo)return v.photo;
       if(v.other)return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 44'%3E%3Cpath d='M8 35V21L31 18L48 7H80L94 17L112 21V35H8Z' fill='%23373f49'/%3E%3C/svg%3E";
       if (carIsFleet(v)) return getFleetVehicleUrl(v);
@@ -1453,7 +1473,7 @@
       vehicles: [
         {
           id: "gv70_25", modelFamily: "GV70_EV", year: 2025, paintCode: "NCM",
-          nickname: "GV70 EV", vinLast4: "0000", account: "Primary", hidden: false,
+          nickname: "GV70 EV", vinLast4: "0001", account: "Primary", hidden: false,
           soc: 74, range: 178, odometer: 14280, usableKwh: 74.0, parkedKwh30d: 6.8,
           pluggedIn: true, charging: true, locked: true,
           acLimit: 80, dcLimit: 90, temp: 78, distanceText: "650 ft", dirText: "South"
@@ -1567,9 +1587,9 @@
     };
 
     function visibleVehicles() { return state.vehicles.filter(v => !v.hidden); }
-    function activeCar() { const vis = visibleVehicles(); return vis.find(v => v.id === state.activeVehicleId) || vis[0] || state.vehicles[0]; }
+    function activeCar() { const vis = readyCars(); return vis.find(v => v.id === state.activeVehicleId) || vis[0] || visibleVehicles()[0] || state.vehicles[0] || {pending:true}; }
     function editCar() { if(draftVehicle)return draftVehicle; const vis = visibleVehicles(); return vis.find(v => v.id === state.editVehicleId) || activeCar(); }
-    function carShortName(car) { return (car.nickname && car.nickname.trim()) ? garageText(car.nickname.trim()) : carModelTitle(car); }
+    function carShortName(car) { if(car.pending)return "VIN •••• "+car.vinLast4;return (car.nickname && car.nickname.trim()) ? garageText(car.nickname.trim()) : carModelTitle(car); }
     function carDisplayName(car) { return carShortName(car); }
     function widgetBindingLabel(k) {
       const b = state.widgets[k];
@@ -2027,7 +2047,7 @@
     }
 
     function renderGarageDropdownCard() {
-      const cars = visibleVehicles();
+      const cars = readyCars();
       const cur = activeCar();
       return `
         <div class="dd-enter lux-card rounded-[14px] overflow-hidden shadow-2xl">
@@ -2063,12 +2083,7 @@
             }).join("")}
           </div>
           <div class="flex items-center justify-between px-4 py-2.5" style="border-top:1px solid rgba(212,180,131,0.10);">
-            <button data-nav="garage_add" data-garage-origin="home" class="pressable text-[13px] font-semibold inline-flex items-center gap-1" style="color:${C.accent};">
-              ${I.plus(13)}<span>Add Vehicle</span>
-            </button>
-            <button data-nav="garage_manage" data-garage-origin="home" class="pressable text-[13px] font-medium" style="color:#C2C7CD;">
-              Manage
-            </button>
+            <button data-nav="garage_manage" data-garage-origin="home" class="pressable w-full py-2 text-sm text-left" style="color:${C.accent}">Manage garage ${visibleVehicles().length>cars.length?' · '+(visibleVehicles().length-cars.length)+' new':''}</button>
           </div>
         </div>`;
     }
@@ -2077,9 +2092,10 @@
 
     function effectiveHomeControls(car = activeCar()) {
       const isEv = carIsEv(car);
-      const filtered = state.homeControls.filter(id => HOME_CONTROL_CATALOG[id] && (!HOME_CONTROL_CATALOG[id].evOnly || isEv) && (id !== "climate" || car.climate !== "Absent"));
-      const fallback = ["lock", "unlock", "climate"].filter(id => id !== "climate" || car.climate !== "Absent");
-      return filtered.length ? filtered.slice(0, 5) : fallback;
+      const allowed=id=>HOME_CONTROL_CATALOG[id]&&(!HOME_CONTROL_CATALOG[id].evOnly||isEv&&car.chargingControl!=="Absent")
+        &&(id!=="climate"||car.climate!=="Absent")&&(!["lock","unlock"].includes(id)||car.locks!=="Absent");
+      const filtered=state.homeControls.filter(allowed);
+      return filtered.length ? filtered.slice(0,5) : ["lock","unlock","climate"].filter(allowed);
     }
 
     function homeControlsSummaryText(car = activeCar()) {
@@ -2337,6 +2353,8 @@
 
     function renderHomeScreen() {
       const car = activeCar();
+      if(car.pending)return `<div class="garage-ui vin-garage"><h1>Vehicle information</h1><p>${vinInfo(car)} · ${accountName(car)}</p>
+        <p>Set up this VIN to customize your dashboard.</p><button class="vin-link" data-nav="garage_manage">My Garage ›</button></div>`;
       const h = getHealthData();
       const tone = energyTone(car);
       const on = isClimateOn();
@@ -2361,7 +2379,7 @@
                 <span class="text-base font-medium" style="color:#F2F4F6;">${carDisplayName(car)}</span>
                 <span style="color:${state.homeDropdownOpen ? C.accent : '#858B92'};display:inline-flex;transition:transform 160ms ease;transform:rotate(${state.homeDropdownOpen ? '180deg' : '0deg'});">${I.downChevron(13)}</span>
               </div>
-              <div class="text-xs tnum" style="color:#858B92;">Now · Live</div>
+              <div class="text-xs tnum" style="color:#858B92;">${driveLabels[car.drive]||"Vehicle"} · Sample data</div>
             </button>
             <div class="flex items-center gap-0.5">
               <button data-act="sync" class="hdr-icon pressable" title="Live sync">${I.sync(state.syncSpinning)}</button>
@@ -2370,7 +2388,7 @@
           </div>
 
           <!-- Battery / Fuel + Twin Parallel Lines (Progressive Accent Escalation) -->
-          <div data-nav="${carIsFleet(car) && (car.drive === 'HEV' || car.drive === 'PHEV') ? 'hybrid' : (carIsEv(car) ? 'charging' : 'efficiency')}" class="tap-hotspot space-y-1.5 cursor-pointer py-0.5 -mx-1 px-1" title="${carIsFleet(car) && (car.drive === 'HEV' || car.drive === 'PHEV') ? 'Open Hybrid Energy' : (carIsEv(car) ? 'Open Charging & Efficiency' : 'Open Fuel & Efficiency')}">
+          <div data-nav="${(car.drive === 'HEV' || car.drive === 'PHEV') ? 'hybrid' : (carIsEv(car) && car.chargingControl!=='Absent' ? 'charging' : 'efficiency')}" class="tap-hotspot space-y-1.5 cursor-pointer py-0.5 -mx-1 px-1" title="${(car.drive === 'HEV' || car.drive === 'PHEV') ? 'Open Hybrid Energy' : (carIsEv(car) && car.chargingControl!=='Absent' ? 'Open Charging & Efficiency' : 'Open Fuel & Efficiency')}">
             <div class="flex items-end justify-between">
               <div class="flex items-baseline gap-1.5">
                 <span class="text-[38px] leading-none font-semibold tnum" style="color:${tone.numColor};">${distVal(car.range)}</span>
@@ -2433,6 +2451,7 @@
           <!-- Modular Primary Controls (1-5 auto-resizing · Hold any tile to customize) -->
           ${renderHomeControlRow(effectiveHomeControls(car))}
 
+          ${car.climate!=="Absent" ? `
           <!-- Compact Temperature Strip -->
           <div class="lux-card rounded-[11px] px-3 py-2 flex items-center justify-between">
             <div class="flex items-center gap-2">
@@ -2450,8 +2469,12 @@
                 : ''}
             </div>
             <button data-nav="climate" class="pressable flex items-center gap-2 pl-2 pr-0.5 py-1.5 rounded-[6px]" title="Open Cabin Climate">
+          ${car.mirrors!=="Absent" ? `
               <span style="color:${state.climateOpts.rearDefrost ? C.accent : '#454B53'};">${I.rearDefrost(15)}</span>
+          ${car.steering!=="Absent" ? `
+          `:''}
               <span style="color:${state.climateOpts.steeringWheel ? C.accent : '#454B53'};">${I.wheelHeat(15)}</span>
+          `:''}
               <span style="color:#858B92;">${I.chevron}</span>
             </button>
           </div>
@@ -2479,6 +2502,7 @@
             </div>
             <span style="color:#858B92;">${I.chevron}</span>
           </button>
+          `:''}
 
           ${state.homeDropdownOpen ? `
             <div data-act="close-garage-dd" class="backdrop-in absolute inset-0 z-20" style="background:rgba(6,7,9,0.68);">
@@ -2559,6 +2583,7 @@
             </div>
           </div>
 
+          ${car.limits!=="Absent" ? `
           <!-- Unified Charging & Mirrored Twin-Line Target Gauge (Upper = AC, Lower = DC) -->
           <div class="space-y-2 pt-1">
             <div class="flex items-center justify-between px-0.5">
@@ -2620,6 +2645,7 @@
             </div>
             <span class="lux-pill ${state.tripBoost ? 'is-champagne' : ''} h-7 px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center justify-center leading-none" style="color:${state.tripBoost ? 'var(--accent-fg)' : '#C2C7CD'};">${state.tripBoost ? 'Active' : 'Boost'}</span>
           </button>
+          `:''}
 
           <div class="grid grid-cols-3 gap-2">
             <div class="lux-card rounded-[9px] px-3 py-2"><div class="text-[11px] uppercase" style="color:#858B92;">Level 2</div><div id="chg-l2-min" class="text-sm font-semibold tnum mt-0.5" style="color:${car.soc >= car.acLimit ? C.accent : '#F2F4F6'};">${car.soc >= car.acLimit ? 'Done' : acRemainMin + ' min'}</div></div>
@@ -2630,10 +2656,12 @@
           <!-- Compact Living Efficiency Card (taps into full scrollable Efficiency page) -->
           ${renderCompactEfficiencyCard(car)}
 
+          ${car.chargingControl!=="Absent" ? `
           <button data-charge="toggle-charge" ${ctaDisabled && state.pendingAction !== 'charge' ? 'disabled' : ''} class="${ctaClass} w-full h-12 text-sm font-semibold ${ctaDisabled ? '' : 'pressable'} flex items-center justify-center gap-2" style="color:${ctaColor};">
             ${limitReached && state.pendingAction !== 'charge' ? `<span style="color:${C.accent};display:inline-flex;">${I.check(14)}</span>` : I.bolt(14)}<span>${state.pendingAction === 'charge' ? (car.charging ? 'Stopping…' : 'Starting…') : (!car.pluggedIn ? 'Plug in to charge' : (car.charging ? 'Stop Charging' : (limitReached ? 'Charge limit reached' : 'Start Charging')))}</span>
             ${state.pendingAction === 'charge' ? pendingSnake(C.accent, 10) : ''}
           </button>
+          `:''}
 
           ${pend ? `
             <div data-charge="cancel-limit" class="backdrop-in absolute inset-0 z-30 flex items-center justify-center px-5" style="background:rgba(6,7,9,0.74);">
@@ -2687,12 +2715,12 @@
             </div>
           </div>
           ${car.range != null ? `<div class="lux-card rounded-[11px] px-3.5 py-3 text-center"><div class="text-[11px] uppercase" style="color:#858B92;">Combined range</div><div class="text-2xl font-semibold tnum mt-1" style="color:#F2F4F6;">${fmtDist(car.range)}</div></div>` : ''}
-          ${plug ? `
+          ${plug && car.chargingControl!=="Absent" ? `
             <div class="lux-card rounded-[11px] p-3.5 space-y-2">
               <div class="text-sm font-medium" style="color:#F2F4F6;">Plug-in charging</div>
               <div class="text-xs" style="color:#858B92;">${car.pluggedIn ? 'Connected · AC and DC targets available' : 'Plug in to charge'}</div>
               <button data-nav="charging" class="lux-btn is-on pressable w-full py-2.5 rounded-[9px] text-xs font-semibold" style="color:${C.accent};">Charging &amp; limits</button>
-            </div>` : `<div class="lux-card rounded-[11px] px-3.5 py-3 text-xs" style="color:#858B92;">Conventional hybrid · plug-in charging controls unavailable</div>`}
+            </div>` : `<div class="lux-card rounded-[11px] px-3.5 py-3 text-xs" style="color:#858B92;">Plug-in charging controls unavailable</div>`}
           <button data-nav="efficiency" class="lux-card pressable w-full py-3 rounded-[10px] text-xs font-medium" style="color:${C.accent};">Fuel efficiency history</button>
         </div>`;
     }
@@ -3037,6 +3065,7 @@
       }
 
       const seatBtn = (idx, label, isRear) => {
+        if(activeCar().climate==="Absent"||activeCar()[isRear?"rearSeats":"seats"]==="Absent")return "";
         const lv = opts.seats[idx];
         const bars = isRear
           ? `<div class="w-7 h-[3px] rounded-sm" style="background:${lv > 0 ? C.accent : '#2C3036'};"></div>`
@@ -3075,14 +3104,18 @@
               ${I.frontDefrost(20)}
               <span class="lbl" style="color:${opts.frontDefrost ? '#F2F4F6' : '#858B92'};">Front</span>
             </button>
+          ${activeCar().climate!=="Absent"&&activeCar().mirrors!=="Absent" ? `
             <button data-climate-opt="rearDefrost" class="lux-btn flat-ctrl pressable ${opts.rearDefrost ? 'is-on' : ''}" style="height:64px;color:${opts.rearDefrost ? C.accent : '#6B717A'};">
               ${I.rearDefrost(20)}
               <span class="lbl" style="color:${opts.rearDefrost ? '#F2F4F6' : '#858B92'};">Rear &amp; Mirrors</span>
             </button>
+          ${activeCar().climate!=="Absent"&&activeCar().steering!=="Absent" ? `
+          `:''}
             <button data-climate-opt="steeringWheel" class="lux-btn flat-ctrl pressable ${opts.steeringWheel ? 'is-on' : ''}" style="height:64px;color:${opts.steeringWheel ? C.accent : '#6B717A'};">
               ${I.wheelHeat(20)}
               <span class="lbl" style="color:${opts.steeringWheel ? '#F2F4F6' : '#858B92'};">Wheel</span>
             </button>
+          `:''}
           </div>
 
           <div class="text-xs uppercase tracking-widest text-gray-400">Climate duration</div>
@@ -3091,6 +3124,7 @@
             <button data-climate-ext="1" class="og-seg-btn pressable h-8 ${opts.extended ? 'is-active' : ''}">20 min · Extended</button>
           </div>
 
+          ${activeCar().climate!=="Absent"&&(activeCar().seats!=="Absent"||activeCar().rearSeats!=="Absent") ? `
           <div class="lux-card rounded-[12px] p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Heated Seats</span>
@@ -3103,6 +3137,7 @@
               ${seatBtn(3, "Rear Right", true)}
             </div>
           </div>
+          `:''}
 
           <div class="text-xs uppercase tracking-widest text-gray-400">Start timer</div>
           ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">Starts in ${Math.ceil(state.prewarm.activeTimer.remainingSec/60)}m · Cancel timer</button>` :
@@ -3200,6 +3235,7 @@
 
           <!-- Relocated Location Section (GPS Compass + Surround View + Dedicated Flash Lights / Horn & Lights) -->
           <div class="space-y-1.5 pt-1">
+          ${activeCar().location!=="Absent" ? `
             <div class="flex items-center justify-between px-0.5">
               <span class="text-[11px] font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Location</span>
               ${state.homeNotice ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium" style="color:${C.accent};">${I.check(11)}<span>${state.homeNotice}</span></span>` : ''}
@@ -3238,7 +3274,9 @@
                 <span style="color:#858B92;">${I.external}</span>
               </div>
             </div>
+          `:''}
 
+          ${activeCar().camera!=="Absent" ? `
             <button data-nav="surround" class="lux-card w-full rounded-[11px] px-3.5 py-2 flex items-center justify-between pressable text-left" style="min-height:42px;">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span style="color:${state.svm.hasSnapshot || state.svm.capturing ? C.accent : '#C2C7CD'};">${I.camera360(16)}</span>
@@ -3251,6 +3289,7 @@
               </div>
               <span style="color:#858B92;">${I.chevron}</span>
             </button>
+          `:''}
 
             <!-- Dedicated Find-My-Car Controls (always accessible even when not pinned to Home) -->
             <div class="grid grid-cols-2 gap-2">
@@ -3390,6 +3429,7 @@
         ticks.push(`<div class="flex flex-col items-center justify-end h-7"><div style="width:${active ? '2.5px' : '1.2px'};height:${active ? '22px' : (major ? '14px' : '8px')};background:${active ? C.accent : (major ? '#5C626B' : '#2C3036')};border-radius:1px;"></div></div>`);
       }
       const seatBtn = (idx, label, isRear) => {
+        if(activeCar().climate==="Absent"||activeCar()[isRear?"rearSeats":"seats"]==="Absent")return "";
         const lv = (p.seats && p.seats[idx]) || 0;
         const bars = isRear
           ? `<div class="w-7 h-[3px] rounded-sm" style="background:${lv > 0 ? C.accent : '#2C3036'};"></div>`
@@ -3463,14 +3503,18 @@
               ${I.frontDefrost(19)}
               <span class="lbl" style="color:${p.frontDefrost ? '#F2F4F6' : '#858B92'};">Front</span>
             </button>
+          ${activeCar().climate!=="Absent"&&activeCar().mirrors!=="Absent" ? `
             <button data-pe-opt="rearDefrost" class="lux-btn flat-ctrl pressable ${p.rearDefrost ? 'is-on' : ''}" style="height:62px;color:${p.rearDefrost ? C.accent : '#6B717A'};">
               ${I.rearDefrost(19)}
               <span class="lbl" style="color:${p.rearDefrost ? '#F2F4F6' : '#858B92'};">Rear &amp; Mirrors</span>
             </button>
+          ${activeCar().climate!=="Absent"&&activeCar().steering!=="Absent" ? `
+          `:''}
             <button data-pe-opt="steeringWheel" class="lux-btn flat-ctrl pressable ${p.steeringWheel ? 'is-on' : ''}" style="height:62px;color:${p.steeringWheel ? C.accent : '#6B717A'};">
               ${I.wheelHeat(19)}
               <span class="lbl" style="color:${p.steeringWheel ? '#F2F4F6' : '#858B92'};">Wheel</span>
             </button>
+          `:''}
           </div>
 
           <div class="og-seg grid-cols-2">
@@ -3478,6 +3522,7 @@
             <button data-pe-ext="1" class="og-seg-btn pressable h-8 ${p.extended ? 'is-active' : ''}">20 min · Extended</button>
           </div>
 
+          ${activeCar().climate!=="Absent"&&(activeCar().seats!=="Absent"||activeCar().rearSeats!=="Absent") ? `
           <div class="lux-card rounded-[12px] p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Heated Seats</span>
@@ -3490,6 +3535,7 @@
               ${seatBtn(3, "Rear Right", true)}
             </div>
           </div>
+          `:''}
 
           <button data-nav="presets" class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
             Save Preset
@@ -4356,7 +4402,7 @@
         </div>`;
     }
 
-    const garageBrands = ["Genesis","Hyundai","Kia","Other"];
+    const garageBrands = ["Genesis","Hyundai","Kia"];
     let draftVehicle = null, brandDrafts = {}, garageMenu = null;
     const garageText = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
     function garageTabs(items, selected, attr) {
@@ -4372,125 +4418,164 @@
       return `<div data-garage-row="${v.id}" class="lux-card garage-item ${activeCar().id===v.id?'is-accent-card':''}">
         <div class="garage-line">
           ${count>1?`<button data-drag="${v.id}" aria-label="Reorder ${name}" title="Drag to reorder or use arrow keys">⠿</button>`:""}
-          <button class="garage-car" data-edit-car="${v.id}" aria-label="Edit ${name}">
+          <button class="garage-car" data-use-car="${v.id}" aria-label="Open ${name}">
             ${v.other && !v.photo?"":`<img src="${carImageUrl(v)}" alt="">`}
             <span><strong>${name}</strong><small>${carMake(v)} · VIN ${v.vinLast4 || '—'}</small>
-              <small>${[def?'Default':'',activeCar().id===v.id?'Active':'',fmtOdo(v.odometer||14280)].filter(Boolean).join(' · ')}</small></span>
+              <small>${[accountName(v),def?'Default':'',activeCar().id===v.id?'Active':'',fmtOdo(v.odometer||14280)].filter(Boolean).join(' · ')}</small></span>
+              <small>${v.trim?garageText(v.trim):""}</small>
           </button>
           <button data-more="${v.id}" aria-label="Options for ${name}" aria-expanded="${open}">•••</button>
         </div>
         ${open?`<div class="garage-options">
           <small>${carService(v)} · ${carAccount(v)}</small>
-          ${!def?'<button data-act="set-default">Set as default</button>':''}
-          <label>Choose vehicle image<input type="file" accept="image/png,image/jpeg,image/webp" data-photo></label>
-          ${v.photo?'<button data-reset-photo>Reset image</button>':''}
+          <button data-edit-car="${v.id}">Edit vehicle</button>
+          ${!def && count>1?'<button data-act="set-default">Set as default</button>':''}
+
           <details><summary>Assign widgets</summary>
           ${Object.keys(state.widgets).map(k=>`<button data-widget-pin="${k}">${k.slice(1).replace('x','×')} · ${state.widgets[k]===v.id?'Follow active vehicle':'Pin to this vehicle'}</button>`).join('')}</details>
-          ${visibleVehicles().length>1?(state.removeModalOpen?`<p>Remove ${name} from this demo?</p><div class="garage-line"><button data-act="close-remove">Cancel</button><button data-act="confirm-remove">Remove</button></div>`:'<button data-act="open-remove">Remove from Garage</button>'):''}
+          <button data-hide>Hide from Garage</button><small>Schedules and widget links stay active.</small>
         </div>`:''}</div>`;
     }
-    function renderGarageManageScreen() {
-      const cars=visibleVehicles().filter(v=>state.garageMakeFilter==="All"||carMake(v)===state.garageMakeFilter);
-      const brands=garageBrands.filter(b=>visibleVehicles().some(v=>carMake(v)===b));
-      return `<div class="garage-ui">
-        <div class="garage-line"><button aria-label="Back" data-nav="${state.garageOrigin==='home'?'home':'settings'}">${I.back}</button>
-          <strong>My Garage</strong><button data-nav="garage_add" aria-label="Add vehicle">${I.plus(19)}</button></div>
-        ${garageTabs(["All",...brands],state.garageMakeFilter,'data-garage-make')}
-        <small>Tap a vehicle to edit${cars.length>1?' · Drag ⠿ to reorder':''}</small>
-        ${cars.map((v,i)=>garageVehicleRow(v,i,cars.length)).join('')}
-        <small>0.9.0-alpha.1 · Garage preview · Sample data</small></div>`;
+    // A fictional household for potential users. All VIN suffixes are simulated.
+    const householdEquipment=["seats","rearSeats","climate","steering","mirrors","chargingControl","limits","locks","camera","location"];
+    function enrollment(id,vinLast4,odometer,account="Primary",linkedService="Genesis Connected Services",make="Genesis") {
+      return {id,vinLast4,odometer,account,linkedService,make,pending:true,hidden:false,
+        modelFamily:"",fleetId:null,other:false,otherName:"",drive:"",year:"",trim:"",pack:"",
+        paintCode:null,neutral:true,nickname:"",photo:null,
+        seats:"Unknown",rearSeats:"Unknown",climate:"Unknown",steering:"Unknown",mirrors:"Unknown",
+        chargingControl:"Unknown",limits:"Unknown",locks:"Unknown",camera:"Unknown",location:"Unknown"};
     }
-
-    function renderGarageEditScreen() {
-      const v=editCar(), make=carMake(v), paint=paintInfo(v), fleet=carIsFleet(v);
-      const models=fleet?FLEET_MODELS.filter(m=>m.make===make).map(m=>[m.id,m.name+(m.first && FLEET_MODELS.some(x=>x.make===make&&x.id!==m.id&&x.name===m.name)?' · '+m.first+'–'+m.last:'')]):
-        CATALOG_ORDER.map(k=>[k,US_GENESIS_CATALOG[k].label]);
-      const years=v.other || (fleet && !fleetModel(v).first)?Array.from({length:130},(_,i)=>2029-i):carYearsList(v).slice().reverse();
-      const drives={GAS:'Gasoline',HEV:'Hybrid',PHEV:'Plug-in hybrid',EV:'Electric',DIESEL:'Diesel',FCEV:'Hydrogen'};
-      const equipment=['Unknown','Installed','Absent'].map(s=>[s,s]);
-      return `<div class="garage-ui garage-editor">
-        <div class="garage-line"><div><strong>Edit vehicle</strong><small>VIN ${v.vinLast4||'—'} · ${carAccount(v)}</small></div>
-          <button data-nav="garage_manage">Cancel</button></div>
-        ${garageTabs(garageBrands,make,'data-brand')}
-        <div class="garage-art">
-          ${v.other?'':`<img alt="" src="${carImageUrl({...v,photo:null})}">`}
-          <strong data-model-title>${carModelTitle(v)}</strong>
-          ${v.photo?'<small>Your photo overrides this artwork on Home.</small>':''}
-        </div>
-        <div class="garage-pair">
-          ${v.other?`<label>Model<input class="og-input" data-other maxlength="36" value="${garageText(v.otherName)}" placeholder="Enter model"></label>`:
-            garageSelect('Model','data-model',models,v.modelFamily)}
-          ${garageSelect('Year','data-year',years.map(y=>[y,y]),v.year)}
-        </div>
-        <div><div class="garage-line"><span>Exterior paint</span><small>${paint.name}</small></div>
-          <div class="garage-paints"><button data-open-car-paint aria-label="Custom color" title="Custom color" aria-pressed="${!!paint.custom}"><i></i></button>
-          ${(v.other?[]:carYearColors(v)).map(code=>{const sw=paintChoiceInfo(v,code);return `<button data-set-paint="${garageText(code)}" aria-label="${garageText(sw.name)}" title="${garageText(sw.name)}" aria-pressed="${v.paintCode===code}"><i style="background:${sw.hex}"></i></button>`}).join('')}</div>
-        </div>
-        <details data-section="details" ${state.detailsOpen?'open':''}><summary>Vehicle details <small>Optional</small></summary>
-          <label>Nickname<input id="og-nick-input" maxlength="28" class="og-input" placeholder="Vehicle nickname" value="${garageText(v.nickname)}"></label>
-          <div class="garage-pair"><label>Trim<input data-trim class="og-input" maxlength="36" value="${garageText(v.trim)}"></label>
-          <label>Package<input data-pack class="og-input" maxlength="36" value="${garageText(v.pack)}"></label></div>
-        </details>
-        <details data-section="equipment" ${state.equipmentOpen?'open':''}><summary>Powertrain &amp; equipment</summary>
-          ${fleet||v.other?garageSelect('Powertrain','data-drive',Object.entries(drives),v.drive):`<small>Powertrain · ${carIsEv(v)?'Electric':'Gasoline'} · From selected model</small>`}
-          <div class="garage-pair">${garageSelect('Seat heating','data-equipment="seats"',equipment,v.seats)}${garageSelect('Auto climate','data-equipment="climate"',equipment,v.climate)}</div>
-          <small>Sample settings only. The connected service determines available controls.</small>
-        </details>
-        <div class="garage-save"><button data-act="save-edit" class="lux-cta-champagne" ${v.other&&!v.otherName?.trim()?'disabled':''}>Save vehicle</button></div>
+    function prepareHouseholdVehicle(v,suffix,nickname){
+      const prepared={...v,vinLast4:suffix,nickname,pending:false,hidden:false};
+      prepared.linkedService=carService(prepared);
+      prepared.make=carMake(prepared);
+      prepared.drive ||= carIsEv(prepared)?"EV":"GAS";
+      householdEquipment.forEach(k=>{if(prepared[k]===undefined)prepared[k]="Unknown"});
+      if(!prepared.paintCode){prepared.paintCode="#888F99";prepared.neutral=true}
+      return prepared;
+    }
+    function initGarageScenario(){
+      const samples=state.vehicles.filter(v=>!v.hidden);
+      const genesis=samples.find(v=>v.modelFamily==="GV70_EV")||samples[0];
+      const sonata=samples.find(v=>v.fleetId==="H22")||samples.find(v=>carMake(v)==="Hyundai");
+      const configuredGenesis=prepareHouseholdVehicle(genesis,"0001","GV70 Electrified");
+      const configuredSonata=prepareHouseholdVehicle(sonata,"0002","Sonata N Line");
+      configuredGenesis.account="Primary";configuredSonata.account="Primary";
+      configuredSonata.linkedService="Hyundai Bluelink";
+      const pendingGenesis=enrollment("vin0003","0003",8420,"Primary","Genesis Connected Services","Genesis");
+      const pendingKia=enrollment("vin0004","0004",32140,"Secondary","Kia Connect","Kia");
+      state.vehicles=[configuredGenesis,configuredSonata,pendingGenesis,pendingKia];
+      state.defaultVehicleId=configuredGenesis.id;
+      state.activeVehicleId=configuredGenesis.id;
+      state.editVehicleId=null;
+      state.route="home";state.garageOrigin="home";
+      state.prewarm.schedules=[];
+      Object.keys(state.widgets).forEach(k=>state.widgets[k]="follow");
+      resetSvmForVehicleChange();
+    }
+    const readyCars=()=>visibleVehicles().filter(v=>!v.pending);
+    const vinInfo=v=>`VIN •••• ${v.vinLast4} · ${fmtOdo(v.odometer)}`;
+    const accountName=v=>garageText(state.aliases?.[v.account]||v.account);
+    const equipmentNames={climate:"Automatic climate",seats:"Front seat heating",rearSeats:"Rear seat heating",
+      steering:"Heated steering wheel",mirrors:"Rear defrost & mirrors",chargingControl:"Remote charging",limits:"Charge limits",locks:"Remote locks",camera:"Surround view",location:"Vehicle location"};
+    function equipmentKeys(v){
+      return Object.keys(equipmentNames).filter(k=>{
+        if(["camera","location"].includes(k))return v.linkedService==="Genesis Connected Services";
+        if(["chargingControl","limits"].includes(k))return ["EV","PHEV"].includes(v.drive)&&(k!=="limits"||v.chargingControl!=="Absent");
+        return !["seats","rearSeats","steering","mirrors"].includes(k)||v.climate!=="Absent";
+      });
+    }
+    function renderGarageManageScreen(){
+      const ready=readyCars(), pending=visibleVehicles().filter(v=>v.pending);
+      return `<div class="garage-ui vin-garage">
+        <div class="garage-line">${ready.length?`<button data-nav="${state.garageOrigin==='settings'?'settings':'home'}" aria-label="Back">${I.back}</button>`:''}
+          <h1>My Garage</h1><small>${visibleVehicles().length} vehicles</small></div>
+        ${ready.length?`<div class="garage-line"><h3>My vehicles</h3>${ready.length>1?'<small>Drag ⠿ to reorder</small>':''}</div>
+          ${ready.map((v,i)=>garageVehicleRow(v,i,ready.length)).join('')}`:''}
+        ${pending.length?`<h3>Awaiting setup</h3><p>Match the last four digits of your VIN to your vehicle. Choose the model and features yourself.</p>
+          ${pending.map(v=>`<button class="vin-card lux-card" data-edit-car="${v.id}">
+            <span class="vin-key">${I.plus(18)}</span><span><strong>VIN •••• ${v.vinLast4}</strong>
+            <small>${fmtOdo(v.odometer)} · ${accountName(v)}</small><em>Set up vehicle</em></span>${I.chevron}</button>`).join('')}`:''}
+        <button class="garage-line vin-link" data-nav="garage_add">Accounts &amp; Services ${I.chevron}</button>
+        ${!ready.length&&pending.length?'<button class="vin-link" data-nav="home">Skip for now</button>':''}
       </div>`;
     }
-    function renderGarageAddScreen() {
-      const allCars = state.vehicles;
-      const backTarget = state.garageOrigin === "home" ? "home" : "garage_manage";
-      return `
-        <div class="flex flex-col justify-between h-full">
-          <div class="space-y-4">
-            <div class="flex items-center justify-between">
-              <button data-nav="${backTarget}" class="hdr-icon pressable">${I.back}</button>
-              <span class="text-sm font-medium" style="color:#F2F4F6;">Add Vehicle</span>
-              <button data-act="refresh-enrolled" class="hdr-icon pressable" title="Refresh">${I.sync(state.garageSyncing)}</button>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between px-0.5">
-                <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Enrolled in Account</span>
-                <span class="text-xs" style="color:#858B92;">Full US GCS Lineup</span>
-              </div>
-              <div class="space-y-2">
-                ${allCars.map(v => {
-                  return `
-                    <div class="lux-card rounded-[11px] px-3 py-2.5 flex items-center gap-3">
-                      <img src="${carImageUrl(v)}" alt="${carModelTitle(v)}" class="w-16 h-9 object-contain shrink-0" style="${v.hidden ? 'opacity:0.76;' : ''}" />
-                      <div class="flex-1 min-w-0">
-                        <div class="text-sm font-medium truncate" style="color:${v.hidden ? '#C2C7CD' : '#F2F4F6'};">${carShortName(v)}</div>
-                        <div class="text-xs tnum truncate" style="color:#858B92;">${carFinishSubtitle(v)}</div>
-                        <div class="text-[10px] truncate mt-0.5" style="color:#6B717A;">${carService(v)} · ${carAccount(v)}</div>
-                      </div>
-                      ${v.hidden
-                        ? `<button data-restore-car="${v.id}" class="lux-pill pressable h-7 px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1" style="color:${C.accent};">${I.plus(12)}<span>Add</span></button>`
-                        : `<span class="text-xs font-medium px-2 py-1" style="color:#858B92;">Added</span>`}
-                    </div>`;
-                }).join("")}
-              </div>
-            </div>
-            <div class="space-y-2 pt-1">
-              <div class="px-0.5"><span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Accounts &amp; Services</span></div>
-              <button data-act="connect-account" class="lux-card ${state.secondAccountAdded ? '' : 'is-accent-card'} pressable w-full rounded-[11px] px-3.5 py-3.5 flex items-center justify-between text-left">
-                <div class="flex items-center gap-3 min-w-0">
-                  <span class="lux-pill w-9 h-9 rounded-[8px] inline-flex items-center justify-center shrink-0" style="color:${C.accent};">${I.userPlus(16)}</span>
-                  <div class="min-w-0">
-                    <div class="text-sm font-medium" style="color:#F2F4F6;">${state.secondAccountAdded ? 'Second Account Linked' : 'Manage connected accounts'}</div>
-                    <div class="text-xs mt-0.5" style="color:#858B92;">${state.secondAccountAdded ? '2023 GV60 (São Paulo Lime) added' : 'Genesis, Hyundai Bluelink & Kia Connect'}</div>
-                  </div>
-                </div>
-                <span style="color:${C.accent};">${I.chevron}</span>
-              </button>
-            </div>
-          </div>
-          <button data-act="refresh-enrolled" class="lux-btn pressable w-full py-3 rounded-[10px] text-xs font-medium inline-flex items-center justify-center gap-2" style="color:#C2C7CD;">
-            ${I.sync(state.garageSyncing)}<span>Refresh Enrolled Vehicles</span>
-          </button>
-        </div>`;
+    let setupStep=0, editorSection="", accountNotice="";
+    const setupSteps=["Vehicle identity","Features & equipment","Appearance"];
+    const driveLabels={GAS:"Gasoline",HEV:"Hybrid",PHEV:"Plug-in hybrid",EV:"Electric",DIESEL:"Diesel",FCEV:"Hydrogen"};
+    const validIdentity=v=>!!(v.make&&v.year&&v.drive&&(v.other?v.otherName?.trim():v.modelFamily));
+    function identityFields(v){
+      const make=v.make, models=make==="Genesis"?CATALOG_ORDER.map(k=>[k,US_GENESIS_CATALOG[k].label]):
+        FLEET_MODELS.filter(m=>m.make===make).map(m=>[m.id,m.name+(m.first?' · '+m.first+'–'+m.last:'')]);
+      const years=v.other||v.fleetId&&!fleetModel(v).first?Array.from({length:129},(_,i)=>2028-i):
+        v.modelFamily?carYearsList(v).slice().reverse():[];
+      const identity=make==="Genesis"&&v.modelFamily;
+      return `<div class="vin-fields"><h3>Make</h3>${garageTabs(garageBrands,make,'data-brand')}
+        ${make?`<div class="garage-pair">${v.other?`<label>Model<input class="og-input" data-other maxlength="36" value="${garageText(v.otherName)}" placeholder="Enter model"></label>`:
+          garageSelect("Model","data-model",[["","Select model"],...models,["custom","Custom model"]],v.other?"custom":v.modelFamily)}
+          ${garageSelect("Year","data-year "+(years.length?"":"disabled"),[["","Year"],...years.map(y=>[y,y])],v.year)}</div>
+          ${identity?`<small>Powertrain · ${driveLabels[v.drive]} · From selected variant</small>`:
+          garageSelect("Powertrain","data-drive",[["","Select powertrain"],...Object.entries(driveLabels)],v.drive)}
+          <div class="garage-pair"><label>Trim (optional)<input data-trim class="og-input" maxlength="36" value="${garageText(v.trim)}"></label>
+          <label>Package (optional)<input data-pack class="og-input" maxlength="36" value="${garageText(v.pack)}"></label></div>`:''}</div>`;
     }
+    function featureFields(v){
+      return `<p>Leave anything uncertain as Unknown. Installed equipment cannot enable commands your service does not support.</p>
+        ${equipmentKeys(v).map(k=>`<label class="equipment-row">${equipmentNames[k]}
+        <select class="og-input" data-equipment="${k}">${["Unknown","Installed","Absent"].map(x=>`<option ${v[k]===x?'selected':''}>${x}</option>`).join('')}</select></label>`).join('')}
+        ${v.climate==="Absent"?"<p>Climate controls and scheduled starts will be unavailable.</p>":""}`;
+    }
+    function appearanceFields(v){
+      const paint=paintInfo(v);
+      return `<div class="garage-line"><span>Exterior paint</span><small>${v.paintCode && !v.neutral?paint.name:"Neutral"}</small></div>
+        <div class="garage-paints"><button data-open-car-paint aria-label="Custom color" title="Custom color" aria-pressed="${!!paint.custom}"><i></i></button>
+        ${(v.other?[]:carYearColors(v)).map(code=>{const sw=paintChoiceInfo(v,code);return `<button data-set-paint="${garageText(code)}" aria-label="${garageText(sw.name)}" title="${garageText(sw.name)}" aria-pressed="${v.paintCode===code}"><i style="background:${sw.hex}"></i></button>`}).join('')}</div>
+        <label>Nickname (optional)<input id="og-nick-input" maxlength="28" class="og-input" value="${garageText(v.nickname)}" placeholder="Vehicle nickname"></label>
+        <div class="garage-options"><label>${v.photo?"Replace":"Choose"} vehicle photo<input type="file" accept="image/png,image/jpeg,image/webp" data-photo></label>
+        ${v.photo?'<button data-reset-photo>Use vehicle artwork</button>':''}</div>`;
+    }
+    function renderGarageEditScreen(){
+      const v=editCar(), step=v.pending?setupStep:Number(editorSection||0), summary=!v.pending&&!editorSection;
+      const art=validIdentity(v)&&(!v.other||v.photo)?`<img alt="" src="${carImageUrl({...v,paintCode:v.paintCode||'#888F99'})}">`:"";
+      return `<div class="garage-ui garage-editor vin-garage">
+        <div class="garage-line"><button data-prev aria-label="Back">${I.back}</button><strong>${v.pending?"Set up vehicle":"Edit vehicle"}</strong>
+        <button data-nav="garage_manage">Cancel</button></div>
+        ${v.pending?`<div class="vin-progress" style="--progress:${(step+1)*100/3}%"></div>`:''}
+        <div><small>${vinInfo(v)} · ${accountName(v)}</small>
+        ${summary?'':`<div class="garage-line"><h1>${setupSteps[step]}</h1>${v.pending?`<small>${step+1} of 3</small>`:''}</div>`}</div>
+        ${step===1?'':`<div class="garage-art">${art}${validIdentity(v)?`<strong>${carModelTitle(v)}</strong>`:''}</div>`}
+        ${summary?setupSteps.map((label,i)=>`<button data-section-id="${i}" class="vin-link garage-line"><span>${label}<small>${[v.make+' · '+driveLabels[v.drive],'Configured · '+equipmentKeys(v).filter(k=>v[k]&&v[k]!=='Unknown').length+' of '+equipmentKeys(v).length,v.paintCode && !v.neutral?paintInfo(v).name:"Neutral"][i]}</small></span>${I.chevron}</button>`).join('')+
+        `<label>Nickname<input id="og-nick-input" class="og-input" maxlength="28" value="${garageText(v.nickname)}"></label>`:
+        [identityFields,featureFields,appearanceFields][step](v)}
+        <div class="garage-save"><button class="lux-cta-champagne" data-next ${validIdentity(v)?"":"disabled"}>${v.pending&&step<2?"Continue":!v.pending&&!summary?"Done":"Save vehicle"}</button></div>
+      </div>`;
+    }
+    function renderGarageAddScreen(){
+      const accounts=[...new Set(state.vehicles.map(v=>v.account))];
+      return `<div class="garage-ui vin-garage"><div class="garage-line"><button data-nav="garage_manage" aria-label="Back">${I.back}</button><strong>Accounts &amp; Services</strong><span></span></div>
+        ${accountNotice?`<p role="status">${accountNotice}</p>`:''}
+        ${accounts.map(account=>{
+          const cars=state.vehicles.filter(v=>v.account===account);
+          return `<details class="lux-card p-3 rounded-xl"><summary><span>${accountName(cars[0])}<small>${carService(cars[0])} · ${cars.length} enrolled</small></span></summary>
+          <div class="garage-options" data-account="${account}">
+            <button data-account-action="refresh">Refresh enrolled vehicles</button>
+            <label>Account nickname<input class="og-input" data-alias maxlength="24" value="${accountName(cars[0])}"></label>
+            <button data-account-action="rename">Save nickname</button><button data-account-action="auth">Reauthenticate</button>
+            ${cars.filter(v=>v.hidden).map(v=>`<button data-restore-car="${v.id}">Show VIN •••• ${v.vinLast4}</button>`).join('')}
+            <button data-account-action="disconnect">Disconnect account</button></div></details>`;
+        }).join('')}
+        <button class="vin-link" data-connect-demo>＋ Connect another account</button><small>Simulated accounts only. No sign-in or vehicle commands.</small></div>`;
+    }
+    function enforceEquipment(v,opts){
+      if(v.climate==="Absent"){
+        opts.frontDefrost=false;opts.rearDefrost=false;opts.steeringWheel=false;
+        opts.seats=opts.seats.map(()=>0);return;
+      }
+      if(v.mirrors==="Absent")opts.rearDefrost=false;
+      if(v.steering==="Absent")opts.steeringWheel=false;
+      opts.seats=opts.seats.map((level,i)=>v[i<2?"seats":"rearSeats"]==="Absent"?0:level);
+    }
+
 
     /* ==================== SURROUND VIEW 360° ==================== */
 
@@ -5046,7 +5131,7 @@
 
       garageMenu=null;
       if(nextRoute==="garage_edit"){
-        draftVehicle={...editCar(),linkedService:carService(editCar())};brandDrafts={};state.detailsOpen=state.equipmentOpen=false;
+        draftVehicle={...editCar(),linkedService:carService(editCar())};brandDrafts={};setupStep=0;editorSection="";
       }else draftVehicle=null;
       if(nextRoute!=="climate")state.quickDelay=0;
       state.route = nextRoute;
@@ -5244,6 +5329,7 @@
       layer.querySelectorAll("[data-switch-car]").forEach(el => {
         el.onclick = () => {
           state.activeVehicleId = el.dataset.switchCar;
+          enforceEquipment(activeCar(),state.climateOpts);
           state.editVehicleId = el.dataset.switchCar;
           state.homeDropdownOpen = false;
           state.effScrubIdx = null;
@@ -5873,6 +5959,7 @@
             state.climateOpts.steeringWheel = Boolean(p.steeringWheel);
             state.climateOpts.extended = Boolean(p.extended);
             state.climateOpts.seats = [...(p.seats || [0, 0, 0, 0])];
+            enforceEquipment(activeCar(),state.climateOpts);
             state.activePresetId = p.id;
             state.climateState = p.extended ? "extended_queued" : "running";
             state.climateTotalSec = p.extended ? 1200 : 600;
@@ -5941,42 +6028,100 @@
       layer.querySelectorAll("[data-cmode]").forEach(el => {
         el.onclick = () => { state.chargeMode = el.dataset.cmode; rerenderCurrentScreenInPlace(); };
       });
-      layer.querySelectorAll("[data-garage-make]").forEach(el => {
-        el.onclick = () => { garageMenu=null; state.removeModalOpen=false; state.garageMakeFilter = el.dataset.garageMake; rerenderCurrentScreenInPlace(); };
+      const redraw=rerenderCurrentScreenInPlace;
+      const top=()=>{redraw();layer.scrollTop=0};
+      const bind=(selector,action)=>layer.querySelectorAll(selector).forEach(el=>el.onclick=()=>action(el));
+      bind('[data-section-id]',el=>{editorSection=el.dataset.sectionId;top()});
+      bind('[data-prev]',()=>{
+        if(draftVehicle.pending&&setupStep>0){setupStep--;top()}
+        else if(editorSection){editorSection="";top()}
+        else navigate("garage_manage");
       });
-      const redraw = rerenderCurrentScreenInPlace;
-      layer.querySelectorAll('[data-section]').forEach(el=>el.ontoggle=()=>{
-        if(el.isConnected && layer===activeLayer) state[el.dataset.section+'Open']=el.open;
-      });
-      layer.querySelectorAll('[data-brand]').forEach(el=>el.onclick=()=>{
-        const v=editCar(), make=el.dataset.brand;
-        if(make===carMake(v))return;
-        brandDrafts[carMake(v)]={...v};
-        const id={Genesis:'GV70',Hyundai:'H22',Kia:'K12',Other:null}[make];
-        draftVehicle={...v,modelFamily:id,fleetId:make==='Genesis'?null:id,other:make==='Other',otherName:'',
-          year:2025,trim:'',pack:'',drive:make==='Kia'?'HEV':'GAS',paintCode:make==='Genesis'?'NCM':'#888F99'};
-        draftVehicle.paintCode=make==='Genesis'?'NCM':make==='Other'?'#888F99':carYearColors(draftVehicle)[0]||'#888F99';
-        if(brandDrafts[make]) draftVehicle={...brandDrafts[make],nickname:v.nickname};
+      bind('[data-brand]',el=>{
+        const v=editCar(),make=el.dataset.brand;
+        if(v.make===make)return;
+        if(v.make)brandDrafts[v.make]={...v};
+        draftVehicle={...v,make,modelFamily:"",fleetId:null,other:false,otherName:"",
+          drive:"",year:"",trim:"",pack:"",paintCode:null,...brandDrafts[make],nickname:v.nickname,photo:v.photo};
         redraw();
       });
       const other=layer.querySelector('[data-other]');
-      if(other)other.oninput=()=>{
-        editCar().otherName=other.value;
-        layer.querySelector('[data-model-title]').textContent=editCar().year+' '+other.value;
-        layer.querySelector('[data-act="save-edit"]').disabled=!other.value.trim();
-      };
+      if(other)other.oninput=()=>{editCar().otherName=other.value;layer.querySelector('[data-next]').disabled=!validIdentity(editCar())};
       layer.querySelectorAll('[data-model],[data-year],[data-drive]').forEach(el=>el.onchange=()=>{
         const v=editCar();
         if(el.hasAttribute('data-model')){
-          if(carIsFleet(v)) v.fleetId=el.value;
-          v.modelFamily=el.value;
-          v.trim=v.pack='';
-          const years=carYearsList(v);
-          if(!years.includes(v.year))v.year=years.at(-1);
-        }else if(el.hasAttribute('data-year'))v.year=Number(el.value);
+          const custom=el.value==="custom";
+          v.other=custom;v.otherName=custom?"":v.otherName;
+          v.modelFamily=custom?"":el.value;
+          v.fleetId=custom?null:v.make==="Genesis"?null:el.value;
+          v.year=v.trim=v.pack="";
+          v.drive=v.make==="Genesis"&&!custom&&el.value?(carIsEv(v)?"EV":"GAS"):"";
+        }else if(el.hasAttribute('data-year'))v.year=Number(el.value)||"";
         else v.drive=el.value;
-        const colors=v.other?[]:carYearColors(v);
-        if(!v.paintCode?.startsWith('#')&&!colors.includes(v.paintCode))v.paintCode=colors[0]||'#888F99';
+        if(!v.paintCode?.startsWith('#'))v.paintCode=null;
+        redraw();
+      });
+      bind('[data-next]',()=>{
+        const v=editCar();
+        if(!validIdentity(v))return;
+        if(v.pending && setupStep<2){setupStep++;top();return}
+        if(editorSection){editorSection="";top();return}
+        const saved=state.vehicles.find(x=>x.id===v.id), first=saved.pending;
+        if(saved.photo&&saved.photo!==v.photo)URL.revokeObjectURL(saved.photo);
+        if(first || saved.drive!==v.drive){
+          Object.assign(v,{soc:74,range:carIsEv(v)?208:360,usableKwh:74,tankGal:17,parkedKwh30d:4.2,
+            acLimit:80,dcLimit:90,locked:true,temp:72,distanceText:"650 ft",dirText:"South",pluggedIn:carIsEv(v),charging:false});
+        }
+        if(!v.paintCode){v.paintCode="#888F99";v.neutral=true}
+        if(v.drive==="HEV"||v.drive==="PHEV"){
+          v.fuelLevel=61;v.fuelRangeMiles=322;v.electricRangeMiles=v.drive==="PHEV"?26:null;
+          v.range=v.fuelRangeMiles+(v.electricRangeMiles||0);
+        }
+        if(v.chargingControl==="Absent")v.charging=false;
+        v.pending=false;
+        Object.assign(saved,v);
+        state.defaultVehicleId ||= v.id;
+        if(first){state.activeVehicleId=v.id;resetSvmForVehicleChange()}
+        if(state.activeVehicleId===v.id){
+          if(first||v.climate==="Absent"){state.climateState="off";state.prewarm.activeTimer=null}
+          enforceEquipment(v,state.climateOpts);
+        }
+        navigate(first?"home":"garage_manage");
+      });
+      bind('[data-use-car]',el=>{state.activeVehicleId=el.dataset.useCar;enforceEquipment(activeCar(),state.climateOpts);state.homeDropdownOpen=false;resetSvmForVehicleChange();navigate("home")});
+      bind('[data-connect-demo]',()=>{
+        const n=state.vehicles.length+1;
+        const account=["Primary","Secondary","Additional"].find(a=>!state.vehicles.some(v=>v.account===a))||"Account "+n;
+        const suffix=String(1000+n);
+        state.vehicles.push(enrollment("account"+Date.now(),suffix,32140,account,"Hyundai Bluelink","Hyundai"));
+        accountNotice="";navigate("garage_manage");
+      });
+      bind('[data-account-action]',el=>{
+        const box=el.closest('[data-account]'),key=box.dataset.account;
+        const group=state.vehicles.filter(v=>v.account===key);
+        switch(el.dataset.accountAction){
+          case "refresh":{
+            const id="refresh-"+group[0].id;
+            if(!state.vehicles.some(v=>v.id===id)){
+              state.vehicles.push(enrollment(id,String(2000+state.vehicles.length),18420,key,carService(group[0]),group[0].make));
+              navigate("garage_manage");return;
+            }
+            accountNotice="No new VINs found.";break;
+          }
+          case "rename":state.aliases??={};state.aliases[key]=box.querySelector('[data-alias]').value.trim();accountNotice="Account name saved.";break;
+          case "auth":accountNotice="Sample account reconnected.";break;
+          case "disconnect":
+            if(!confirm("Disconnect this sample account and clear its local profiles?"))return;
+            state.vehicles=state.vehicles.filter(v=>v.account!==key);
+            state.activeVehicleId=readyCars()[0]?.id||visibleVehicles()[0]?.id;
+            if(!readyCars().some(v=>v.id===state.defaultVehicleId))state.defaultVehicleId=readyCars()[0]?.id;
+            accountNotice="Sample account disconnected.";break;
+        }
+        top();
+      });
+      bind('[data-hide]',()=>{
+        const v=editCar();v.hidden=true;garageMenu=null;
+        if(state.activeVehicleId===v.id)state.activeVehicleId=readyCars()[0]?.id||visibleVehicles()[0]?.id;
         redraw();
       });
       layer.querySelectorAll('[data-more]').forEach(el=>el.onclick=()=>{
@@ -5993,11 +6138,11 @@
       if(photo)photo.onchange=()=>{
         const file=photo.files[0];
         if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type))return;
-        const v=editCar();if(v.photo)URL.revokeObjectURL(v.photo);
+        const v=editCar();if(v.photo && v.photo!==state.vehicles.find(x=>x.id===v.id)?.photo)URL.revokeObjectURL(v.photo);
         v.photo=URL.createObjectURL(file);redraw();
       };
       const reset=layer.querySelector('[data-reset-photo]');
-      if(reset)reset.onclick=()=>{const v=editCar();URL.revokeObjectURL(v.photo);delete v.photo;redraw()};
+      if(reset)reset.onclick=()=>{const v=editCar();if(v.photo!==state.vehicles.find(x=>x.id===v.id)?.photo)URL.revokeObjectURL(v.photo);delete v.photo;redraw()};
       const rows=[...layer.querySelectorAll('[data-garage-row]')];
       function reorder(from,to){
         if(from===to||to<0||to>=rows.length)return;
@@ -6037,7 +6182,7 @@
       });
 
       layer.querySelectorAll("[data-set-paint]").forEach(el => {
-        el.onclick = () => { editCar().paintCode = el.dataset.setPaint; rerenderCurrentScreenInPlace(); };
+        el.onclick = () => { editCar().neutral=false;editCar().paintCode = el.dataset.setPaint; rerenderCurrentScreenInPlace(); };
       });
       layer.querySelectorAll("[data-open-car-paint]").forEach(el => {
         el.onclick = () => openVehiclePaintSheet();
@@ -6046,7 +6191,7 @@
       layer.querySelectorAll("[data-restore-car]").forEach(el => {
         el.onclick = () => {
           const f = state.vehicles.find(v => v.id === el.dataset.restoreCar);
-          if (f) { f.hidden = false; state.activeVehicleId = f.id; state.editVehicleId = f.id; navigate("garage_manage"); }
+          if(f){f.hidden=false;navigate("garage_manage")}
         };
       });
       layer.querySelectorAll("[data-cycle-widget]").forEach(el => {
@@ -6219,49 +6364,9 @@
           if (a === "run-cool") { runWithPending("climate_on", () => { c.temp = 62; state.climateState = "running"; state.climateTotalSec = 600; state.climateRemainSec = 600; }); return; }
           if (a === "sync") { state.syncSpinning = true; rerenderCurrentScreenInPlace(); setTimeout(() => { state.syncSpinning = false; rerenderCurrentScreenInPlace(); }, 680); return; }
           if (a === "toggle-vin") { state.editVinVisible = !state.editVinVisible; rerenderCurrentScreenInPlace(); return; }
-          if(a==="save-edit"){
-            if(ec.other&&!ec.otherName?.trim())return;
-            ec.nickname=ec.nickname?.trim()||"";
-            if(!carIsEv(ec))ec.pluggedIn=ec.charging=false;
-            const saved=state.vehicles.find(v=>v.id===ec.id);
-            if(saved){
-              if(ec.modelFamily!==saved.modelFamily && ec.nickname===saved.initialName)ec.nickname="";
-              Object.assign(saved,ec);
-            }
-            if(state.garageMakeFilter!=="All")state.garageMakeFilter=carMake(ec);
-            navigate("garage_manage");return;
-          }
+
           if(a==="set-default"){state.defaultVehicleId=ec.id;garageMenu=null;}
 
-          if (a === "open-remove") { state.removeModalOpen = true; }
-          if (a === "close-remove") { state.removeModalOpen = false; }
-          if (a === "confirm-remove") {
-            state.removeModalOpen = false;
-            if (visibleVehicles().length > 1) {
-              garageMenu=null;state.garageMakeFilter="All";
-              for(const key of Object.keys(state.widgets))if(state.widgets[key]===ec.id)state.widgets[key]="follow";
-              ec.hidden = true;
-              if (state.activeVehicleId === ec.id) state.activeVehicleId = visibleVehicles()[0].id;
-              if (state.defaultVehicleId === ec.id) state.defaultVehicleId = visibleVehicles()[0].id;
-              state.editVehicleId = state.activeVehicleId;
-              rerenderCurrentScreenInPlace();return;
-            }
-          }
-          if (a === "refresh-enrolled") { state.garageSyncing = true; rerenderCurrentScreenInPlace(); setTimeout(() => { state.garageSyncing = false; rerenderCurrentScreenInPlace(); }, 680); return; }
-          if (a === "connect-account") {
-            if (!state.secondAccountAdded) {
-              state.secondAccountAdded = true;
-              state.vehicles.push({
-                id: "gv60_23_lime", modelFamily: "GV60", year: 2023, paintCode: "ELM",
-                nickname: "GV60 Lime", vinLast4: "6710", account: "Secondary", hidden: false,
-                soc: 82, range: 208, odometer: 18420, usableKwh: 74.0, parkedKwh30d: 5.4,
-                pluggedIn: false, charging: false, locked: true,
-                acLimit: 80, dcLimit: 90, temp: 71, distanceText: "0.8 mi", dirText: "West"
-              });
-              state.activeVehicleId = "gv60_23_lime"; state.editVehicleId = "gv60_23_lime";
-              navigate("garage_manage"); return;
-            }
-          }
           rerenderCurrentScreenInPlace();
         };
       });
@@ -6451,7 +6556,7 @@
       if (revert) {
         if (activeColorSheet.field === "vehiclePaint") {
           const car = draftVehicle;
-          if (car) car.paintCode = activeColorSheet.prevPaintCode;
+          if(car){car.paintCode=activeColorSheet.prevPaintCode;car.neutral=activeColorSheet.wasNeutral}
         } else {
           state[activeColorSheet.field] = activeColorSheet.prevHex;
         }
@@ -6479,7 +6584,7 @@
       const { h, s, v } = rgbToHsv(r, g, b);
       activeColorSheet = {
         field: "vehiclePaint", title: "Custom Exterior Paint", role: "paint",
-        prevHex: startHex, prevPaintCode: car.paintCode, vehicleId: car.id, h, s, v
+        wasNeutral:car.neutral, prevHex: startHex, prevPaintCode: car.paintCode, vehicleId: car.id, h, s, v
       };
 
       renderColorSheet();
@@ -6493,6 +6598,7 @@
       const hex = rgbToHex(r, g, b);
       if (cp.field === "vehiclePaint") {
         const car = draftVehicle;
+        if(car)car.neutral=cp.wasNeutral && hex.toLowerCase()===cp.prevHex.toLowerCase();
         if(car)car.paintCode=hex.toLowerCase()===cp.prevHex.toLowerCase()?cp.prevPaintCode:hex;
       } else {
         state[cp.field] = hex;
@@ -6949,8 +7055,7 @@
     }
 
     // Boot
-    if(location.hash==="#garage"){state.route="garage_manage";state.garageOrigin="home"}
-    for(const v of state.vehicles)v.initialName=v.nickname;
+    initGarageScenario();
     rerenderCurrentScreenInPlace();
     initStudioRenderer();
     initFleetRenderer();
