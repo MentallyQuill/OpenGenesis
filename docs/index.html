@@ -1331,7 +1331,7 @@
       if (carIsFleet(v)) return getFleetVehicleUrl(v);
       return getPaintedVehicleUrl(carBodyKey(v), v.paintCode);
     }
-    function carModelTitle(v) { return `${v.year} ${carCatalogEntry(v).label}${v.trim ? ` ${garageText(v.trim)}` : ""}`; }
+    function carModelTitle(v) { return `${v.year} ${carCatalogEntry(v).label}`; }
     function carFinishSubtitle(v) {
       if (carSupportsStudioPaint(v)) {
         const pInfo = paintInfo(v);
@@ -1473,7 +1473,7 @@
       vehicles: [
         {
           id: "gv70_25", modelFamily: "GV70_EV", year: 2025, paintCode: "NCM",
-          nickname: "GV70 EV", vinLast4: "0001", account: "Primary", hidden: false,
+          nickname: "GV70 EV", vinLast4: "4821", account: "Primary", hidden: false,
           soc: 74, range: 178, odometer: 14280, usableKwh: 74.0, parkedKwh30d: 6.8,
           pluggedIn: true, charging: true, locked: true,
           acLimit: 80, dcLimit: 90, temp: 78, distanceText: "650 ft", dirText: "South"
@@ -1537,7 +1537,7 @@
         {
           id: "sonata_26", fleetId: "H22", modelFamily: "H22", year: 2026, paintCode: "Abyss Black",
           nickname: "Sonata", vinLast4: "2026", account: "Hyundai · Personal", service: "HYUNDAI", hidden: false,
-          drive: "GAS", trim: "N Line", pack: "Technology", seats: "Installed", climate: "Installed",
+          drive: "GAS", seats: "Installed", climate: "Installed",
           soc: 54, range: 312, odometer: 18420, tankGal: 18.5,
           pluggedIn: false, charging: false, locked: true,
           acLimit: 80, dcLimit: 90, temp: 72, distanceText: "0.6 mi", dirText: "West"
@@ -1545,7 +1545,7 @@
         {
           id: "niro_25", fleetId: "K12", modelFamily: "K12", year: 2025, paintCode: "Mineral Blue",
           nickname: "Niro PHEV", vinLast4: "7825", account: "Kia · Family", service: "KIA", hidden: false,
-          drive: "PHEV", trim: "SX", pack: "Touring", seats: "Installed", climate: "Installed",
+          drive: "PHEV", seats: "Installed", climate: "Installed",
           soc: 68, fuelLevel: 54, range: 334, electricRange: 26, fuelRange: 312, odometer: 9640, usableKwh: 13.6, tankGal: 16.0,
           pluggedIn: true, charging: false, locked: true,
           acLimit: 80, dcLimit: 90, temp: 73, distanceText: "0.4 mi", dirText: "North"
@@ -1553,7 +1553,7 @@
         {
           id: "ev9_26", fleetId: "K04", modelFamily: "K04", year: 2026, paintCode: "Glacial White Pearl",
           nickname: "EV9", vinLast4: "2609", account: "Kia · Family", service: "KIA", hidden: false,
-          drive: "EV", trim: "Land", pack: "GT-Line", seats: "Installed", climate: "Installed",
+          drive: "EV", seats: "Installed", climate: "Installed",
           soc: 82, range: 241, odometer: 5120, usableKwh: 99.8,
           pluggedIn: true, charging: true, locked: true,
           acLimit: 80, dcLimit: 90, temp: 71, distanceText: "1.2 mi", dirText: "East"
@@ -2379,7 +2379,7 @@
                 <span class="text-base font-medium" style="color:#F2F4F6;">${carDisplayName(car)}</span>
                 <span style="color:${state.homeDropdownOpen ? C.accent : '#858B92'};display:inline-flex;transition:transform 160ms ease;transform:rotate(${state.homeDropdownOpen ? '180deg' : '0deg'});">${I.downChevron(13)}</span>
               </div>
-              <div class="text-xs tnum" style="color:#858B92;">${driveLabels[car.drive]||"Vehicle"} · Sample data</div>
+              <div class="text-xs tnum" style="color:#858B92;">${driveLabels[car.drive]||"Vehicle"} · Household demo</div>
             </button>
             <div class="flex items-center gap-0.5">
               <button data-act="sync" class="hdr-icon pressable" title="Live sync">${I.sync(state.syncSpinning)}</button>
@@ -4422,7 +4422,6 @@
             ${v.other && !v.photo?"":`<img src="${carImageUrl(v)}" alt="">`}
             <span><strong>${name}</strong><small>${carMake(v)} · VIN ${v.vinLast4 || '—'}</small>
               <small>${[accountName(v),def?'Default':'',activeCar().id===v.id?'Active':'',fmtOdo(v.odometer||14280)].filter(Boolean).join(' · ')}</small></span>
-              <small>${v.trim?garageText(v.trim):""}</small>
           </button>
           <button data-more="${v.id}" aria-label="Options for ${name}" aria-expanded="${open}">•••</button>
         </div>
@@ -4442,7 +4441,7 @@
     const equipmentValue=label=>label==="Unequipped"?"Absent":"Installed";
     function enrollment(id,vinLast4,odometer,account="Primary",linkedService="Genesis Connected Services",make="Genesis") {
       return {id,vinLast4,odometer,account,linkedService,make,pending:true,hidden:false,
-        modelFamily:"",fleetId:null,other:false,otherName:"",drive:"",year:"",trim:"",pack:"",
+        modelFamily:"",fleetId:null,other:false,otherName:"",drive:"",year:"",
         paintCode:null,neutral:true,nickname:"",photo:null,
         seats:"Absent",rearSeats:"Absent",climate:"Absent",steering:"Absent",mirrors:"Absent",
         chargingControl:"Absent",limits:"Absent",locks:"Absent",camera:"Absent",location:"Absent"};
@@ -4460,12 +4459,12 @@
       const samples=state.vehicles.filter(v=>!v.hidden);
       const genesis=samples.find(v=>v.modelFamily==="GV70_EV")||samples[0];
       const sonata=samples.find(v=>v.fleetId==="H22")||samples.find(v=>carMake(v)==="Hyundai");
-      const configuredGenesis=prepareHouseholdVehicle(genesis,"0001","GV70 Electrified");
-      const configuredSonata=prepareHouseholdVehicle(sonata,"0002","Sonata N Line");
+      const configuredGenesis=prepareHouseholdVehicle(genesis,"4821","GV70 Electrified");
+      const configuredSonata=prepareHouseholdVehicle(sonata,"7306","Sonata N Line");
       configuredGenesis.account="Primary";configuredSonata.account="Primary";
       configuredSonata.linkedService="Hyundai Bluelink";
-      const pendingGenesis=enrollment("vin0003","0003",8420,"Primary","Genesis Connected Services","Genesis");
-      const pendingKia=enrollment("vin0004","0004",32140,"Secondary","Kia Connect","Kia");
+      const pendingGenesis=enrollment("vin2598","2598",8420,"Primary","Genesis Connected Services","Genesis");
+      const pendingKia=enrollment("vin6174","6174",32140,"Secondary","Kia Connect","Kia");
       state.vehicles=[configuredGenesis,configuredSonata,pendingGenesis,pendingKia];
       state.defaultVehicleId=configuredGenesis.id;
       state.activeVehicleId=configuredGenesis.id;
@@ -4518,11 +4517,10 @@
           ${garageSelect("Year","data-year "+(years.length?"":"disabled"),[["","Year"],...years.map(y=>[y,y])],v.year)}</div>
           ${identity?`<small>Powertrain · ${driveLabels[v.drive]} · From selected variant</small>`:
           garageSelect("Powertrain","data-drive",[["","Select powertrain"],...Object.entries(driveLabels)],v.drive)}
-          <div class="garage-pair"><label>Trim (optional)<input data-trim class="og-input" maxlength="36" value="${garageText(v.trim)}"></label>
-          <label>Package (optional)<input data-pack class="og-input" maxlength="36" value="${garageText(v.pack)}"></label></div>`:''}</div>`;
+        </div>`:''}</div>`;
     }
     function featureFields(v){
-      return `<p>Leave anything uncertain as Unknown. Installed equipment cannot enable commands your service does not support.</p>
+      return `<p>Choose Equipped or Unequipped. Equipment cannot enable commands your service does not support.</p>
         ${equipmentKeys(v).map(k=>`<label class="equipment-row">${equipmentNames[k]}
         <select class="og-input" data-equipment="${k}">${[["Installed","Equipped"],["Absent","Unequipped"]].map(([value,label])=>`<option value="${value}" ${equipmentLabel(v[k])===label?'selected':''}>${label}</option>`).join('')}</select></label>`).join('')}
         ${v.climate==="Absent"?"<p>Climate controls and scheduled starts will be unavailable.</p>":""}`;
@@ -6044,7 +6042,7 @@
         if(v.make===make)return;
         if(v.make)brandDrafts[v.make]={...v};
         draftVehicle={...v,make,modelFamily:"",fleetId:null,other:false,otherName:"",
-          drive:"",year:"",trim:"",pack:"",paintCode:null,...brandDrafts[make],nickname:v.nickname,photo:v.photo};
+          drive:"",year:"",paintCode:null,...brandDrafts[make],nickname:v.nickname,photo:v.photo};
         redraw();
       });
       const other=layer.querySelector('[data-other]');
@@ -6056,7 +6054,7 @@
           v.other=custom;v.otherName=custom?"":v.otherName;
           v.modelFamily=custom?"":el.value;
           v.fleetId=custom?null:v.make==="Genesis"?null:el.value;
-          v.year=v.trim=v.pack="";
+          v.year="";
           v.drive=v.make==="Genesis"&&!custom&&el.value?(carIsEv(v)?"EV":"GAS"):"";
         }else if(el.hasAttribute('data-year'))v.year=Number(el.value)||"";
         else v.drive=el.value;
@@ -6112,13 +6110,13 @@
             accountNotice="No new VINs found.";break;
           }
           case "rename":state.aliases??={};state.aliases[key]=box.querySelector('[data-alias]').value.trim();accountNotice="Account name saved.";break;
-          case "auth":accountNotice="Sample account reconnected.";break;
+          case "auth":accountNotice="Account reconnected.";break;
           case "disconnect":
             if(!confirm("Disconnect this sample account and clear its local profiles?"))return;
             state.vehicles=state.vehicles.filter(v=>v.account!==key);
             state.activeVehicleId=readyCars()[0]?.id||visibleVehicles()[0]?.id;
             if(!readyCars().some(v=>v.id===state.defaultVehicleId))state.defaultVehicleId=readyCars()[0]?.id;
-            accountNotice="Sample account disconnected.";break;
+            accountNotice="Account disconnected.";break;
         }
         top();
       });
@@ -6177,9 +6175,9 @@
           grip.onpointercancel=clear;
         };
       });
-      layer.querySelectorAll("[data-trim], [data-pack]").forEach(el => {
-        el.oninput = () => { editCar()[el.dataset.trim !== undefined ? "trim" : "pack"] = el.value; };
-      });
+      // Trim and Package are intentionally omitted.
+
+
       layer.querySelectorAll("[data-equipment]").forEach(el => {
         el.onchange = () => { editCar()[el.dataset.equipment] = el.value; rerenderCurrentScreenInPlace(); };
       });
