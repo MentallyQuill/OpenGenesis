@@ -602,12 +602,15 @@
     .app-select-label{color:#858B92;font-size:12px}
     .app-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:52px;padding:12px;border:1px solid #343A42;border-radius:10px;background:#171B21;color:#F2F4F6;text-align:left}
     .app-select-chevron{color:#D4B483}
-    .app-select-menu{position:absolute;z-index:50;top:100%;left:0;right:0;max-height:260px;overflow:auto;padding:4px;border:1px solid #343A42;border-radius:10px;background:#171B21;box-shadow:0 12px 30px #0008}
+    .app-select-menu{position:absolute;z-index:50;top:100%;left:0;right:0;max-height:260px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:4px;border:1px solid #343A42;border-radius:10px;background:#171B21;box-shadow:0 12px 30px #0008}
+    .app-select-menu::-webkit-scrollbar{display:none;width:0;height:0}
     .app-select-menu[hidden]{display:none}
     .app-select-menu [data-select-option]{display:block;width:100%;padding:11px 12px;border-radius:7px;color:#E7EAEE;text-align:left}
     .app-select-menu [data-select-option]:hover,.app-select-menu [data-select-option][aria-selected="true"]{background:#D4B48322;color:#D4B483}
     .app-select-native{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
     .garage-ui .equipment-row .app-select{width:46%;margin:0}
+    .vin-fields .garage-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+    .vin-fields .garage-pair>.app-select{width:100%;min-width:0}
   </style>
 
 
@@ -1292,6 +1295,7 @@
         </svg>`;
     }
 
+    const FLEET_POWERTRAINS={"H01|2018":["GAS"],"H01|2019":["GAS"],"H01|2020":["GAS"],"H01|2021":["GAS"],"H01|2022":["GAS"],"H02|2017":["GAS"],"H03|2017":["GAS"],"H03|2018":["GAS"],"H03|2019":["GAS"],"H03|2020":["GAS"],"H04|2021":["GAS","HEV"],"H04|2022":["GAS","HEV"],"H04|2023":["GAS","HEV"],"H04|2024":["GAS","HEV"],"H04|2025":["GAS","HEV"],"H04|2026":["GAS","HEV"],"H05|2017":["GAS"],"H06|2018":["GAS"],"H06|2019":["GAS"],"H06|2020":["GAS"],"H07|2017":["GAS","HEV","EV"],"H07|2018":["GAS","HEV","PHEV","EV"],"H07|2019":["GAS","HEV","PHEV","EV"],"H07|2020":["GAS","HEV","PHEV","EV"],"H07|2021":["GAS","HEV","PHEV","EV"],"H07|2022":["GAS","HEV","PHEV"],"H08|2022":["EV"],"H08|2023":["EV"],"H08|2024":["EV"],"H08|2025":["EV"],"H08|2026":["EV"],"H09|2023":["EV"],"H09|2024":["EV"],"H09|2025":["EV"],"H09|2026":["EV"],"H10|2026":["EV"],"H11|2018":["GAS","EV"],"H11|2019":["GAS","EV"],"H11|2020":["GAS","EV"],"H11|2021":["GAS","HEV","EV"],"H11|2022":["GAS","HEV","EV"],"H11|2023":["GAS","HEV","EV"],"H12|2024":["GAS","HEV"],"H12|2025":["GAS","HEV"],"H12|2026":["GAS","HEV"],"H13|2019":["FCEV"],"H13|2020":["FCEV"],"H13|2021":["FCEV"],"H13|2022":["FCEV"],"H13|2023":["FCEV"],"H13|2024":["FCEV"],"H13|2025":["FCEV"],"H14|2020":["GAS"],"H14|2021":["GAS"],"H14|2022":["GAS"],"H14|2023":["GAS"],"H14|2024":["GAS"],"H14|2025":["GAS"],"H15|2026":["GAS"],"H16|2022":["GAS"],"H16|2023":["GAS"],"H16|2024":["GAS"],"H16|2025":["GAS"],"H16|2026":["GAS"],"H17|2017":["GAS"],"H17|2018":["GAS"],"H18|2017":["GAS"],"H18|2018":["GAS"],"H18|2019":["GAS"],"H19|2019":["GAS"],"H19|2020":["GAS"],"H19|2021":["GAS","HEV"],"H19|2022":["GAS","HEV"],"H19|2023":["GAS","HEV"],"H20|2024":["GAS","HEV"],"H20|2025":["GAS","HEV"],"H20|2026":["GAS","HEV"],"H21|2017":["GAS","HEV","PHEV"],"H21|2018":["GAS","HEV","PHEV"],"H21|2019":["GAS","HEV","PHEV"],"H22|2020":["GAS","HEV"],"H22|2021":["GAS","HEV"],"H22|2022":["GAS","HEV"],"H22|2023":["GAS","HEV"],"H22|2024":["GAS","HEV"],"H22|2025":["GAS","HEV"],"H22|2026":["GAS","HEV"],"H23|2017":["GAS"],"H23|2018":["GAS"],"H23|2019":["GAS"],"H23|2020":["GAS"],"H23|2021":["GAS","HEV"],"H24|2022":["GAS","HEV","PHEV"],"H24|2023":["GAS","HEV","PHEV"],"H24|2024":["GAS","HEV","PHEV"],"H24|2025":["GAS","HEV","PHEV"],"H24|2026":["GAS","HEV","PHEV"],"H25|2017":["GAS"],"H26|2019":["GAS"],"H26|2020":["GAS"],"H26|2021":["GAS"],"H26|2022":["GAS"],"H27|2020":["GAS"],"H27|2021":["GAS"],"H27|2022":["GAS"],"H27|2023":["GAS"],"H27|2024":["GAS"],"H27|2025":["GAS"],"H27|2026":["GAS"],"H28|2017":["FCEV"],"H31|0":["FCEV"],"K01|2020":["GAS"],"K02|2022":["GAS","HEV"],"K02|2023":["GAS","HEV"],"K02|2024":["GAS","HEV"],"K02|2025":["GAS","HEV"],"K02|2026":["GAS","HEV"],"K03|2022":["EV"],"K03|2023":["EV"],"K03|2024":["EV"],"K03|2025":["EV"],"K03|2026":["EV"],"K04|2024":["EV"],"K04|2025":["EV"],"K04|2026":["EV"],"K05|2020":["GAS"],"K05|2021":["GAS"],"K05|2022":["GAS"],"K05|2023":["GAS"],"K05|2024":["GAS"],"K06|2025":["GAS"],"K06|2026":["GAS"],"K07|2026":["GAS"],"K08|2021":["GAS","HEV"],"K08|2022":["GAS","HEV"],"K08|2023":["GAS","HEV"],"K08|2024":["GAS","HEV"],"K08|2025":["GAS","HEV"],"K08|2026":["GAS","HEV"],"K09|2017":["GAS"],"K09|2018":["GAS"],"K10|2019":["GAS"],"K10|2020":["GAS"],"K11|2018":["GAS","HEV","PHEV"],"K11|2019":["GAS","HEV","PHEV","EV"],"K11|2020":["GAS","HEV","PHEV","EV"],"K11|2021":["GAS","HEV","PHEV","EV"],"K11|2022":["GAS","HEV","PHEV","EV"],"K12|2023":["GAS","HEV","PHEV","EV"],"K12|2024":["GAS","HEV","PHEV","EV"],"K12|2025":["GAS","HEV","PHEV","EV"],"K12|2026":["GAS","HEV","PHEV","EV"],"K13|2017":["GAS","HEV","PHEV"],"K13|2018":["GAS","HEV","PHEV"],"K13|2019":["GAS","HEV","PHEV"],"K13|2020":["GAS","HEV","PHEV"],"K14|2021":["GAS"],"K14|2022":["GAS"],"K14|2023":["GAS"],"K15|2021":["GAS"],"K15|2022":["GAS"],"K15|2023":["GAS"],"K16|2021":["GAS"],"K17|2021":["GAS"],"K17|2022":["GAS"],"K17|2023":["GAS"],"K17|2024":["GAS"],"K17|2025":["GAS"],"K17|2026":["GAS"],"K18|2020":["GAS"],"K19|2021":["GAS","HEV","PHEV"],"K19|2022":["GAS","HEV","PHEV"],"K19|2023":["GAS","HEV","PHEV"],"K19|2024":["GAS","HEV","PHEV"],"K19|2025":["GAS","HEV","PHEV"],"K19|2026":["GAS","HEV","PHEV"],"K20|2017":["EV"],"K20|2018":["EV"],"K20|2019":["EV"],"K21|2020":["GAS","HEV"],"K21|2021":["GAS","HEV"],"K21|2022":["GAS","HEV"],"K21|2023":["GAS","HEV"],"K21|2024":["GAS","HEV"],"K21|2025":["GAS","HEV"],"K22|2020":["GAS"],"K22|2021":["GAS","HEV"],"K22|2022":["GAS","HEV","PHEV"],"K23|2023":["GAS","HEV","PHEV"],"K23|2024":["GAS","HEV","PHEV"],"K23|2025":["GAS","HEV","PHEV"],"K23|2026":["GAS","HEV","PHEV"],"K24|2022":["GAS"],"K24|2023":["GAS"],"K25|2020":["GAS"],"K25|2021":["GAS"],"K25|2022":["GAS"],"K25|2023":["GAS"],"K25|2024":["GAS"],"K25|2025":["GAS"],"K26|2027":["GAS"],"K27|2027":["GAS"],"K28|2027":["EV"],"K29|0":["EV"]};
     function fleetModel(v) { return FLEET_MODELS.find(m => m.id === v?.fleetId); }
     function carIsFleet(v) { return Boolean(v?.fleetId); }
     function fleetPalette(v) {
@@ -4530,7 +4534,7 @@
     }
     let setupStep=0, editorSection="", accountNotice="";
     const setupSteps=["Vehicle identity","Features & equipment","Appearance"];
-    const driveLabels={GAS:"Gasoline",HEV:"Hybrid",PHEV:"Plug-in hybrid",EV:"Electric",DIESEL:"Diesel",FCEV:"Hydrogen"};
+    const driveLabels={GAS:"Gasoline",HEV:"Hybrid",PHEV:"Plug-in hybrid",EV:"Electric",DIESEL:"Diesel",FCEV:"Hydrogen",UNKNOWN:"Unverified"};
     const validIdentity=v=>!!(v.make&&v.year&&v.drive&&(v.other?v.otherName?.trim():v.modelFamily));
     function fleetModelsForMake(make){return FLEET_MODELS.filter(m=>m.make===make)}
     function fleetModelOptions(make){return [...new Set(fleetModelsForMake(make).map(m=>m.name))].map(name=>[name,name])}
@@ -4544,6 +4548,12 @@
       const models=fleetModelsForMake(make).filter(m=>m.name===name);
       return (models.find(m=>m.first&&year>=m.first&&year<=m.last)||models[0])?.id||null;
     }
+    function powertrainOptions(v){
+      if(v.other)return Object.entries(driveLabels).filter(([code])=>code!=="UNKNOWN");
+      const id=v.fleetId||fleetIdForModelYear(v.make,v.modelFamily,v.year);
+      const codes=FLEET_POWERTRAINS[`${id}|${v.year}`]||FLEET_POWERTRAINS[`${id}|0`]||["UNKNOWN"];
+      return codes.map(code=>[code,driveLabels[code]||"Unverified"]);
+    }
     function identityFields(v){
       const make=v.make, models=make==="Genesis"?CATALOG_ORDER.map(k=>[k,US_GENESIS_CATALOG[k].label]):
         fleetModelOptions(make);
@@ -4555,7 +4565,7 @@
           garageSelect("Model","data-model",[["","Select model"],...models,["custom","Custom model"]],v.other?"custom":v.modelFamily)}
           ${garageSelect("Year","data-year "+(years.length?"":"disabled"),[["","Year"],...years.map(y=>[y,y])],v.year)}</div>
           ${identity?`<small>Powertrain · ${driveLabels[v.drive]} · From selected variant</small>`:
-          garageSelect("Powertrain","data-drive",[["","Select powertrain"],...Object.entries(driveLabels)],v.drive)}
+          garageSelect("Powertrain","data-drive",[["","Select powertrain"],...powertrainOptions(v)],v.drive)}
         </div>`:''}</div>`;
     }
     function featureFields(v){
@@ -6107,6 +6117,7 @@
         }else if(el.hasAttribute('data-year')){
           v.year=Number(el.value)||"";
           if(v.make!=="Genesis"&&!v.other)v.fleetId=fleetIdForModelYear(v.make,v.modelFamily,v.year);
+          if(v.make!=="Genesis"&&!v.other)v.drive="";
         }
         else v.drive=el.value;
         if(!v.paintCode?.startsWith('#'))v.paintCode=null;
