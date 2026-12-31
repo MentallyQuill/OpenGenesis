@@ -177,4 +177,8 @@ class UnifiedGarageTest {
         assertEquals(2, nearestClimateTimerIndex(items, 300))
         assertNull(nearestClimateTimerIndex(emptyList(), 200))
     }
+
+    @Test fun presetDelayRulerPreservesExistingIntervals() {
+        assertEquals(listOf(0, 15, 30, 45, 60), PRESET_DELAY_OPTIONS)
+    }
 }

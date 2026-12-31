@@ -4748,7 +4748,8 @@ internal fun nearestClimateTimerIndex(
 
 /** Horizontal start-delay ruler with centered snapping and a diamond index marker. */
 @Composable
-internal fun ClimateTimerRuler(
+internal fun TimerRuler(
+    options: List<Int>,
     selectedMinutes: Int,
     enabled: Boolean,
     onSelect: (Int) -> Unit
@@ -4757,18 +4758,24 @@ internal fun ClimateTimerRuler(
     val accent = appearance.accent
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val selectedIndex = CLIMATE_TIMER_OPTIONS.indexOf(selectedMinutes).coerceAtLeast(0)
+    var wasScrolling by remember { mutableStateOf(false) }
+    val selectedIndex = options.indexOf(selectedMinutes)
 
-    LaunchedEffect(selectedIndex) { listState.animateScrollToItem(selectedIndex) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
+    }
     LaunchedEffect(listState.isScrollInProgress, selectedIndex) {
-        if (!listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            wasScrolling = true
+        } else if (wasScrolling) {
+            wasScrolling = false
             val info = listState.layoutInfo
             val nearest = nearestClimateTimerIndex(
                 info.visibleItemsInfo.map { Triple(it.index, it.offset, it.size) },
                 info.viewportSize.width
             )
             if (nearest != null && nearest != selectedIndex) {
-                onSelect(CLIMATE_TIMER_OPTIONS[nearest])
+                onSelect(options[nearest])
                 listState.animateScrollToItem(nearest)
             }
         }
@@ -4788,12 +4795,12 @@ internal fun ClimateTimerRuler(
             verticalAlignment = Alignment.CenterVertically,
             userScrollEnabled = enabled
         ) {
-            items(CLIMATE_TIMER_OPTIONS) { minutes ->
+            items(options) { minutes ->
                 val selected = minutes == selectedMinutes
                 Column(
                     Modifier.width(64.dp).clickable(enabled = enabled) {
                         onSelect(minutes)
-                        scope.launch { listState.animateScrollToItem(CLIMATE_TIMER_OPTIONS.indexOf(minutes)) }
+                        scope.launch { listState.animateScrollToItem(options.indexOf(minutes)) }
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -4824,6 +4831,13 @@ internal fun ClimateTimerRuler(
         }
     }
 }
+
+@Composable
+internal fun ClimateTimerRuler(
+    selectedMinutes: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit
+) = TimerRuler(CLIMATE_TIMER_OPTIONS, selectedMinutes, enabled, onSelect)
 
 /** Sculpted top-down 2025 GV70 outline directly on Carbon with borderless seat buttons (for capable trims). */
 @Composable

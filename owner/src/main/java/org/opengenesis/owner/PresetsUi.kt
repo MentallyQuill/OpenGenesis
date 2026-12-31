@@ -910,6 +910,8 @@ private fun HomePresetSlotCard(
 
 // --- EDIT PRESET SCREEN (WITH START DELAY TIMER & CAPABILITY GATING) ---
 
+internal val PRESET_DELAY_OPTIONS = listOf(0, 15, 30, 45, 60)
+
 @Composable
 internal fun EditPresetScreen(
     preset: ClimatePreset,
@@ -1045,35 +1047,17 @@ internal fun EditPresetScreen(
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(0, 15, 30, 45, 60).forEach { m ->
-                    val selected = delayMin == m
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .then(
-                                if (selected) Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accent)
-                                else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 8.dp)
-                            )
-                            .tactileClickable { delayMin = m },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (m == 0) "Now" else "${m}m",
-                            color = if (selected) appearance.accentForeground else Silver,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
+            TimerRuler(
+                options = PRESET_DELAY_OPTIONS,
+                selectedMinutes = delayMin,
+                enabled = true,
+                onSelect = { next ->
+                    if (next != delayMin) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        delayMin = next
                     }
                 }
-            }
+            )
             if (delayMin > 0) {
                 HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                 Row(
