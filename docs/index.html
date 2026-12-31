@@ -598,6 +598,16 @@
     .garage-options label:has([data-alias]){display:block}
     .garage-options input[data-alias]{position:static;opacity:1;cursor:text}
     @media(max-width:480px){body.demo-site #live-phone{height:calc(100dvh - 44px)}}
+    .app-select{position:relative;display:grid;gap:6px;min-width:0}
+    .app-select-label{color:#858B92;font-size:12px}
+    .app-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:52px;padding:12px;border:1px solid #343A42;border-radius:10px;background:#171B21;color:#F2F4F6;text-align:left}
+    .app-select-chevron{color:#D4B483}
+    .app-select-menu{position:absolute;z-index:50;top:100%;left:0;right:0;max-height:260px;overflow:auto;padding:4px;border:1px solid #343A42;border-radius:10px;background:#171B21;box-shadow:0 12px 30px #0008}
+    .app-select-menu[hidden]{display:none}
+    .app-select-menu [data-select-option]{display:block;width:100%;padding:11px 12px;border-radius:7px;color:#E7EAEE;text-align:left}
+    .app-select-menu [data-select-option]:hover,.app-select-menu [data-select-option][aria-selected="true"]{background:#D4B48322;color:#D4B483}
+    .app-select-native{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+    .garage-ui .equipment-row .app-select{width:46%;margin:0}
   </style>
 
 
@@ -4450,7 +4460,10 @@
       const prepared={...v,vinLast4:suffix,nickname,pending:false,hidden:false};
       prepared.linkedService=carService(prepared);
       prepared.make=carMake(prepared);
+      const fleet=fleetModel(prepared);
+      if(fleet&&prepared.make!=="Genesis")prepared.modelFamily=fleet.name;
       prepared.drive ||= carIsEv(prepared)?"EV":"GAS";
+      if(prepared.make!=="Genesis"&&!prepared.other)prepared.fleetId=fleetIdForModelYear(prepared.make,prepared.modelFamily,prepared.year);
       householdEquipment.forEach(k=>{prepared[k]=equipmentValue(equipmentLabel(prepared[k]))});
       if(!prepared.paintCode){prepared.paintCode="#888F99";prepared.neutral=true}
       return prepared;
@@ -4477,6 +4490,20 @@
     const readyCars=()=>visibleVehicles().filter(v=>!v.pending);
     const vinInfo=v=>`VIN •••• ${v.vinLast4} · ${fmtOdo(v.odometer)}`;
     const accountName=v=>garageText(state.aliases?.[v.account]||v.account);
+    function garageSelect(label,attr,items,value){
+      const key=garageText(attr), selected=items.find(([id])=>String(id)===String(value));
+      const options=items.map(([id,name])=>`<option value="${garageText(id)}" ${String(id)===String(value)?'selected':''}>${garageText(name)}</option>`).join('');
+      return `<div class="app-select">
+        ${label?`<span class="app-select-label">${garageText(label)}</span>`:''}
+        <button type="button" class="app-select-trigger" data-select-trigger="${key}" aria-haspopup="listbox" aria-expanded="false">
+          <span>${selected?garageText(selected[1]):"Choose"}</span><span class="app-select-chevron">▾</span>
+        </button>
+        <div class="app-select-menu" data-select-menu="${key}" role="listbox" hidden>
+          ${items.map(([id,name])=>`<button type="button" role="option" data-select-option="${key}" data-value="${garageText(id)}" aria-selected="${String(id)===String(value)}">${garageText(name)}</button>`).join('')}
+        </div>
+        <select class="app-select-native" ${attr} aria-label="${garageText(label)}" tabindex="-1" aria-hidden="true">${options}</select>
+      </div>`;
+    }
     const equipmentNames={climate:"Automatic climate",seats:"Front seat heating",rearSeats:"Rear seat heating",
       steering:"Heated steering wheel",mirrors:"Rear defrost & mirrors",chargingControl:"Remote charging",limits:"Charge limits",locks:"Remote locks",camera:"Surround view",location:"Vehicle location"};
     function equipmentKeys(v){
@@ -4505,11 +4532,23 @@
     const setupSteps=["Vehicle identity","Features & equipment","Appearance"];
     const driveLabels={GAS:"Gasoline",HEV:"Hybrid",PHEV:"Plug-in hybrid",EV:"Electric",DIESEL:"Diesel",FCEV:"Hydrogen"};
     const validIdentity=v=>!!(v.make&&v.year&&v.drive&&(v.other?v.otherName?.trim():v.modelFamily));
+    function fleetModelsForMake(make){return FLEET_MODELS.filter(m=>m.make===make)}
+    function fleetModelOptions(make){return [...new Set(fleetModelsForMake(make).map(m=>m.name))].map(name=>[name,name])}
+    function fleetYearsForModel(make,name){
+      const models=fleetModelsForMake(make).filter(m=>m.name===name);
+      if(models.some(m=>!m.first))return Array.from({length:129},(_,i)=>2028-i);
+      const years=new Set();models.forEach(m=>{for(let year=m.first;year<=m.last;year++)years.add(year)});
+      return [...years].sort((a,b)=>b-a);
+    }
+    function fleetIdForModelYear(make,name,year){
+      const models=fleetModelsForMake(make).filter(m=>m.name===name);
+      return (models.find(m=>m.first&&year>=m.first&&year<=m.last)||models[0])?.id||null;
+    }
     function identityFields(v){
       const make=v.make, models=make==="Genesis"?CATALOG_ORDER.map(k=>[k,US_GENESIS_CATALOG[k].label]):
-        FLEET_MODELS.filter(m=>m.make===make).map(m=>[m.id,m.name+(m.first?' · '+m.first+'–'+m.last:'')]);
-      const years=v.other||v.fleetId&&!fleetModel(v).first?Array.from({length:129},(_,i)=>2028-i):
-        v.modelFamily?carYearsList(v).slice().reverse():[];
+        fleetModelOptions(make);
+      const years=v.other?Array.from({length:129},(_,i)=>2028-i):make==="Genesis"&&v.modelFamily?
+        carYearsList(v).slice().reverse():make!=="Genesis"&&v.modelFamily?fleetYearsForModel(make,v.modelFamily):[];
       const identity=make==="Genesis"&&v.modelFamily;
       return `<div class="vin-fields"><h3>Make</h3>${garageTabs(garageBrands,make,'data-brand')}
         ${make?`<div class="garage-pair">${v.other?`<label>Model<input class="og-input" data-other maxlength="36" value="${garageText(v.otherName)}" placeholder="Enter model"></label>`:
@@ -4521,8 +4560,7 @@
     }
     function featureFields(v){
       return `<p>Choose Equipped or Unequipped. Equipment cannot enable commands your service does not support.</p>
-        ${equipmentKeys(v).map(k=>`<label class="equipment-row">${equipmentNames[k]}
-        <select class="og-input" data-equipment="${k}">${[["Installed","Equipped"],["Absent","Unequipped"]].map(([value,label])=>`<option value="${value}" ${equipmentLabel(v[k])===label?'selected':''}>${label}</option>`).join('')}</select></label>`).join('')}
+        ${equipmentKeys(v).map(k=>`<div class="equipment-row"><span>${equipmentNames[k]}</span>${garageSelect("",`data-equipment="${k}"`,[["Installed","Equipped"],["Absent","Unequipped"]],v[k])}</div>`).join('')}
         ${v.climate==="Absent"?"<p>Climate controls and scheduled starts will be unavailable.</p>":""}`;
     }
     function appearanceFields(v){
@@ -6031,6 +6069,16 @@
       const redraw=rerenderCurrentScreenInPlace;
       const top=()=>{redraw();layer.scrollTop=0};
       const bind=(selector,action)=>layer.querySelectorAll(selector).forEach(el=>el.onclick=()=>action(el));
+      const closeSelects=()=>layer.querySelectorAll('[data-select-menu]').forEach(menu=>{menu.hidden=true;menu.parentElement.querySelector('[data-select-trigger]')?.setAttribute('aria-expanded','false')});
+      layer.querySelectorAll('[data-select-trigger]').forEach(el=>el.onclick=()=>{
+        const menu=el.parentElement.querySelector('[data-select-menu]'), open=menu.hidden;
+        closeSelects();menu.hidden=!open;el.setAttribute('aria-expanded',String(open));
+      });
+      layer.querySelectorAll('[data-select-option]').forEach(el=>el.onclick=()=>{
+        const select=el.closest('.app-select').querySelector('select');
+        select.value=el.dataset.value;select.dispatchEvent(new Event('change',{bubbles:true}));closeSelects();
+      });
+      layer.addEventListener('click',event=>{if(!event.target.closest('.app-select'))closeSelects()});
       bind('[data-section-id]',el=>{editorSection=el.dataset.sectionId;top()});
       bind('[data-prev]',()=>{
         if(draftVehicle.pending&&setupStep>0){setupStep--;top()}
@@ -6053,10 +6101,13 @@
           const custom=el.value==="custom";
           v.other=custom;v.otherName=custom?"":v.otherName;
           v.modelFamily=custom?"":el.value;
-          v.fleetId=custom?null:v.make==="Genesis"?null:el.value;
           v.year="";
+          v.fleetId=custom||v.make==="Genesis"?null:fleetIdForModelYear(v.make,v.modelFamily,v.year);
           v.drive=v.make==="Genesis"&&!custom&&el.value?(carIsEv(v)?"EV":"GAS"):"";
-        }else if(el.hasAttribute('data-year'))v.year=Number(el.value)||"";
+        }else if(el.hasAttribute('data-year')){
+          v.year=Number(el.value)||"";
+          if(v.make!=="Genesis"&&!v.other)v.fleetId=fleetIdForModelYear(v.make,v.modelFamily,v.year);
+        }
         else v.drive=el.value;
         if(!v.paintCode?.startsWith('#'))v.paintCode=null;
         redraw();
