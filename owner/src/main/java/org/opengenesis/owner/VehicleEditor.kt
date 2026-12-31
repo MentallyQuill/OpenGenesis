@@ -81,13 +81,16 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
         val model = catalog.profiles.firstOrNull { it.make == profile.make && it.name == profile.model }
         return catalog.powertrains(model, profile.year).ifEmpty { listOf(Drive.UNKNOWN) }
     }
+    val availableDrives = driveChoices(p)
+    val selectedDrive = availableDrives.singleOrNull() ?: p.drive
     val valid = p.make.isNotBlank() && p.model.isNotBlank() && p.year in 1900..Year.now().value + 2 &&
         (sil == null || p.year in sil.years)
     val neutral = customGenesisPaint(0xFF888F99.toInt())
-    val draft = if (sil != null) GarageAppearance(sil, p.year, paint ?: neutral, equipment = p) else p.appearance()
+    val draftProfile = p.copy(drive = selectedDrive)
+    val draft = if (sil != null) GarageAppearance(sil, p.year, paint ?: neutral, equipment = draftProfile) else draftProfile.appearance()
     val reported = id?.let(book::drive) ?: Drive.UNKNOWN
     val conflict = valid && id != null && (draft.conflictsWith(book.enrolledEv(id)) ||
-        (reported != Drive.UNKNOWN && p.drive != Drive.UNKNOWN && reported != p.drive))
+        (reported != Drive.UNKNOWN && draftProfile.drive != Drive.UNKNOWN && reported != draftProfile.drive))
     fun back() {
         when {
             step == ProfileStep.SUMMARY || (setup && step == ProfileStep.IDENTITY) -> close()
@@ -110,7 +113,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             }
             editor.putString("art$id", uri)
         }
-        val details = p.copy(model = p.model.trim()).normalizedEquipment()
+        val details = p.copy(model = p.model.trim(), drive = selectedDrive).normalizedEquipment()
         if (sil == null) editor.putString("custom$id", details.json()).remove("equipment$id")
             .remove("silhouette$id").remove("year$id").remove("paint$id")
         else editor.remove("custom$id").putString("equipment$id", details.json())
@@ -148,7 +151,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                     }
                     when (step) {
                         ProfileStep.SUMMARY -> {
-                            listOf(ProfileStep.IDENTITY to p.label, ProfileStep.FEATURES to p.drive.label,
+                            listOf(ProfileStep.IDENTITY to p.label, ProfileStep.FEATURES to selectedDrive.label,
                                 ProfileStep.PAINT to (paint?.name ?: p.color.ifBlank { "Neutral" })).forEach { (target, detail) ->
                                 Column(Modifier.fillMaxWidth().luxCardSurface(LocalAppearance.current).clickable { step = target }.padding(14.dp)) {
                                     Text(target.title + "  ›", color = Platinum)
@@ -195,10 +198,10 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                             paint = null
                                         }
                                     }
-                                    if (sil == null) ProfileChoice("Powertrain", p.drive.label,
-                                        driveChoices(p).map { it.label }) { label ->
+                                    if (sil == null && availableDrives.size > 1) ProfileChoice("Powertrain", selectedDrive.label,
+                                        availableDrives.map { it.label }) { label ->
                                         profile = p.copy(drive = Drive.entries.first { it.label == label })
-                                    } else Text("Powertrain · ${p.drive.label}", color = Silver)
+                                    } else Text("Powertrain · ${selectedDrive.label}", color = Silver)
                                 }
                             }
                         }
