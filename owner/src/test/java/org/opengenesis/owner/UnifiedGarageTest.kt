@@ -18,7 +18,7 @@ class UnifiedGarageTest {
         assertNotEquals(creds.accountId, creds.copy(provider = Service.HYUNDAI).accountId)
     }
 
-    private val sample = CustomProfile("Kia", "Niro", 2025, "", "", Drive.PHEV, "Installed", "Installed", "")
+    private val sample = CustomProfile("Kia", "Niro", 2025, Drive.PHEV, "Installed", "Installed", "")
 
     @Test fun plugInAndRegularHybridsHaveDifferentControlSurfaces() {
         val plug = sample.appearance().sampleDashboard(Instant.EPOCH)
@@ -89,7 +89,7 @@ class UnifiedGarageTest {
     }
 
     @Test fun catalogEquipmentSuppliesPowertrainWithoutGrantingServiceAuthority() {
-        val details = CustomProfile("Genesis", "GV60", 2026, "", "", Drive.GAS,
+        val details = CustomProfile("Genesis", "GV60", 2026, Drive.GAS,
             "Installed", "Installed", "")
         val profile = GarageAppearance(GenesisModelSilhouette.GV60, 2026, GENESIS_PAINTS.first(), equipment = details)
         assertEquals(Drive.GAS, profile.selectedDrive)

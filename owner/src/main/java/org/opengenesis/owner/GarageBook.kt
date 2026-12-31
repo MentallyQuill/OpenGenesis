@@ -68,7 +68,7 @@ internal class GarageBook(private val context: Context) {
         profile.ownerProfile?.let { details ->
             if (profile.model == null || details.model != profile.model?.displayLabel) return details.label
         }
-        val label = "${profile.year} ${profile.model?.displayLabel} ${profile.equipment?.trim.orEmpty()}".trim()
+        val label = "${profile.year} ${profile.model?.displayLabel}".trim()
         val duplicate = keys().any { id ->
             id != car.id && appearance(id).let { it.model == profile.model && it.year == profile.year }
         }

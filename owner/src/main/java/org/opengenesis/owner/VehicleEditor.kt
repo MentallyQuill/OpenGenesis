@@ -25,7 +25,7 @@ private enum class ProfileStep(val title: String) {
 }
 
 private fun blankProfile(make: String = "") =
-    CustomProfile(make, "", 0, "", "", Drive.UNKNOWN, "Absent", "Absent", "",
+    CustomProfile(make, "", 0, Drive.UNKNOWN, "Absent", "Absent", "",
         rearSeats = "Absent", steering = "Absent", mirrors = "Absent", charging = "Absent",
         limits = "Absent", locks = "Absent", camera = "Absent", location = "Absent")
 
@@ -105,7 +105,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             }
             editor.putString("art$id", uri)
         }
-        val details = p.copy(model = p.model.trim(), trim = p.trim.trim(), pack = p.pack.trim()).normalizedEquipment()
+        val details = p.copy(model = p.model.trim()).normalizedEquipment()
         if (sil == null) editor.putString("custom$id", details.json()).remove("equipment$id")
             .remove("silhouette$id").remove("year$id").remove("paint$id")
         else editor.remove("custom$id").putString("equipment$id", details.json())
@@ -126,7 +126,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             key(step) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Sample vehicle · No live commands", color = Silver, fontSize = 13.sp)
+                    Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Household preview · No live commands", color = Silver, fontSize = 13.sp)
                     Text(step.title, color = Platinum, fontSize = 23.sp)
                     if (valid && step != ProfileStep.FEATURES) {
                         if (sil != null || catalog.model(p) != null) {
@@ -159,7 +159,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                     Column(Modifier.widthIn(min = 76.dp).semantics { this.selected = selected }
                                         .clickable {
                                             if (!selected) {
-                                                profile = p.copy(make = brand, model = "", year = 0, trim = "", pack = "", drive = Drive.UNKNOWN, color = "")
+                                                profile = p.copy(make = brand, model = "", year = 0, drive = Drive.UNKNOWN, color = "")
                                                 model = null; paint = null; custom = false
                                             }
                                         }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -176,7 +176,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                     val next = GenesisModelSilhouette.entries.find { p.make == "Genesis" && it.displayLabel == name }
                                     if (name != p.model && !(custom && name == "Custom model")) {
                                         custom = name == "Custom model"; model = next; paint = null
-                                        profile = p.copy(model = if (custom) "" else name, year = 0, color = "", trim = "", pack = "",
+                                        profile = p.copy(model = if (custom) "" else name, year = 0, color = "",
                                             drive = when { next == null -> Drive.UNKNOWN; next.isEvDefault -> Drive.EV; else -> Drive.GAS })
                                     }
                                 }
@@ -190,13 +190,11 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                     if (sil == null) ProfileChoice("Powertrain", p.drive.label, Drive.entries.map { it.label }) { label ->
                                         profile = p.copy(drive = Drive.entries.first { it.label == label })
                                     } else Text("Powertrain · ${p.drive.label}", color = Silver)
-                                    field("Trim (optional)", p.trim) { profile = p.copy(trim = it) }
-                                    field("Package (optional)", p.pack) { profile = p.copy(pack = it) }
                                 }
                             }
                         }
                         ProfileStep.FEATURES -> {
-                            Text("Leave uncertain items as Unknown. Installed equipment cannot enable unsupported commands.", color = Silver)
+                            Text("Choose Equipped or Unequipped. Equipment cannot enable unsupported commands.", color = Silver)
                             @Composable fun feature(label: String, value: String, change: (String) -> CustomProfile) {
                                 ProfileChoice(label, equipmentLabel(value), listOf("Equipped", "Unequipped")) {
                                     profile = change(equipmentValue(it))

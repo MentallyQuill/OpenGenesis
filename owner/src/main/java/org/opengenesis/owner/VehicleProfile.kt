@@ -91,7 +91,7 @@ internal fun ProfileConflict(
         val type = d.controls.drive.label
         Text("Connected Services reports $type. Your saved ${profile.ownerProfile?.label ?: profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
         Button(onClick = { manage = true }) { Text("Manage garage") }
-        if (profile.complete) TextButton(onClick = { preview = true }) { Text("Explore with sample data") }
+        if (profile.complete) TextButton(onClick = { preview = true }) { Text("Explore household demo") }
         TextButton(onClick = {
             val id = d.car.id
             book.prefs.edit().remove("custom$id").remove("equipment$id").remove("silhouette$id").remove("year$id").remove("paint$id")

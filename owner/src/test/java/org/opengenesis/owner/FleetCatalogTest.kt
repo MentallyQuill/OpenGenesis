@@ -27,7 +27,7 @@ class FleetCatalogTest {
     )
 
     private fun profile(make: String, model: String, year: Int, drive: Drive = Drive.GAS) =
-        CustomProfile(make, model, year, "", "", drive, "Unknown", "Unknown", "")
+        CustomProfile(make, model, year, drive, "Unknown", "Unknown", "")
 
     private fun shippedDirectory(): File {
         val candidates = listOf(

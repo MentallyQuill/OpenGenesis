@@ -119,7 +119,7 @@ internal fun AccountHub(
             }
         }
         Text("Hyundai and Kia support is experimental. Each vehicle uses its own connected service.", color = Titanium, fontSize = 13.sp)
-        TextButton(onClick = { demo = true }) { Text("Explore sample vehicles", color = accent) }
+        TextButton(onClick = { demo = true }) { Text("Explore household demo", color = accent) }
         }
         if (cars.isNotEmpty()) TextButton(onClick = lock) { Text("Lock garage", color = Silver) }
     }

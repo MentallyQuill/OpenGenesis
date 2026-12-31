@@ -12,16 +12,16 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
 internal data class CustomProfile(
-    val make: String, val model: String, val year: Int, val trim: String, val pack: String,
+    val make: String, val model: String, val year: Int,
     val drive: Drive, val seats: String, val climate: String, val color: String,
     val rearSeats: String = seats, val steering: String = "Unknown", val mirrors: String = "Unknown",
     val charging: String = "Unknown", val limits: String = "Unknown", val locks: String = "Unknown",
     val camera: String = "Unknown", val location: String = "Unknown"
 ) {
-    val label get() = "$year $make $model $trim".trim()
+    val label get() = "$year $make $model".trim()
     fun appearance() = GarageAppearance(null, year, null, this)
     fun json() = JSONObject().put("make", make).put("model", model).put("year", year)
-        .put("trim", trim).put("pack", pack).put("drive", drive.name).put("seats", seats)
+        .put("drive", drive.name).put("seats", seats)
         .put("climate", climate).put("color", color)
         .put("rearSeats", rearSeats).put("steering", steering).put("mirrors", mirrors)
         .put("charging", charging).put("limits", limits).put("locks", locks)
@@ -31,7 +31,7 @@ internal data class CustomProfile(
         fun parse(value: String?) = value?.let { runCatching {
             val obj = JSONObject(it)
             CustomProfile(obj.getString("make"), obj.getString("model"), obj.getInt("year"),
-                obj.optString("trim"), obj.optString("pack"), Drive.valueOf(obj.getString("drive")),
+                Drive.valueOf(obj.getString("drive")),
                 obj.optString("seats", "Unknown"), obj.optString("climate", "Unknown"), obj.optString("color"),
                 obj.optString("rearSeats", obj.optString("seats", "Unknown")), obj.optString("steering", "Unknown"),
                 obj.optString("mirrors", "Unknown"), obj.optString("charging", "Unknown"),
