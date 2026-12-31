@@ -121,28 +121,27 @@ internal fun CustomProfileDialog(car: Vehicle?, book: GarageBook, close: () -> U
                 if (artwork != null) {
                     Image(fleetPainter(draft, 640), contentDescription = "${draft.label} preview",
                         modifier = Modifier.fillMaxWidth().aspectRatio(1280f / 480f))
-                    FleetPaintPicker(
-                        paints = paints,
-                        value = color,
-                        select = { color = it },
-                        onCustom = { start ->
-                            val original = color
-                            val request = ColorPickerRequest(
-                                title = "Custom Exterior Paint",
-                                role = ColorPickerRole.PAINT,
-                                initialArgb = start,
-                                swatches = paints.map { Color(0xFF000000.toInt() or it.rgb) },
-                                onPreview = { argb -> color = formatHexRgb(argb) },
-                                onRevert = { color = original }
-                            )
-                            paintPicker = request
-                            request.onPreview(start)
-                        }
-                    )
-                    if (paints.isEmpty()) {
-                        Text("No verified US paint list for this year. Choose a custom color or enter a paint note.",
-                            color = Titanium, fontSize = 12.sp)
+                }
+                FleetPaintPicker(
+                    paints = paints,
+                    value = color,
+                    select = { color = it },
+                    onCustom = { start ->
+                        val original = color
+                        val request = ColorPickerRequest(
+                            title = "Custom Exterior Paint",
+                            role = ColorPickerRole.PAINT,
+                            initialArgb = start,
+                            swatches = paints.map { Color(0xFF000000.toInt() or it.rgb) },
+                            onPreview = { argb -> color = formatHexRgb(argb) },
+                            onRevert = { color = original }
+                        )
+                        paintPicker = request
                     }
+                )
+                if (paints.isEmpty()) {
+                    Text("No verified US paint list for this year. Choose a custom color or enter a paint note.",
+                        color = Titanium, fontSize = 12.sp)
                 }
                 if ((paints.isEmpty() || color.isNotBlank()) && catalog.colorArgb(draft) == null)
                     field("Exterior paint (note only)", color) { color = it }

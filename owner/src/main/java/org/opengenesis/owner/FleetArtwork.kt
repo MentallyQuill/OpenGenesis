@@ -4,7 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ColorMatrixColorFilter
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.util.LruCache
@@ -55,7 +56,9 @@ internal class FleetCatalog(models: List<String>, colors: List<String>) {
             return (dated.ifEmpty { matches }).singleOrNull()
         }
         exact(raw)?.let { return it }
-        val base = raw.replace(Regex("(pluginhybrid|electric|phev|hybrid|hev|ev|nline|sedan|gtline|awd|fwd)$"), "")
+        val trimmed = raw.replace(Regex("(sx|ex|gt|touring|limited)$"), "")
+        if (trimmed != raw) exact(trimmed)?.let { return it }
+        val base = trimmed.replace(Regex("(pluginhybrid|electric|phev|hybrid|hev|ev|nline|sedan|gtline|awd|fwd)$"), "")
         val bodyStyles = when (base) {
             "k4" -> options.filter { token(it.name).startsWith("k4") }
             "rio" -> options.filter { token(it.name).startsWith("rio") }
@@ -104,8 +107,7 @@ private val fleetBitmaps = object : LruCache<String, Bitmap>(10 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
-// The gallery stores illumination as opaque grayscale. Treat luminance as mask
-// coverage at half strength, preserving the original transparent highlights.
+// Use the same alpha coverage and paint strength as the Genesis silhouettes.
 internal fun fleetBitmap(context: Context, profile: CustomProfile, width: Int): Bitmap? {
     val catalog = FleetCatalog.load(context)
     val model = catalog.model(profile) ?: return null
@@ -127,12 +129,7 @@ internal fun fleetBitmap(context: Context, profile: CustomProfile, width: Int): 
     val canvas = Canvas(output)
     val bounds = Rect(0, 0, output.width, output.height)
     val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = ColorMatrixColorFilter(floatArrayOf(
-            0f, 0f, 0f, 0f, (rgb shr 16).toFloat(),
-            0f, 0f, 0f, 0f, (rgb shr 8 and 255).toFloat(),
-            0f, 0f, 0f, 0f, (rgb and 255).toFloat(),
-            0.5f, 0f, 0f, 0f, 0f
-        ))
+        colorFilter = PorterDuffColorFilter((PAINT_INTENSITY_ALPHA shl 24) or rgb, PorterDuff.Mode.SRC_IN)
     }
     canvas.drawBitmap(mask, null, bounds, tint)
     canvas.drawBitmap(ink, null, bounds, null)

@@ -67,6 +67,17 @@ class ScheduleTest {
         assertFalse(fall.matchesAlarm(repeated.withLaterOffsetAtOverlap(), "warmup"))
     }
 
+    @Test fun delayedClimateKeepsItsSettingsAndRejectsReplacedAlarms() {
+        val climate = Climate(76, true, listOf(6, 2, 7, 8), true, true, true)
+        val timer = CountdownTimer(600_000L, 10, "quick", climate)
+        assertEquals(climate, Climate.restore(timer.climate!!.encode(), List(4) { listOf(6, 7, 8) }))
+        assertTrue(timer.matchesAlarm(600_000L, "quick"))
+        assertFalse(timer.matchesAlarm(300_000L, "quick"))
+        assertFalse(timer.matchesAlarm(600_000L, "warmup"))
+        assertEquals(1, timer.remainingMinutes(Instant.ofEpochMilli(599_999L)))
+        assertFalse(timer.isActiveAt(Instant.ofEpochMilli(600_000L)))
+    }
+
     @Test fun formattingAndCountdown() {
         val weekdays = WeeklySchedule("s2", hour24 = 7, minute = 10, days = setOf(1, 2, 3, 4, 5), presetId = "warmup")
         assertEquals("7:10 AM", weekdays.formattedTime())

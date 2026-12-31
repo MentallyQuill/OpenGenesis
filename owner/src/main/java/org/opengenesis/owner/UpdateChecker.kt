@@ -18,9 +18,7 @@ internal sealed interface UpdateCheckState {
 }
 
 /**
- * Manual-only, zero-permission GitHub Releases update checker (Option 2: Play-Store safe).
- * Queries GitHub's public /releases/latest API over HTTPS with tight timeouts for weak-signal resilience,
- * never polls in the background, and hands off download/install to the user's browser.
+ * Shared by manual and scheduled checks. Downloads remain user-initiated in the browser.
  */
 internal object UpdateChecker {
     private const val TIMEOUT_MS = 8_000

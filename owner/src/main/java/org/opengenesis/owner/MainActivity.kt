@@ -163,6 +163,14 @@ private sealed interface Page {
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        // Activity and JobService callbacks both run on the main thread.
+        private val instances = mutableSetOf<MainActivity>()
+        internal fun hasVehicleWork() = instances.any {
+            it.screenVisible || it.job?.isActive == true || it.currentDashboard()?.busy != null
+        }
+    }
+
     private lateinit var vault: Vault
     private lateinit var store: PreWarmStore
     private lateinit var appearanceStore: AppearanceStore
@@ -176,7 +184,7 @@ class MainActivity : ComponentActivity() {
     private var accountMessage by mutableStateOf<String?>(null)
     private var accountsRevision by mutableIntStateOf(0)
     private var showAccountsOnUnlock = false
-    private var destination: GarageDestination? = null
+    private var destination by mutableStateOf<GarageDestination?>(null)
 
     private fun hasSavedAccess() = vault.hasCredentials() || book.cars().any {
         book.access(it.id).active && Vault(scoped(it)).hasCredentials()
@@ -185,7 +193,6 @@ class MainActivity : ComponentActivity() {
     private fun openDestination(): Boolean {
         val requested = destination ?: return false
         if (page == Page.Preparing || page == Page.BiometricLock) return false
-        destination = null
         val current = currentDashboard()
         if (page != Page.Accounts && current == null) return false
         if (current?.busy != null || prompt != null) {
@@ -193,6 +200,7 @@ class MainActivity : ComponentActivity() {
                 android.widget.Toast.LENGTH_SHORT).show()
             return true
         }
+        destination = null
         val car = requested.resolve(savedCars(), book::access)
         when {
             car == null -> {
@@ -317,7 +325,12 @@ class MainActivity : ComponentActivity() {
 
     private fun switchVehicle(car: Vehicle, reload: Boolean = false) {
         val old = currentDashboard() ?: return
-        if (old.busy != null || prompt != null || !book.access(car.id).active ||
+        if (old.busy != null || prompt != null) {
+            android.widget.Toast.makeText(this, "Finish the current action before switching vehicles.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!book.access(car.id).active ||
             fleet.none { it.id == car.id } || book.prefs.getString("group${car.id}", null) != group) return
         beforeSwitch = old
         dashboards[old.car.id] = old.copy(locationUntilMs = 0L, svm = SvmUiState())
@@ -501,7 +514,7 @@ class MainActivity : ComponentActivity() {
 
     private var garage: UsGarage? = null
     private var phone: PhoneReads? = null
-    private var prompt: CancellationSignal? = null
+    private var prompt by mutableStateOf<CancellationSignal?>(null)
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -518,6 +531,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instances.add(this)
+        ReleaseUpdates.schedule(this)
         if (savedInstanceState == null) destination = intent.garageDestination()
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge(
@@ -568,6 +583,11 @@ class MainActivity : ComponentActivity() {
                 LocalUnits provides appPrefs.units
             ) {
                 MaterialTheme(colorScheme = openGenesisColorScheme(appearance.accent)) {
+                    LaunchedEffect(destination, page is Page.Accounts, currentDashboard()?.car?.id,
+                        currentDashboard()?.busy, prompt) {
+                        if (destination != null && prompt == null && currentDashboard()?.busy == null &&
+                            (page == Page.Accounts || currentDashboard() != null)) openDestination()
+                    }
                     key(epoch) { Screen() }
                 }
             }
@@ -701,6 +721,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        instances.remove(this)
         unregisterReceiver(screenOff)
         end(Page.Login)
         scope.cancel()
@@ -2108,7 +2129,8 @@ class MainActivity : ComponentActivity() {
                             homePresetSlots = cleanedSlots
                             store.saveHomePresetSlots(cleanedSlots)
                         }
-                        if (timer != null && timer!!.presetId !in validIds) {
+                        if (timer != null && timer!!.presetId != CURRENT_CLIMATE_TIMER_ID &&
+                            timer!!.presetId !in validIds) {
                             timer = null
                             store.clearTimer()
                         }
@@ -2136,7 +2158,23 @@ class MainActivity : ComponentActivity() {
                         timer = next
                         store.saveTimer(next)
                     },
-                    onCancelTimer = {
+                    onStartClimateTimer = start@{ mins, climate ->
+                        if (currentDashboard() !== state.dashboard || !canSchedule(state.dashboard)) return@start
+                        requestNotificationPermissionIfNeeded()
+                        val next = CountdownTimer(
+                            targetEpochMs = System.currentTimeMillis() + mins * 60_000L,
+                            durationMinutes = mins,
+                            presetId = CURRENT_CLIMATE_TIMER_ID,
+                            climate = climate.sanitizeFor(state.dashboard.controls)
+                        )
+                        timer = next
+                        store.saveTimer(next)
+                        android.widget.Toast.makeText(this@MainActivity, "Climate starts in ${mins}m.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onCancelTimer = cancel@{
+                        if (currentDashboard()?.car?.id != state.dashboard.car.id ||
+                            carContext.carKey != state.dashboard.car.id) return@cancel
                         timer = null
                         store.clearTimer()
                     },

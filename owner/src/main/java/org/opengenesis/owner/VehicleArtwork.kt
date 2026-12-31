@@ -256,7 +256,7 @@ internal fun garagePlaceholder(): Bitmap {
 private const val STUDIO_CANVAS_W = 1774f
 private const val STUDIO_CANVAS_H = 640f
 private const val RENDER_SCALE = 0.66f // 1170 x 422 px — crisp on high-DPI phones, light on RAM
-private const val PAINT_INTENSITY_ALPHA = 128 // 0.50f exact match to Codex preview renderer
+internal const val PAINT_INTENSITY_ALPHA = 128 // 0.50f exact match to Codex preview renderer
 
 private val paintedSilhouetteCache = object : LruCache<String, Painter>(16) {}
 
@@ -318,7 +318,7 @@ internal fun renderPaintedSilhouette(
     model: GenesisModelSilhouette,
     paint: GenesisPaint
 ): Painter {
-    val cacheKey = "${model.carRes}:${paint.code}"
+    val cacheKey = "${model.name}:${paint.code}"
     paintedSilhouetteCache.get(cacheKey)?.let { return it }
     val out = renderPaintedSilhouetteBitmap(context, model, paint, scale = RENDER_SCALE)
     val painter = BitmapPainter(out.asImageBitmap())

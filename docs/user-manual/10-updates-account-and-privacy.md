@@ -1,12 +1,16 @@
 # Chapter 10: Updates, Account, and Privacy
 
-This chapter explains how manual update checks work, what data stays on your phone, how **Lock app** differs from **Sign out**, and how to move safely to a new phone without leaving charge limits or credentials behind.
+This chapter explains how update checks work, what data stays on your phone, how **Lock app** differs from **Sign out**, and how to move safely to a new phone without leaving charge limits or credentials behind.
 
 ---
 
 ## Checking for updates
 
-OpenGenesis **never** checks for updates in the background and never downloads or installs APKs automatically. Update checks are strictly manual and hand off downloads to your phone's web browser.
+By default, OpenGenesis checks GitHub for official releases in the afternoon. A dot on the Settings icon indicates an available update. Open **Settings → About OpenGenesis** for release notes and download options. Downloads and installation always require your action.
+
+- **Update notifications** is on by default. Android can show one silent notification per release between 2 PM and 5 PM in your phone's local time zone. Tap it to open the official release page. Dismissing it stops reminders for that version.
+- OpenGenesis defers the check while you use the app or run a vehicle command. If the afternoon window passes, it waits until the next afternoon. Android notification permissions and background restrictions can prevent delivery.
+- Turn off **Update notifications** to keep just the in-app indicator. Turn off **Automatic update checks** to check manually only. Both settings apply to all vehicles on this phone.
 
 ![See the installed version and check GitHub for a newer release.](../media/0.8.1/about.jpg)
 *See the installed version and check GitHub for a newer release. Sample data.*
@@ -32,7 +36,7 @@ OpenGenesis **never** checks for updates in the background and never downloads o
 ### Network traffic
 
 - **US Genesis Connected Services (`api.telematics.hyundaiusa.com`):** Receives your sign-in, vehicle status requests, and remote commands directly over verified HTTPS (TLS). OpenGenesis never uses an intermediate OpenGenesis server.
-- **GitHub (`api.github.com` / `github.com`):** Contacted **only** when you manually tap **Check for Updates** or **View on GitHub** on the **About** screen.
+- **GitHub (`api.github.com` / `github.com`):** Used for automatic and manual release checks, release notes and downloads. Update checks include the installed version. They do not send vehicle data or account credentials.
 - **Your Maps app:** Receives your vehicle's exact latitude and longitude **only** after two authenticated taps on the **LOCATION** card in **Vehicle Status**.
 - **No analytics, ads, or crash trackers:** OpenGenesis has zero analytics SDKs and zero background tracking.
 

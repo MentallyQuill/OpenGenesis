@@ -76,6 +76,12 @@ class FleetCatalogTest {
         assertNull(catalog.colorArgb(custom.copy(color = "Midnight custom")))
     }
 
+    @Test fun trimSuffixesResolveWithoutOverridingExactModels() {
+        for (trim in listOf("SX", "EX", "GT", "Touring", "Limited")) {
+            assertEquals("H13", catalog.model(profile("Hyundai", "NEXO $trim", 2024))?.id)
+        }
+    }
+
     @Test fun shippedProfilesResolveAcrossTheirPlanningYears() {
         val directory = shippedDirectory()
         val shipped = FleetCatalog(

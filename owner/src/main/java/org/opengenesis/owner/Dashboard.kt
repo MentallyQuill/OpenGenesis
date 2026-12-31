@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -313,6 +314,7 @@ internal fun VehicleApp(
     onSaveHomePresetSlots: (List<String?>) -> Unit,
     onSaveSchedules: (List<WeeklySchedule>) -> Unit,
     onStartTimer: (Int, String) -> Unit,
+    onStartClimateTimer: (Int, Climate) -> Unit,
     onCancelTimer: () -> Unit,
     onUpdatePrefs: (AppPrefs) -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -532,6 +534,7 @@ internal fun VehicleApp(
                 SubScreen.CLIMATE -> ClimateScreen(
                     d = d,
                     now = now,
+                    timer = timer,
                     onBack = { onNavigate(SubScreen.HOME) },
                     onSaveAsPreset = {
                         val id = "p_" + UUID.randomUUID().toString().take(8)
@@ -543,6 +546,8 @@ internal fun VehicleApp(
                     onUpdateClimate = { nextClimate ->
                         updateDashboard(d.copy(climate = nextClimate, activePresetId = null))
                     },
+                    onStartTimer = onStartClimateTimer,
+                    onCancelTimer = onCancelTimer,
                     onStart = { dialogAction = Remote.START },
                     onStop = { dialogAction = Remote.STOP }
                 )
@@ -833,7 +838,8 @@ private fun HomeScreen(
     val nextScheduleText = remember(timer, schedules, presets, now) {
         if (timer != null && timer.isActiveAt(now)) {
             val mins = timer.remainingMinutes(now).coerceAtLeast(1)
-            val pName = presets.firstOrNull { it.id == timer.presetId }?.name ?: "Climate"
+            val pName = if (timer.climate != null) "Current climate"
+            else presets.firstOrNull { it.id == timer.presetId }?.name ?: "Climate"
             "Timer · In ${mins}m · $pName"
         } else {
             val zonedNow = ZonedDateTime.now()
@@ -907,8 +913,14 @@ private fun HomeScreen(
                         spinning = d.syncing
                     )
                 }
-                HeaderIconButton(enabled = true, onClick = onSettings, label = "Settings") {
-                    GearGlyph(color = Titanium)
+                val update = availableRelease()
+                HeaderIconButton(enabled = true, onClick = onSettings,
+                    label = if (update == null) "Settings" else "Settings, update available") {
+                    Box {
+                        GearGlyph(color = Titanium)
+                        if (update != null) Box(Modifier.align(Alignment.TopEnd).size(7.dp)
+                            .background(accent, CircleShape))
+                    }
                 }
             }
         }
@@ -2952,9 +2964,12 @@ private fun PassiveStatColumn(label: String, value: String, accent: Boolean = fa
 private fun ClimateScreen(
     d: Dashboard,
     now: Instant,
+    timer: CountdownTimer?,
     onBack: () -> Unit,
     onSaveAsPreset: () -> Unit,
     onUpdateClimate: (Climate) -> Unit,
+    onStartTimer: (Int, Climate) -> Unit,
+    onCancelTimer: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -2966,6 +2981,9 @@ private fun ClimateScreen(
     val blocked = d.blocked(now)
     val climateActive = d.history.climateIlluminated(d.report, now)
     val haptic = LocalHapticFeedback.current
+    val activeTimer = timer?.takeIf { it.isActiveAt(now) }
+    var selectedDelay by remember { mutableIntStateOf(0) }
+    LaunchedEffect(activeTimer?.targetEpochMs) { selectedDelay = 0 }
 
     Column(
         modifier = Modifier
@@ -3059,12 +3077,22 @@ private fun ClimateScreen(
             ) { tint -> SteeringWheelHeatGlyph(color = tint) }
         }
 
-        // 10 min | 20 min · Extended runtime selector
-        DurationSegmentedSelector(
-            extended = c.extended,
-            enabled = !isBusy,
-            onSelect = { ext -> onUpdateClimate(c.copy(extended = ext)) }
-        )
+        // Runtime is separate from the start-delay timer below.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "CLIMATE DURATION",
+                color = Titanium,
+                fontSize = 10.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            DurationSegmentedSelector(
+                extended = c.extended,
+                enabled = !isBusy,
+                onSelect = { ext -> onUpdateClimate(c.copy(extended = ext)) }
+            )
+        }
 
         // Show top-down seat map ONLY on vehicles whose enrollment & generation support remote seat heat
         if (d.controls.heat.any { it.isNotEmpty() }) {
@@ -3083,6 +3111,73 @@ private fun ClimateScreen(
             )
         }
 
+        // Start delay chips sit above the action row so they do not compete with Start/Stop.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "START TIMER",
+                color = Titanium,
+                fontSize = 10.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            if (activeTimer != null) {
+                Row(
+                    Modifier.fillMaxWidth().height(38.dp).luxButtonSurface(appearance, active = true)
+                        .tactileClickable(onClick = {
+                            onCancelTimer()
+                            selectedDelay = 0
+                        })
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ClockGlyph(color = accent, size = 14.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            if (activeTimer.climate != null) "Current climate · ${activeTimer.remainingMinutes(now).coerceAtLeast(1)}m"
+                            else "Timer · ${activeTimer.remainingMinutes(now).coerceAtLeast(1)}m",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text("Cancel", color = Platinum, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0, 10, 15, 20, 30, 45, 60).forEach { mins ->
+                        val selected = selectedDelay == mins
+                        Box(
+                            modifier = Modifier
+                                .width(if (mins == 0) 52.dp else 48.dp)
+                                .height(32.dp)
+                                .then(
+                                    if (selected) Modifier.clip(RoundedCornerShape(8.dp)).background(accent)
+                                    else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 8.dp)
+                                )
+                                .tactileClickable(enabled = !isBusy && d.controls.climate) {
+                                    selectedDelay = mins
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (mins == 0) "Now" else "${mins}m",
+                                color = if (selected) appearance.accentForeground else Silver,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Start / Stop Action Row
         Row(
             Modifier.fillMaxWidth(),
@@ -3090,10 +3185,12 @@ private fun ClimateScreen(
         ) {
             val startPending = d.pendingAction == Remote.START
             val stopPending = d.pendingAction == Remote.STOP
-            val startEnabled = d.controls.climate && !isBusy && Remote.START !in blocked
+            val startEnabled = d.controls.climate && !isBusy && Remote.START !in blocked && activeTimer == null
             val stopEnabled = d.controls.climate && !isBusy && Remote.STOP !in blocked
             Button(
-                onClick = onStart,
+                onClick = {
+                    if (selectedDelay > 0) onStartTimer(selectedDelay, c) else onStart()
+                },
                 enabled = startEnabled,
                 modifier = Modifier
                     .weight(3f)
@@ -3120,6 +3217,8 @@ private fun ClimateScreen(
                 Text(
                     when {
                         startPending -> "Starting…"
+                        activeTimer != null -> "Timer armed"
+                        selectedDelay > 0 -> "Start in ${selectedDelay}m"
                         c.extended -> "Start · ${units.formatTempWithUnit(c.temperature)} · 20m"
                         else -> "Start · ${units.formatTempWithUnit(c.temperature)}"
                     },
@@ -3291,12 +3390,31 @@ private fun PreWarmScreen(
                     }
                 }
 
-                PresetChipGrid(
-                    presets = presets,
-                    selectedId = selectedPresetId,
-                    enabled = !timerActive,
-                    onSelect = { selectedPresetId = it }
-                )
+                val adHocClimate = timer?.takeIf { timerActive }?.climate
+                if (adHocClimate != null) {
+                    Row(
+                        Modifier.fillMaxWidth().luxCardSurface(appearance).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ClockGlyph(color = accent, size = 18.dp)
+                        Column {
+                            Text("Current climate", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                units.formatTempWithUnit(adHocClimate.temperature),
+                                color = Titanium,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                } else {
+                    PresetChipGrid(
+                        presets = presets,
+                        selectedId = selectedPresetId,
+                        enabled = !timerActive,
+                        onSelect = { selectedPresetId = it }
+                    )
+                }
             } else {
                 if (schedules.isEmpty()) {
                     Box(
@@ -3842,6 +3960,8 @@ private fun SettingsScreen(
             ) { Text("Sign out", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
         }
 
+        if (LocalPreviewProfile.current == null) UpdatePreferences()
+        val update = availableRelease()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3853,7 +3973,8 @@ private fun SettingsScreen(
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text("About OpenGenesis", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("Version & open-source repository", color = Titanium, fontSize = 12.sp)
+                Text(update?.let { "Version ${it.versionName} is available" } ?: "Version & open-source repository",
+                    color = if (update == null) Titanium else accent, fontSize = 12.sp)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3885,7 +4006,13 @@ private fun AboutScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val versionName = remember(context) { appVersionName(context) }
     val uiScope = rememberCoroutineScope()
-    var updateState by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
+    val preview = LocalPreviewProfile.current != null
+    var updateState by remember {
+        mutableStateOf<UpdateCheckState>(
+            if (preview) UpdateCheckState.Idle else ReleaseUpdates.cached(context)
+                ?.let { UpdateCheckState.Available(it) } ?: UpdateCheckState.Idle
+        )
+    }
 
     fun openExternalUrl(url: String) {
         runCatching {
@@ -3902,6 +4029,7 @@ private fun AboutScreen(onBack: () -> Unit) {
         updateState = UpdateCheckState.Checking
         uiScope.launch {
             updateState = UpdateChecker.checkLatest(versionName)
+            if (!preview) ReleaseUpdates.record(context, updateState)
         }
     }
 
@@ -3959,7 +4087,7 @@ private fun AboutScreen(onBack: () -> Unit) {
             AboutInfoRow("License", "Open Source · AGPLv3")
         }
 
-        // Option 2: Manual GitHub Releases Update Check -> Browser Download (Play-Store safe, zero extra permissions)
+        // Downloads always open in the browser.
         when (val st = updateState) {
             is UpdateCheckState.Available -> {
                 val rel = st.release
@@ -4721,6 +4849,59 @@ private fun SeatZone(
             )
             if (supported) {
                 SeatHeatBars(level = lvl, maxBars = maxBars, barWidth = 11.dp, barHeight = 3.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun availableRelease(): org.opengenesis.core.ReleaseInfo? {
+    if (LocalPreviewProfile.current != null) return null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context, ReleaseUpdates.revision) {
+        if (ReleaseUpdates.automatic(context)) ReleaseUpdates.cached(context) else null
+    }
+}
+
+@Composable
+private fun UpdatePreferences() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appearance = LocalAppearance.current
+    val automatic = remember(ReleaseUpdates.revision) { ReleaseUpdates.automatic(context) }
+    val alerts = remember(ReleaseUpdates.revision) { ReleaseUpdates.alerts(context) }
+    var allowed by remember { mutableStateOf(ReleaseUpdates.notificationsAllowed(context)) }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { allowed = ReleaseUpdates.notificationsAllowed(context) }
+    val settings = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { allowed = ReleaseUpdates.notificationsAllowed(context) }
+
+    Column(Modifier.fillMaxWidth().luxCardSurface(appearance)) {
+        SettingsToggleRow(
+            title = "Automatic update checks",
+            subtitle = "Check GitHub for official releases each afternoon.",
+            checked = automatic,
+            enabled = true
+        ) { ReleaseUpdates.configure(context, !automatic, alerts) }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+        SettingsToggleRow(
+            title = "Update notifications",
+            subtitle = "One silent notification per release, between 2 and 5 PM local time.",
+            checked = automatic && alerts,
+            enabled = automatic
+        ) {
+            ReleaseUpdates.configure(context, automatic, !alerts)
+            if (!alerts && !allowed && android.os.Build.VERSION.SDK_INT >= 33) {
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (automatic && alerts && !allowed) {
+            TextButton(onClick = {
+                settings.launch(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }) {
+                Text("Notifications blocked · Open Android settings", color = appearance.accent)
             }
         }
     }
