@@ -22,6 +22,8 @@ import org.opengenesis.core.ReleaseCheck
 import org.opengenesis.core.ReleaseInfo
 import org.opengenesis.core.ReleaseWindow
 
+internal fun updateNotificationsEnabled(automatic: Boolean, alerts: Boolean) = automatic && alerts
+
 /** App-wide, independent of the active garage profile and vehicle credentials. */
 internal object ReleaseUpdates {
     var revision by androidx.compose.runtime.mutableIntStateOf(0)
@@ -32,7 +34,10 @@ internal object ReleaseUpdates {
     private fun prefs(c: Context) = c.getSharedPreferences("release_updates", Context.MODE_PRIVATE)
     fun automatic(c: Context) = prefs(c).getBoolean("automatic", true)
     fun alerts(c: Context) = prefs(c).getBoolean("alerts", true)
+    fun enabled(c: Context) = updateNotificationsEnabled(automatic(c), alerts(c))
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
+
+    fun configure(c: Context, enabled: Boolean) = configure(c, enabled, enabled)
 
     fun configure(c: Context, automatic: Boolean, alerts: Boolean) {
         prefs(c).edit().putBoolean("automatic", automatic).putBoolean("alerts", alerts).apply()
@@ -43,7 +48,7 @@ internal object ReleaseUpdates {
 
     fun schedule(c: Context, replace: Boolean = false, retry: Boolean = false) {
         val scheduler = c.getSystemService(JobScheduler::class.java)
-        if (!automatic(c)) {
+        if (!enabled(c)) {
             scheduler.cancel(JOB)
             return
         }
@@ -154,7 +159,7 @@ class ReleaseUpdateJob : JobService() {
         work = scope.launch {
             var retry = false
             try {
-                if (!ReleaseUpdates.automatic(this@ReleaseUpdateJob) ||
+                if (!ReleaseUpdates.enabled(this@ReleaseUpdateJob) ||
                     !ReleaseWindow.open(ZonedDateTime.now())) return@launch
                 if (ReleaseUpdates.busy()) {
                     retry = true
@@ -162,7 +167,7 @@ class ReleaseUpdateJob : JobService() {
                 }
                 val result = ReleaseUpdates.checkToday(this@ReleaseUpdateJob)
                 ensureActive()
-                if (!ReleaseUpdates.automatic(this@ReleaseUpdateJob)) return@launch
+                if (!ReleaseUpdates.enabled(this@ReleaseUpdateJob)) return@launch
                 ReleaseUpdates.record(this@ReleaseUpdateJob, result)
                 if (result is UpdateCheckState.Available) {
                     retry = ReleaseUpdates.busy()
@@ -180,7 +185,7 @@ class ReleaseUpdateJob : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         work?.cancel()
-        return ReleaseUpdates.automatic(this)
+        return ReleaseUpdates.enabled(this)
     }
 
     override fun onDestroy() {

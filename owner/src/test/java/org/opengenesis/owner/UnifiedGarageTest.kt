@@ -181,4 +181,11 @@ class UnifiedGarageTest {
     @Test fun presetDelayRulerPreservesExistingIntervals() {
         assertEquals(listOf(0, 15, 30, 45, 60), PRESET_DELAY_OPTIONS)
     }
+
+    @Test fun updateNotificationsUseOneCombinedToggle() {
+        assertFalse(updateNotificationsEnabled(false, false))
+        assertFalse(updateNotificationsEnabled(true, false))
+        assertFalse(updateNotificationsEnabled(false, true))
+        assertTrue(updateNotificationsEnabled(true, true))
+    }
 }

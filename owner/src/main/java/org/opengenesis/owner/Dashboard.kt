@@ -649,10 +649,6 @@ internal fun VehicleApp(
                 }
 
                 SubScreen.SETTINGS -> SettingsScreen(
-                    garageMenu = {
-                        garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
-                    },
-                    onGarage = { if (!preview && d.busy == null) garageMode = "Manage garage" },
                     d = d,
                     prefs = prefs,
                     appearance = appearance,
@@ -3683,8 +3679,6 @@ private fun EditScheduleScreen(
 
 @Composable
 private fun SettingsScreen(
-    garageMenu: @Composable () -> Unit,
-    onGarage: () -> Unit,
     d: Dashboard,
     prefs: AppPrefs,
     appearance: AppearanceSettings,
@@ -3714,29 +3708,13 @@ private fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader(title = "Settings", onBack = onBack)
-        garageMenu()
 
-        // Manage Garage + Appearance + Home Controls + Notifications & Guards
+        // Appearance + Home Controls + Notifications & Guards
         Column(
             Modifier
                 .fillMaxWidth()
                 .luxCardSurface(appearance)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onGarage)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Manage Garage", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Vehicles, silhouettes, nicknames & widgets", color = Titanium, fontSize = 12.sp)
-                }
-                ChevronGlyph(color = accent)
-            }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4949,7 +4927,7 @@ private fun availableRelease(): org.opengenesis.core.ReleaseInfo? {
     if (LocalPreviewProfile.current != null) return null
     val context = androidx.compose.ui.platform.LocalContext.current
     return remember(context, ReleaseUpdates.revision) {
-        if (ReleaseUpdates.automatic(context)) ReleaseUpdates.cached(context) else null
+        if (ReleaseUpdates.enabled(context)) ReleaseUpdates.cached(context) else null
     }
 }
 
@@ -4969,20 +4947,14 @@ private fun UpdatePreferences() {
 
     Column(Modifier.fillMaxWidth().luxCardSurface(appearance)) {
         SettingsToggleRow(
-            title = "Automatic update checks",
-            subtitle = "Check GitHub for official releases each afternoon.",
-            checked = automatic,
-            enabled = true
-        ) { ReleaseUpdates.configure(context, !automatic, alerts) }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
-        SettingsToggleRow(
             title = "Update notifications",
-            subtitle = "One silent notification per release, between 2 and 5 PM local time.",
-            checked = automatic && alerts,
-            enabled = automatic
+            subtitle = "Check for official releases each afternoon and send one silent notification per release.",
+            checked = updateNotificationsEnabled(automatic, alerts),
+            enabled = true
         ) {
-            ReleaseUpdates.configure(context, automatic, !alerts)
-            if (!alerts && !allowed && android.os.Build.VERSION.SDK_INT >= 33) {
+            val enable = !updateNotificationsEnabled(automatic, alerts)
+            ReleaseUpdates.configure(context, enable)
+            if (enable && !allowed && android.os.Build.VERSION.SDK_INT >= 33) {
                 permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
