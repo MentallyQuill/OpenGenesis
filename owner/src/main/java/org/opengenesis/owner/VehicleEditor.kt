@@ -76,6 +76,11 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
     val sil = model
     val p = profile
     val genesisService = id?.let { book.service(it).make == "Genesis" } ?: (p.make == "Genesis")
+    fun driveChoices(profile: CustomProfile): List<Drive> {
+        if (custom) return Drive.entries.filter { it != Drive.UNKNOWN }
+        val model = catalog.profiles.firstOrNull { it.make == profile.make && it.name == profile.model }
+        return catalog.powertrains(model, profile.year).ifEmpty { listOf(Drive.UNKNOWN) }
+    }
     val valid = p.make.isNotBlank() && p.model.isNotBlank() && p.year in 1900..Year.now().value + 2 &&
         (sil == null || p.year in sil.years)
     val neutral = customGenesisPaint(0xFF888F99.toInt())
@@ -185,9 +190,13 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                     val years = sil?.years ?: models.filter { !custom && it.name == p.model && !it.undated }
                                         .flatMap { it.first..it.last }.distinct().ifEmpty { (1900..Year.now().value+2).toList() }
                                     ProfileChoice("Model year", p.year.takeIf { it > 0 }?.toString().orEmpty(), years.sortedDescending().map { it.toString() }) {
-                                        if (it.toInt() != p.year) { profile = p.copy(year = it.toInt(), color = ""); paint = null }
+                                        if (it.toInt() != p.year) {
+                                            profile = p.copy(year = it.toInt(), color = "", drive = if (sil == null) Drive.UNKNOWN else p.drive)
+                                            paint = null
+                                        }
                                     }
-                                    if (sil == null) ProfileChoice("Powertrain", p.drive.label, Drive.entries.map { it.label }) { label ->
+                                    if (sil == null) ProfileChoice("Powertrain", p.drive.label,
+                                        driveChoices(p).map { it.label }) { label ->
                                         profile = p.copy(drive = Drive.entries.first { it.label == label })
                                     } else Text("Powertrain · ${p.drive.label}", color = Silver)
                                 }

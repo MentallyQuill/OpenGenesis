@@ -25,7 +25,7 @@ internal data class FleetModel(val id: String, val name: String, val first: Int,
 
 internal data class FleetPaint(val name: String, val rgb: Int, val manufacturerListed: Boolean)
 
-internal class FleetCatalog(models: List<String>, colors: List<String>) {
+internal class FleetCatalog(models: List<String>, colors: List<String>, powertrains: List<String> = emptyList()) {
     val profiles = models.map {
         val (id, name, first, last) = it.split('\t')
         FleetModel(id, name, first.toInt(), last.toInt())
@@ -33,10 +33,19 @@ internal class FleetCatalog(models: List<String>, colors: List<String>) {
     private val paints = colors.map { it.split('\t') }
         .groupBy({ Triple(it[0], it[1].toInt(), it[2]) },
             { FleetPaint(it[3], it[4].toInt(16), it[5] == "1") })
+    private val powertrainChoices = powertrains.mapNotNull { line ->
+        val parts = line.split('\t')
+        if (parts.size != 3) return@mapNotNull null
+        (parts[0] to parts[1].toInt()) to parts[2].split(',').map(Drive::valueOf)
+    }.toMap()
 
     fun choices(make: String, year: Int) = profiles.filter {
         it.make.equals(make, true) && it.matchesYear(year)
     }.sortedBy { it.name }
+
+    fun powertrains(model: FleetModel?, year: Int): List<Drive> = model?.let {
+        powertrainChoices[it.id to year] ?: powertrainChoices[it.id to 0].orEmpty()
+    }.orEmpty()
 
     private fun token(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
 
@@ -98,7 +107,8 @@ internal class FleetCatalog(models: List<String>, colors: List<String>) {
         @Volatile private var instance: FleetCatalog? = null
         fun load(context: Context): FleetCatalog = instance ?: synchronized(this) {
             fun rows(name: String) = context.assets.open("fleet/$name.tsv").bufferedReader().use { it.readLines() }
-            instance ?: FleetCatalog(rows("models"), rows("paints")).also { instance = it }
+            val powerRows = runCatching { rows("powertrains") }.getOrElse { emptyList() }
+            instance ?: FleetCatalog(rows("models"), rows("paints"), powerRows).also { instance = it }
         }
     }
 }

@@ -97,4 +97,21 @@ class FleetCatalogTest {
             }
         }
     }
+
+    @Test fun powertrainsAreSpecificToModelAndYear() {
+        val directory = shippedDirectory()
+        val catalog = FleetCatalog(
+            File(directory, "models.tsv").readLines(Charsets.UTF_8),
+            File(directory, "paints.tsv").readLines(Charsets.UTF_8),
+            File(directory, "powertrains.tsv").readLines(Charsets.UTF_8)
+        )
+        val sonata = catalog.profiles.first { it.id == "H22" }
+        assertEquals(listOf(Drive.GAS, Drive.HEV), catalog.powertrains(sonata, 2025))
+        val niro = catalog.profiles.first { it.id == "K12" }
+        assertEquals(listOf(Drive.GAS, Drive.HEV, Drive.PHEV, Drive.EV), catalog.powertrains(niro, 2025))
+        val ev6 = catalog.profiles.first { it.id == "K03" }
+        assertEquals(listOf(Drive.EV), catalog.powertrains(ev6, 2025))
+        val nexo = catalog.profiles.first { it.id == "H31" }
+        assertEquals(listOf(Drive.FCEV), catalog.powertrains(nexo, 2025))
+    }
 }
