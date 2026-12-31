@@ -4438,19 +4438,21 @@
     }
     // A fictional household for potential users. All VIN suffixes are simulated.
     const householdEquipment=["seats","rearSeats","climate","steering","mirrors","chargingControl","limits","locks","camera","location"];
+    const equipmentLabel=value=>value==="Absent"||value==="Unequipped"?"Unequipped":"Equipped";
+    const equipmentValue=label=>label==="Unequipped"?"Absent":"Installed";
     function enrollment(id,vinLast4,odometer,account="Primary",linkedService="Genesis Connected Services",make="Genesis") {
       return {id,vinLast4,odometer,account,linkedService,make,pending:true,hidden:false,
         modelFamily:"",fleetId:null,other:false,otherName:"",drive:"",year:"",trim:"",pack:"",
         paintCode:null,neutral:true,nickname:"",photo:null,
-        seats:"Unknown",rearSeats:"Unknown",climate:"Unknown",steering:"Unknown",mirrors:"Unknown",
-        chargingControl:"Unknown",limits:"Unknown",locks:"Unknown",camera:"Unknown",location:"Unknown"};
+        seats:"Absent",rearSeats:"Absent",climate:"Absent",steering:"Absent",mirrors:"Absent",
+        chargingControl:"Absent",limits:"Absent",locks:"Absent",camera:"Absent",location:"Absent"};
     }
     function prepareHouseholdVehicle(v,suffix,nickname){
       const prepared={...v,vinLast4:suffix,nickname,pending:false,hidden:false};
       prepared.linkedService=carService(prepared);
       prepared.make=carMake(prepared);
       prepared.drive ||= carIsEv(prepared)?"EV":"GAS";
-      householdEquipment.forEach(k=>{if(prepared[k]===undefined)prepared[k]="Unknown"});
+      householdEquipment.forEach(k=>{prepared[k]=equipmentValue(equipmentLabel(prepared[k]))});
       if(!prepared.paintCode){prepared.paintCode="#888F99";prepared.neutral=true}
       return prepared;
     }
@@ -4522,7 +4524,7 @@
     function featureFields(v){
       return `<p>Leave anything uncertain as Unknown. Installed equipment cannot enable commands your service does not support.</p>
         ${equipmentKeys(v).map(k=>`<label class="equipment-row">${equipmentNames[k]}
-        <select class="og-input" data-equipment="${k}">${["Unknown","Installed","Absent"].map(x=>`<option ${v[k]===x?'selected':''}>${x}</option>`).join('')}</select></label>`).join('')}
+        <select class="og-input" data-equipment="${k}">${[["Installed","Equipped"],["Absent","Unequipped"]].map(([value,label])=>`<option value="${value}" ${equipmentLabel(v[k])===label?'selected':''}>${label}</option>`).join('')}</select></label>`).join('')}
         ${v.climate==="Absent"?"<p>Climate controls and scheduled starts will be unavailable.</p>":""}`;
     }
     function appearanceFields(v){
@@ -6078,6 +6080,7 @@
           v.range=v.fuelRangeMiles+(v.electricRangeMiles||0);
         }
         if(v.chargingControl==="Absent")v.charging=false;
+        householdEquipment.forEach(k=>{v[k]=equipmentValue(equipmentLabel(v[k]))});
         v.pending=false;
         Object.assign(saved,v);
         state.defaultVehicleId ||= v.id;
