@@ -3526,29 +3526,6 @@
             </div>
           </div>
 
-          <!-- Start Delay (Timer-Combined Preset) -->
-          <div class="lux-card rounded-[12px] p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Start Delay</span>
-              <span class="text-xs font-semibold tnum" style="color:${p.delayMin > 0 ? C.accent : '#858B92'};">${p.delayMin > 0 ? `Starts in ${p.delayMin}m` : 'Immediate'}</span>
-            </div>
-            ${timerRuler(delayChoices, p.delayMin, "preset-delay")}
-            ${p.delayMin > 0 ? `
-              <div class="flex items-center justify-between pt-1" style="border-top:1px solid rgba(255,255,255,0.06);">
-                <span class="text-xs" style="color:#858B92;">Fine-tune delay</span>
-                <div class="flex items-center gap-2">
-                  <button data-pe-delay-step="-5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">−</button>
-                  <span class="text-xs font-semibold tnum w-11 text-center" style="color:${C.accent};">${p.delayMin}m</span>
-                  <button data-pe-delay-step="5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">+</button>
-                </div>
-              </div>` : ''}
-            <div class="text-[11px] leading-snug" style="color:#6B717A;">
-              ${p.delayMin > 0
-                ? `One tap arms a ${p.delayMin}-minute countdown timer before triggering climate.`
-                : 'One tap starts climate immediately with these settings.'}
-            </div>
-          </div>
-
           <!-- Defrost, Heated Mirrors & Wheel -->
           <div class="grid grid-cols-3 gap-2.5">
             <button data-pe-opt="frontDefrost" class="lux-btn flat-ctrl pressable ${p.frontDefrost ? 'is-on' : ''}" style="height:62px;color:${p.frontDefrost ? C.accent : '#6B717A'};">
@@ -3588,6 +3565,29 @@
             </div>
           </div>
           `:''}
+
+          <!-- Start Delay (Timer-Combined Preset) -->
+          <div class="lux-card rounded-[12px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Start Delay</span>
+              <span class="text-xs font-semibold tnum" style="color:${p.delayMin > 0 ? C.accent : '#858B92'};">${p.delayMin > 0 ? `Starts in ${p.delayMin}m` : 'Immediate'}</span>
+            </div>
+            ${timerRuler(delayChoices, p.delayMin, "preset-delay")}
+            ${p.delayMin > 0 ? `
+              <div class="flex items-center justify-between pt-1" style="border-top:1px solid rgba(255,255,255,0.06);">
+                <span class="text-xs" style="color:#858B92;">Fine-tune delay</span>
+                <div class="flex items-center gap-2">
+                  <button data-pe-delay-step="-5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">−</button>
+                  <span class="text-xs font-semibold tnum w-11 text-center" style="color:${C.accent};">${p.delayMin}m</span>
+                  <button data-pe-delay-step="5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">+</button>
+                </div>
+              </div>` : ''}
+            <div class="text-[11px] leading-snug" style="color:#6B717A;">
+              ${p.delayMin > 0
+                ? `One tap arms a ${p.delayMin}-minute countdown timer before triggering climate.`
+                : 'One tap starts climate immediately with these settings.'}
+            </div>
+          </div>
 
           <button data-nav="presets" class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
             Save Preset
