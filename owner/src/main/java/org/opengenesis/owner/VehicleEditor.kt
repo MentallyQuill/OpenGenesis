@@ -152,13 +152,13 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                         }
                         ProfileStep.IDENTITY -> {
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                listOf("Genesis", "Hyundai", "Kia", "Other").forEach { brand ->
+                                listOf("Genesis", "Hyundai", "Kia").forEach { brand ->
                                     val selected = p.make == brand
                                     Column(Modifier.widthIn(min = 76.dp).semantics { this.selected = selected }
                                         .clickable {
                                             if (!selected) {
                                                 profile = p.copy(make = brand, model = "", year = 0, trim = "", pack = "", drive = Drive.UNKNOWN, color = "")
-                                                model = null; paint = null; custom = brand == "Other"
+                                                model = null; paint = null; custom = false
                                             }
                                         }, horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(brand, color = if (selected) accent else Silver, modifier = Modifier.padding(vertical = 14.dp))
@@ -170,10 +170,10 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                 val models = catalog.profiles.filter { it.make == p.make }
                                 val choices = if (p.make == "Genesis") GenesisModelSilhouette.entries.map { it.displayLabel }
                                     else models.map { it.name }.distinct().sorted()
-                                if (p.make != "Other") ProfileChoice("Model", if (custom) "Other model" else p.model, choices + "Other model") { name ->
+                                if (p.make.isNotBlank()) ProfileChoice("Model", if (custom) "Custom model" else p.model, choices + "Custom model") { name ->
                                     val next = GenesisModelSilhouette.entries.find { p.make == "Genesis" && it.displayLabel == name }
-                                    if (name != p.model && !(custom && name == "Other model")) {
-                                        custom = name == "Other model"; model = next; paint = null
+                                    if (name != p.model && !(custom && name == "Custom model")) {
+                                        custom = name == "Custom model"; model = next; paint = null
                                         profile = p.copy(model = if (custom) "" else name, year = 0, color = "", trim = "", pack = "",
                                             drive = when { next == null -> Drive.UNKNOWN; next.isEvDefault -> Drive.EV; else -> Drive.GAS })
                                     }
