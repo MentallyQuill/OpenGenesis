@@ -166,16 +166,15 @@ class UnifiedGarageTest {
         assertEquals(listOf(0, 10, 15, 20, 30, 45, 60), CLIMATE_TIMER_OPTIONS)
     }
 
-    @Test fun climateTimerRulerSnapsToTheItemClosestToTheViewportCenter() {
-        val items = listOf(
-            Triple(0, 0, 64),
-            Triple(1, 68, 64),
-            Triple(2, 136, 64)
-        )
-        assertEquals(0, nearestClimateTimerIndex(items, 100))
-        assertEquals(1, nearestClimateTimerIndex(items, 200))
-        assertEquals(2, nearestClimateTimerIndex(items, 300))
-        assertNull(nearestClimateTimerIndex(emptyList(), 200))
+    @Test fun timerGaugeMapsPositionsToNonuniformDetents() {
+        assertEquals(0, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, 0f))
+        assertEquals(20, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, 3f))
+        assertEquals(20, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, 3.49f))
+        assertEquals(30, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, 3.5f))
+        assertEquals(60, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, 6f))
+        assertEquals(-1, timerOptionForPosition(emptyList(), 3f))
+        assertEquals(3, timerIndexForValue(CLIMATE_TIMER_OPTIONS, 22))
+        assertEquals(4, timerIndexForValue(CLIMATE_TIMER_OPTIONS, 35))
     }
 
     @Test fun presetDelayRulerPreservesExistingIntervals() {

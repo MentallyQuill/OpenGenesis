@@ -579,10 +579,18 @@
     body.demo-site > div > div:nth-child(2) > div:first-child > div:first-child,
     body.demo-site > div > div:nth-child(2) > div:first-child > div:last-child { display:none !important; }
     body.demo-site #live-phone { margin:0 auto; }
-    .timer-ruler{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:4px 2px}
-    .timer-ruler::-webkit-scrollbar{display:none}
-    .timer-ruler-option{flex:0 0 64px;scroll-snap-align:center;min-height:44px;border-radius:9px;color:#C2C7CD;background:#1D2026;font-size:12px;font-weight:600}
-    .timer-ruler-option.is-active{background:var(--accent,#D4B483);color:#141619}
+    .timer-ruler{display:block;width:100%;touch-action:none;user-select:none;cursor:ew-resize;outline:none;border-radius:8px}
+    .timer-ruler:focus-visible{outline:2px solid var(--accent,#D4B483);outline-offset:3px}
+    .timer-ruler svg{display:block;width:100%;height:auto;overflow:visible}
+    .timer-ruler-rail{stroke:#2C3036;stroke-width:2;stroke-linecap:round}
+    .timer-ruler-detent{cursor:pointer}
+    .timer-ruler-detent line{stroke:#5C626B;stroke-width:1.2;stroke-linecap:round}
+    .timer-ruler-detent text{fill:#858B92;font-size:11px;font-weight:600;font-family:inherit}
+    .timer-ruler-detent.is-active line{stroke:var(--accent,#D4B483);stroke-width:2.2}
+    .timer-ruler-detent.is-active text{fill:var(--accent,#D4B483)}
+    .timer-ruler-thumb-line{stroke:var(--accent,#D4B483);stroke-width:2.4;stroke-linecap:round}
+    .timer-ruler-thumb{fill:var(--accent,#D4B483)}
+    .timer-ruler-value{fill:var(--accent,#D4B483);font-size:11px;font-weight:700;text-anchor:middle;font-family:inherit}
     body.demo-site .demo-choice{display:none!important}
     body.demo-site > div > div:nth-child(2) > div:first-child > div:not(#live-phone){display:none!important}
     .vin-garage{color:#eef1f5;gap:14px}
@@ -1299,44 +1307,127 @@
         </svg>`;
     }
 
+    function timerLabel(minutes) { return minutes ? minutes + 'm' : 'Now'; }
+    function timerIndex(options, selected) {
+      const numeric = Number(selected);
+      const exact = options.indexOf(numeric);
+      if (exact >= 0) return exact;
+      let nearest = 0;
+      options.forEach((option, index) => {
+        if (Math.abs(option - numeric) < Math.abs(options[nearest] - numeric)) nearest = index;
+      });
+      return nearest;
+    }
     function timerRuler(options, selected, attr) {
-      return `<div class="timer-ruler" data-timer-ruler="${attr}" onscroll="snapTimerRuler(this)">${options.map(minutes => `<button type="button" data-timer-option="${attr}" data-value="${minutes}" aria-pressed="${selected === minutes}" class="timer-ruler-option ${selected === minutes ? 'is-active' : ''}" onclick="selectTimerOption('${attr}', ${minutes})">${minutes ? minutes + 'm' : 'Now'}</button>`).join('')}</div>`;
+      const numeric = Number(selected) || 0;
+      const index = timerIndex(options, numeric);
+      const x = 16 + 298 * index / Math.max(1, options.length - 1);
+      const labelX = Math.max(28, Math.min(302, x));
+      const ticks = options.map((minutes, index) => {
+        const x = 16 + 298 * index / Math.max(1, options.length - 1);
+        const active = minutes === numeric;
+        const anchor = index === 0 ? 'start' : index === options.length - 1 ? 'end' : 'middle';
+        return `<g data-timer-option="${attr}" data-value="${minutes}" class="timer-ruler-detent ${active ? 'is-active' : ''}">
+          <line x1="${x}" y1="31" x2="${x}" y2="${active ? 51 : 45}"/>
+          <text x="${x}" y="69" text-anchor="${anchor}">${timerLabel(minutes)}</text>
+        </g>`;
+      }).join('');
+      return `<div class="timer-ruler" data-timer-ruler="${attr}" role="slider" tabindex="0" aria-label="Start timer" aria-orientation="horizontal" aria-valuemin="${options[0]}" aria-valuemax="${options[options.length - 1]}" aria-valuenow="${numeric}" aria-valuetext="${timerLabel(numeric)}"
+        onpointerdown="timerRulerPointerDown(event,this)" onpointermove="timerRulerPointerMove(event,this)" onpointerup="timerRulerPointerUp(event,this)" onpointercancel="timerRulerPointerCancel(this)" onkeydown="timerRulerKeydown(event,this)">
+        <svg viewBox="0 0 330 78" aria-hidden="true">
+          <line class="timer-ruler-rail" x1="16" y1="44" x2="314" y2="44"/>
+          ${ticks}
+          <line data-timer-thumb-line x1="${x}" y1="25" x2="${x}" y2="51"/>
+          <polygon data-timer-thumb points="${x},17 ${x + 7},25 ${x},33 ${x - 7},25"/>
+          <text data-timer-value x="${labelX}" y="10">${timerLabel(numeric)}</text>
+        </svg>
+      </div>`;
+    }
+    function updateTimerRuler(ruler, value) {
+      const ticks = [...ruler.querySelectorAll('[data-timer-option]')];
+      if (!ticks.length) return;
+      const options = ticks.map(tick => Number(tick.dataset.value));
+      const index = timerIndex(options, value);
+      const x = 16 + 298 * index / Math.max(1, options.length - 1);
+      ruler.setAttribute('aria-valuenow', String(value));
+      ruler.setAttribute('aria-valuetext', timerLabel(value));
+      ticks.forEach(tick => {
+        const active = Number(tick.dataset.value) === value;
+        tick.classList.toggle('is-active', active);
+        tick.querySelector('line')?.setAttribute('y2', active ? '51' : '45');
+      });
+      const line = ruler.querySelector('[data-timer-thumb-line]');
+      const thumb = ruler.querySelector('[data-timer-thumb]');
+      const label = ruler.querySelector('[data-timer-value]');
+      if (line) { line.setAttribute('x1', x); line.setAttribute('x2', x); }
+      if (thumb) thumb.setAttribute('points', `${x},17 ${x + 7},25 ${x},33 ${x - 7},25`);
+      if (label) {
+        label.setAttribute('x', Math.max(28, Math.min(302, x)));
+        label.textContent = timerLabel(value);
+      }
     }
     function selectTimerOption(attr, value, rerender = true) {
       const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return;
       if (attr === 'delay') state.quickDelay = numeric;
       if (attr === 'preset-delay') {
         const preset = getPresetById(state.editPresetId);
-        if (preset) preset.delayMin = numeric;
+        if (!preset) return;
+        preset.delayMin = numeric;
       }
       if (rerender) {
         rerenderCurrentScreenInPlace();
-        requestAnimationFrame(() => {
-          const ruler = document.querySelector(`[data-timer-ruler="${attr}"]`);
-          ruler?.querySelector(`[data-value="${numeric}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-        });
       } else {
-        const ruler = document.querySelector(`[data-timer-ruler="${attr}"]`);
-        ruler?.querySelectorAll('[data-timer-option]').forEach(option => {
-          const active = Number(option.dataset.value) === numeric;
-          option.classList.toggle('is-active', active);
-          option.setAttribute('aria-pressed', String(active));
-        });
+        document.querySelectorAll(`[data-timer-ruler="${attr}"]`).forEach(ruler => updateTimerRuler(ruler, numeric));
       }
     }
-    function snapTimerRuler(ruler) {
-      clearTimeout(ruler._snapTimer);
-      ruler._snapTimer = setTimeout(() => {
-        const options = [...ruler.querySelectorAll('[data-timer-option]')];
-        if (!options.length) return;
-        const center = ruler.getBoundingClientRect().left + ruler.clientWidth / 2;
-        const nearest = options.reduce((best, option) => {
-          const rect = option.getBoundingClientRect();
-          const distance = Math.abs(rect.left + rect.width / 2 - center);
-          return distance < best.distance ? { option, distance } : best;
-        }, { option: null, distance: Infinity });
-        if (nearest.option) selectTimerOption(ruler.dataset.timerRuler, nearest.option.dataset.value, false);
-      }, 100);
+    function timerRulerApplyPointer(event, ruler) {
+      const ticks = [...ruler.querySelectorAll('[data-timer-option]')];
+      if (!ticks.length) return;
+      const rect = ruler.getBoundingClientRect();
+      const pad = rect.width * (16 / 330);
+      const usable = Math.max(1, rect.width - pad * 2);
+      const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left - pad) / usable));
+      const index = Math.round(fraction * (ticks.length - 1));
+      selectTimerOption(ruler.dataset.timerRuler, ticks[index].dataset.value, false);
+    }
+    function timerRulerPointerDown(event, ruler) {
+      if (event.button !== undefined && event.button !== 0) return;
+      event.preventDefault();
+      ruler._timerDragging = true;
+      ruler._timerPointerId = event.pointerId;
+      ruler._timerStartValue = Number(ruler.getAttribute('aria-valuenow')) || 0;
+      try { ruler.setPointerCapture(event.pointerId); } catch (_) {}
+      timerRulerApplyPointer(event, ruler);
+    }
+    function timerRulerPointerMove(event, ruler) {
+      if (!ruler._timerDragging || event.pointerId !== ruler._timerPointerId) return;
+      timerRulerApplyPointer(event, ruler);
+    }
+    function timerRulerPointerUp(event, ruler) {
+      if (!ruler._timerDragging || event.pointerId !== ruler._timerPointerId) return;
+      ruler._timerDragging = false;
+      try { ruler.releasePointerCapture(event.pointerId); } catch (_) {}
+      selectTimerOption(ruler.dataset.timerRuler, ruler.getAttribute('aria-valuenow'), true);
+    }
+    function timerRulerPointerCancel(ruler) {
+      if (!ruler._timerDragging) return;
+      ruler._timerDragging = false;
+      selectTimerOption(ruler.dataset.timerRuler, ruler._timerStartValue, true);
+    }
+    function timerRulerKeydown(event, ruler) {
+      const ticks = [...ruler.querySelectorAll('[data-timer-option]')];
+      if (!ticks.length) return;
+      const options = ticks.map(tick => Number(tick.dataset.value));
+      let index = timerIndex(options, Number(ruler.getAttribute('aria-valuenow')));
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') index--;
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') index++;
+      else if (event.key === 'Home') index = 0;
+      else if (event.key === 'End') index = options.length - 1;
+      else return;
+      event.preventDefault();
+      index = Math.max(0, Math.min(options.length - 1, index));
+      selectTimerOption(ruler.dataset.timerRuler, options[index], true);
     }
     const FLEET_POWERTRAINS={"H01|2018":["GAS"],"H01|2019":["GAS"],"H01|2020":["GAS"],"H01|2021":["GAS"],"H01|2022":["GAS"],"H02|2017":["GAS"],"H03|2017":["GAS"],"H03|2018":["GAS"],"H03|2019":["GAS"],"H03|2020":["GAS"],"H04|2021":["GAS","HEV"],"H04|2022":["GAS","HEV"],"H04|2023":["GAS","HEV"],"H04|2024":["GAS","HEV"],"H04|2025":["GAS","HEV"],"H04|2026":["GAS","HEV"],"H05|2017":["GAS"],"H06|2018":["GAS"],"H06|2019":["GAS"],"H06|2020":["GAS"],"H07|2017":["GAS","HEV","EV"],"H07|2018":["GAS","HEV","PHEV","EV"],"H07|2019":["GAS","HEV","PHEV","EV"],"H07|2020":["GAS","HEV","PHEV","EV"],"H07|2021":["GAS","HEV","PHEV","EV"],"H07|2022":["GAS","HEV","PHEV"],"H08|2022":["EV"],"H08|2023":["EV"],"H08|2024":["EV"],"H08|2025":["EV"],"H08|2026":["EV"],"H09|2023":["EV"],"H09|2024":["EV"],"H09|2025":["EV"],"H09|2026":["EV"],"H10|2026":["EV"],"H11|2018":["GAS","EV"],"H11|2019":["GAS","EV"],"H11|2020":["GAS","EV"],"H11|2021":["GAS","HEV","EV"],"H11|2022":["GAS","HEV","EV"],"H11|2023":["GAS","HEV","EV"],"H12|2024":["GAS","HEV"],"H12|2025":["GAS","HEV"],"H12|2026":["GAS","HEV"],"H13|2019":["FCEV"],"H13|2020":["FCEV"],"H13|2021":["FCEV"],"H13|2022":["FCEV"],"H13|2023":["FCEV"],"H13|2024":["FCEV"],"H13|2025":["FCEV"],"H14|2020":["GAS"],"H14|2021":["GAS"],"H14|2022":["GAS"],"H14|2023":["GAS"],"H14|2024":["GAS"],"H14|2025":["GAS"],"H15|2026":["GAS"],"H16|2022":["GAS"],"H16|2023":["GAS"],"H16|2024":["GAS"],"H16|2025":["GAS"],"H16|2026":["GAS"],"H17|2017":["GAS"],"H17|2018":["GAS"],"H18|2017":["GAS"],"H18|2018":["GAS"],"H18|2019":["GAS"],"H19|2019":["GAS"],"H19|2020":["GAS"],"H19|2021":["GAS","HEV"],"H19|2022":["GAS","HEV"],"H19|2023":["GAS","HEV"],"H20|2024":["GAS","HEV"],"H20|2025":["GAS","HEV"],"H20|2026":["GAS","HEV"],"H21|2017":["GAS","HEV","PHEV"],"H21|2018":["GAS","HEV","PHEV"],"H21|2019":["GAS","HEV","PHEV"],"H22|2020":["GAS","HEV"],"H22|2021":["GAS","HEV"],"H22|2022":["GAS","HEV"],"H22|2023":["GAS","HEV"],"H22|2024":["GAS","HEV"],"H22|2025":["GAS","HEV"],"H22|2026":["GAS","HEV"],"H23|2017":["GAS"],"H23|2018":["GAS"],"H23|2019":["GAS"],"H23|2020":["GAS"],"H23|2021":["GAS","HEV"],"H24|2022":["GAS","HEV","PHEV"],"H24|2023":["GAS","HEV","PHEV"],"H24|2024":["GAS","HEV","PHEV"],"H24|2025":["GAS","HEV","PHEV"],"H24|2026":["GAS","HEV","PHEV"],"H25|2017":["GAS"],"H26|2019":["GAS"],"H26|2020":["GAS"],"H26|2021":["GAS"],"H26|2022":["GAS"],"H27|2020":["GAS"],"H27|2021":["GAS"],"H27|2022":["GAS"],"H27|2023":["GAS"],"H27|2024":["GAS"],"H27|2025":["GAS"],"H27|2026":["GAS"],"H28|2017":["FCEV"],"H31|0":["FCEV"],"K01|2020":["GAS"],"K02|2022":["GAS","HEV"],"K02|2023":["GAS","HEV"],"K02|2024":["GAS","HEV"],"K02|2025":["GAS","HEV"],"K02|2026":["GAS","HEV"],"K03|2022":["EV"],"K03|2023":["EV"],"K03|2024":["EV"],"K03|2025":["EV"],"K03|2026":["EV"],"K04|2024":["EV"],"K04|2025":["EV"],"K04|2026":["EV"],"K05|2020":["GAS"],"K05|2021":["GAS"],"K05|2022":["GAS"],"K05|2023":["GAS"],"K05|2024":["GAS"],"K06|2025":["GAS"],"K06|2026":["GAS"],"K07|2026":["GAS"],"K08|2021":["GAS","HEV"],"K08|2022":["GAS","HEV"],"K08|2023":["GAS","HEV"],"K08|2024":["GAS","HEV"],"K08|2025":["GAS","HEV"],"K08|2026":["GAS","HEV"],"K09|2017":["GAS"],"K09|2018":["GAS"],"K10|2019":["GAS"],"K10|2020":["GAS"],"K11|2018":["GAS","HEV","PHEV"],"K11|2019":["GAS","HEV","PHEV","EV"],"K11|2020":["GAS","HEV","PHEV","EV"],"K11|2021":["GAS","HEV","PHEV","EV"],"K11|2022":["GAS","HEV","PHEV","EV"],"K12|2023":["GAS","HEV","PHEV","EV"],"K12|2024":["GAS","HEV","PHEV","EV"],"K12|2025":["GAS","HEV","PHEV","EV"],"K12|2026":["GAS","HEV","PHEV","EV"],"K13|2017":["GAS","HEV","PHEV"],"K13|2018":["GAS","HEV","PHEV"],"K13|2019":["GAS","HEV","PHEV"],"K13|2020":["GAS","HEV","PHEV"],"K14|2021":["GAS"],"K14|2022":["GAS"],"K14|2023":["GAS"],"K15|2021":["GAS"],"K15|2022":["GAS"],"K15|2023":["GAS"],"K16|2021":["GAS"],"K17|2021":["GAS"],"K17|2022":["GAS"],"K17|2023":["GAS"],"K17|2024":["GAS"],"K17|2025":["GAS"],"K17|2026":["GAS"],"K18|2020":["GAS"],"K19|2021":["GAS","HEV","PHEV"],"K19|2022":["GAS","HEV","PHEV"],"K19|2023":["GAS","HEV","PHEV"],"K19|2024":["GAS","HEV","PHEV"],"K19|2025":["GAS","HEV","PHEV"],"K19|2026":["GAS","HEV","PHEV"],"K20|2017":["EV"],"K20|2018":["EV"],"K20|2019":["EV"],"K21|2020":["GAS","HEV"],"K21|2021":["GAS","HEV"],"K21|2022":["GAS","HEV"],"K21|2023":["GAS","HEV"],"K21|2024":["GAS","HEV"],"K21|2025":["GAS","HEV"],"K22|2020":["GAS"],"K22|2021":["GAS","HEV"],"K22|2022":["GAS","HEV","PHEV"],"K23|2023":["GAS","HEV","PHEV"],"K23|2024":["GAS","HEV","PHEV"],"K23|2025":["GAS","HEV","PHEV"],"K23|2026":["GAS","HEV","PHEV"],"K24|2022":["GAS"],"K24|2023":["GAS"],"K25|2020":["GAS"],"K25|2021":["GAS"],"K25|2022":["GAS"],"K25|2023":["GAS"],"K25|2024":["GAS"],"K25|2025":["GAS"],"K26|2027":["GAS"],"K27|2027":["GAS"],"K28|2027":["EV"],"K29|0":["EV"]};
     function fleetModel(v) { return FLEET_MODELS.find(m => m.id === v?.fleetId); }
@@ -5898,7 +5989,7 @@
       layer.querySelectorAll("[data-climate-opt]").forEach(el => {
         el.onclick = () => { state.climateOpts[el.dataset.climateOpt] = !state.climateOpts[el.dataset.climateOpt]; rerenderCurrentScreenInPlace(); };
       });
-      layer.querySelectorAll("[data-delay]").forEach(el=>el.onclick=()=>{state.quickDelay=Number(el.dataset.delay);rerenderCurrentScreenInPlace()});
+
       layer.querySelectorAll("[data-climate-ext]").forEach(el => {
         el.onclick = () => { state.climateOpts.extended = el.dataset.climateExt === "1"; rerenderCurrentScreenInPlace(); };
       });
@@ -6065,12 +6156,7 @@
           if (p) { p.temp = Math.max(62, Math.min(82, p.temp + parseInt(el.dataset.peTemp, 10))); rerenderCurrentScreenInPlace(); }
         };
       });
-      layer.querySelectorAll("[data-pe-delay]").forEach(el => {
-        el.onclick = () => {
-          const p = getPresetById(state.editPresetId);
-          if (p) { p.delayMin = parseInt(el.dataset.peDelay, 10); rerenderCurrentScreenInPlace(); }
-        };
-      });
+
       layer.querySelectorAll("[data-pe-delay-step]").forEach(el => {
         el.onclick = () => {
           const p = getPresetById(state.editPresetId);

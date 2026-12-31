@@ -24,9 +24,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -4716,15 +4713,19 @@ internal fun TemperatureRuler(
 
 internal val CLIMATE_TIMER_OPTIONS = listOf(0, 10, 15, 20, 30, 45, 60)
 
-internal fun nearestClimateTimerIndex(
-    visibleItems: List<Triple<Int, Int, Int>>,
-    viewportWidth: Int
-): Int? {
-    val center = viewportWidth / 2f
-    return visibleItems.minByOrNull { abs((it.second + it.third / 2f) - center) }?.first
+internal fun timerIndexForValue(options: List<Int>, selectedMinutes: Int): Int {
+    if (options.isEmpty()) return -1
+    val exact = options.indexOf(selectedMinutes)
+    if (exact >= 0) return exact
+    return options.indices.minByOrNull { abs(options[it] - selectedMinutes) } ?: 0
 }
 
-/** Horizontal start-delay ruler with centered snapping and a diamond index marker. */
+internal fun timerOptionForPosition(options: List<Int>, position: Float): Int {
+    if (options.isEmpty()) return -1
+    return options[position.roundToInt().coerceIn(0, options.lastIndex)]
+}
+
+/** Horizontal start-delay slider with discrete minute detents. */
 @Composable
 internal fun TimerRuler(
     options: List<Int>,
@@ -4732,79 +4733,119 @@ internal fun TimerRuler(
     enabled: Boolean,
     onSelect: (Int) -> Unit
 ) {
+    if (options.isEmpty()) return
     val appearance = LocalAppearance.current
     val accent = appearance.accent
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var wasScrolling by remember { mutableStateOf(false) }
-    val selectedIndex = options.indexOf(selectedMinutes)
+    val haptic = LocalHapticFeedback.current
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var dragValue by remember { mutableStateOf<Int?>(null) }
+    val savedState by rememberUpdatedState(selectedMinutes)
+    val callback by rememberUpdatedState(onSelect)
+    val displayValue = dragValue ?: selectedMinutes
 
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
-    }
-    LaunchedEffect(listState.isScrollInProgress, selectedIndex) {
-        if (listState.isScrollInProgress) {
-            wasScrolling = true
-        } else if (wasScrolling) {
-            wasScrolling = false
-            val info = listState.layoutInfo
-            val nearest = nearestClimateTimerIndex(
-                info.visibleItemsInfo.map { Triple(it.index, it.offset, it.size) },
-                info.viewportSize.width
-            )
-            if (nearest != null && nearest != selectedIndex) {
-                onSelect(options[nearest])
-                listState.animateScrollToItem(nearest)
-            }
-        }
+    fun valueForX(x: Float): Int {
+        val pad = widthPx * (14f / 330f)
+        val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
+        val fraction = ((x - pad) / usable).coerceIn(0f, 1f)
+        return timerOptionForPosition(options, fraction * (options.size - 1))
     }
 
     Box(
-        Modifier.fillMaxWidth().height(76.dp).luxCardSurface(appearance)
-            .padding(horizontal = 4.dp)
-    ) {
-        LazyRow(
-            state = listState,
-            modifier = Modifier.fillMaxSize().semantics {
+        modifier = Modifier.fillMaxWidth().luxCardSurface(appearance)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics {
                 contentDescription = "Start timer, ${if (selectedMinutes == 0) "Now" else "$selectedMinutes minutes"}"
-            },
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            userScrollEnabled = enabled
-        ) {
-            items(options) { minutes ->
-                val selected = minutes == selectedMinutes
-                Column(
-                    Modifier.width(64.dp).clickable(enabled = enabled) {
-                        onSelect(minutes)
-                        scope.launch { listState.animateScrollToItem(options.indexOf(minutes)) }
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        if (minutes == 0) "Now" else "${minutes}m",
-                        color = if (selected) accent else Titanium,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        Modifier.width(2.dp).height(if (selected) 26.dp else 14.dp)
-                            .background(if (selected) accent else Color(0xFF32363B))
-                    )
-                    if (selected) Canvas(Modifier.padding(top = 4.dp).size(10.dp)) {
-                        val d = 5f
-                        drawPath(
-                            Path().apply {
-                                moveTo(d, 0f); lineTo(d * 2, d); lineTo(d, d * 2); lineTo(0f, d); close()
-                            },
-                            accent
-                        )
+            }
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(82.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(enabled, options) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        val next = valueForX(offset.x)
+                        if (next != savedState) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            callback(next)
+                        }
                     }
                 }
+                .pointerInput(enabled, options) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragValue = valueForX(offset.x)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val next = valueForX(change.position.x)
+                            if (next != dragValue) {
+                                dragValue = next
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onDragEnd = {
+                            val finalValue = dragValue
+                            dragValue = null
+                            if (finalValue != null && finalValue != savedState) callback(finalValue)
+                        },
+                        onDragCancel = { dragValue = null }
+                    )
+                }
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / 330f
+                val sy = size.height / 82f
+                val pad = 14f * sx
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                val denominator = (options.size - 1).coerceAtLeast(1)
+                val activeIndex = timerIndexForValue(options, displayValue).coerceIn(0, options.lastIndex)
+                val activeX = pad + usable * activeIndex.toFloat() / denominator
+
+                fun makePaint(color: Color, sizeSp: Float, bold: Boolean, align: android.graphics.Paint.Align) =
+                    android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        this.color = color.toArgb()
+                        textSize = sizeSp * sy
+                        textAlign = align
+                        typeface = android.graphics.Typeface.create(
+                            android.graphics.Typeface.DEFAULT,
+                            if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+                        )
+                    }
+
+                drawLine(Color(0xFF2C3036), Offset(pad, 44f * sy), Offset(size.width - pad, 44f * sy), strokeWidth = 2f * sx)
+                options.forEachIndexed { index, minutes ->
+                    val x = pad + usable * index.toFloat() / denominator
+                    val active = minutes == displayValue
+                    drawLine(
+                        color = if (active) accent else Color(0xFF5C626B),
+                        start = Offset(x, 31f * sy),
+                        end = Offset(x, (if (active) 51 else 45).toFloat() * sy),
+                        strokeWidth = (if (active) 2.2f else 1.2f) * sx
+                    )
+                    val align = when (index) {
+                        0 -> android.graphics.Paint.Align.LEFT
+                        options.lastIndex -> android.graphics.Paint.Align.RIGHT
+                        else -> android.graphics.Paint.Align.CENTER
+                    }
+                    val paint = makePaint(if (active) accent else Titanium, 11f, active, align)
+                    drawContext.canvas.nativeCanvas.drawText(if (minutes == 0) "Now" else "${minutes}m", x, 69f * sy, paint)
+                }
+
+                drawLine(accent, Offset(activeX, 25f * sy), Offset(activeX, 51f * sy), strokeWidth = 2.4f * sx)
+                val diamond = Path().apply {
+                    moveTo(activeX, 17f * sy)
+                    lineTo(activeX + 7f * sx, 25f * sy)
+                    lineTo(activeX, 33f * sy)
+                    lineTo(activeX - 7f * sx, 25f * sy)
+                    close()
+                }
+                drawPath(diamond, accent)
+                val valuePaint = makePaint(accent, 11f, true, android.graphics.Paint.Align.CENTER)
+                val valueX = activeX.coerceIn(28f * sx, (size.width - 28f * sx).coerceAtLeast(28f * sx))
+                drawContext.canvas.nativeCanvas.drawText(if (displayValue == 0) "Now" else "${displayValue}m", valueX, 10f * sy, valuePaint)
             }
         }
     }
