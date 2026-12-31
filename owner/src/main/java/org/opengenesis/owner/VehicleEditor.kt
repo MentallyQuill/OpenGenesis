@@ -126,7 +126,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             key(step) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Household preview · No live commands", color = Silver, fontSize = 13.sp)
+                    Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Vehicle profile · No live commands", color = Silver, fontSize = 13.sp)
                     Text(step.title, color = Platinum, fontSize = 23.sp)
                     if (valid && step != ProfileStep.FEATURES) {
                         if (sil != null || catalog.model(p) != null) {
@@ -260,7 +260,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                         done -> step = ProfileStep.SUMMARY
                         else -> commit()
                     }
-                }) { Text(when { next -> "Continue"; done -> "Done"; id == null -> "Explore sample"; else -> "Save vehicle" }) }
+                }) { Text(when { next -> "Continue"; done -> "Done"; id == null -> "Preview vehicle"; else -> "Save vehicle" }) }
         }
         sheet?.let { request -> MobileColorPickerSheet(request = request, accent = accent, onDismiss = { revert ->
             if (revert) request.onRevert(request.initialArgb)

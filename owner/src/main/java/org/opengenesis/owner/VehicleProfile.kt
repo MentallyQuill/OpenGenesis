@@ -91,7 +91,7 @@ internal fun ProfileConflict(
         val type = d.controls.drive.label
         Text("Connected Services reports $type. Your saved ${profile.ownerProfile?.label ?: profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
         Button(onClick = { manage = true }) { Text("Manage garage") }
-        if (profile.complete) TextButton(onClick = { preview = true }) { Text("Explore household demo") }
+        if (profile.complete) TextButton(onClick = { preview = true }) { Text("Preview vehicle") }
         TextButton(onClick = {
             val id = d.car.id
             book.prefs.edit().remove("custom$id").remove("equipment$id").remove("silhouette$id").remove("year$id").remove("paint$id")
@@ -164,7 +164,7 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
         CompositionLocalProvider(LocalPreviewProfile provides profile, LocalAppearance provides appearance, LocalUnits provides prefs.units) {
             Column(Modifier.fillMaxSize().appBackdrop(appearance).safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PREVIEW · SAMPLE DATA\nNo live commands", color = appearance.accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("VEHICLE PROFILE\nNo live commands", color = appearance.accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = exit) { Text("Exit preview", color = Platinum) }
                 }
                 Box(Modifier.weight(1f)) {
