@@ -579,6 +579,10 @@
     body.demo-site > div > div:nth-child(2) > div:first-child > div:first-child,
     body.demo-site > div > div:nth-child(2) > div:first-child > div:last-child { display:none !important; }
     body.demo-site #live-phone { margin:0 auto; }
+    .timer-ruler{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:4px 2px}
+    .timer-ruler::-webkit-scrollbar{display:none}
+    .timer-ruler-option{flex:0 0 64px;scroll-snap-align:center;min-height:44px;border-radius:9px;color:#C2C7CD;background:#1D2026;font-size:12px;font-weight:600}
+    .timer-ruler-option.is-active{background:var(--accent,#D4B483);color:#141619}
     body.demo-site .demo-choice{display:none!important}
     body.demo-site > div > div:nth-child(2) > div:first-child > div:not(#live-phone){display:none!important}
     .vin-garage{color:#eef1f5;gap:14px}
@@ -1295,6 +1299,45 @@
         </svg>`;
     }
 
+    function timerRuler(options, selected, attr) {
+      return `<div class="timer-ruler" data-timer-ruler="${attr}" onscroll="snapTimerRuler(this)">${options.map(minutes => `<button type="button" data-timer-option="${attr}" data-value="${minutes}" aria-pressed="${selected === minutes}" class="timer-ruler-option ${selected === minutes ? 'is-active' : ''}" onclick="selectTimerOption('${attr}', ${minutes})">${minutes ? minutes + 'm' : 'Now'}</button>`).join('')}</div>`;
+    }
+    function selectTimerOption(attr, value, rerender = true) {
+      const numeric = Number(value);
+      if (attr === 'delay') state.quickDelay = numeric;
+      if (attr === 'preset-delay') {
+        const preset = getPresetById(state.editPresetId);
+        if (preset) preset.delayMin = numeric;
+      }
+      if (rerender) {
+        rerenderCurrentScreenInPlace();
+        requestAnimationFrame(() => {
+          const ruler = document.querySelector(`[data-timer-ruler="${attr}"]`);
+          ruler?.querySelector(`[data-value="${numeric}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        });
+      } else {
+        const ruler = document.querySelector(`[data-timer-ruler="${attr}"]`);
+        ruler?.querySelectorAll('[data-timer-option]').forEach(option => {
+          const active = Number(option.dataset.value) === numeric;
+          option.classList.toggle('is-active', active);
+          option.setAttribute('aria-pressed', String(active));
+        });
+      }
+    }
+    function snapTimerRuler(ruler) {
+      clearTimeout(ruler._snapTimer);
+      ruler._snapTimer = setTimeout(() => {
+        const options = [...ruler.querySelectorAll('[data-timer-option]')];
+        if (!options.length) return;
+        const center = ruler.getBoundingClientRect().left + ruler.clientWidth / 2;
+        const nearest = options.reduce((best, option) => {
+          const rect = option.getBoundingClientRect();
+          const distance = Math.abs(rect.left + rect.width / 2 - center);
+          return distance < best.distance ? { option, distance } : best;
+        }, { option: null, distance: Infinity });
+        if (nearest.option) selectTimerOption(ruler.dataset.timerRuler, nearest.option.dataset.value, false);
+      }, 100);
+    }
     const FLEET_POWERTRAINS={"H01|2018":["GAS"],"H01|2019":["GAS"],"H01|2020":["GAS"],"H01|2021":["GAS"],"H01|2022":["GAS"],"H02|2017":["GAS"],"H03|2017":["GAS"],"H03|2018":["GAS"],"H03|2019":["GAS"],"H03|2020":["GAS"],"H04|2021":["GAS","HEV"],"H04|2022":["GAS","HEV"],"H04|2023":["GAS","HEV"],"H04|2024":["GAS","HEV"],"H04|2025":["GAS","HEV"],"H04|2026":["GAS","HEV"],"H05|2017":["GAS"],"H06|2018":["GAS"],"H06|2019":["GAS"],"H06|2020":["GAS"],"H07|2017":["GAS","HEV","EV"],"H07|2018":["GAS","HEV","PHEV","EV"],"H07|2019":["GAS","HEV","PHEV","EV"],"H07|2020":["GAS","HEV","PHEV","EV"],"H07|2021":["GAS","HEV","PHEV","EV"],"H07|2022":["GAS","HEV","PHEV"],"H08|2022":["EV"],"H08|2023":["EV"],"H08|2024":["EV"],"H08|2025":["EV"],"H08|2026":["EV"],"H09|2023":["EV"],"H09|2024":["EV"],"H09|2025":["EV"],"H09|2026":["EV"],"H10|2026":["EV"],"H11|2018":["GAS","EV"],"H11|2019":["GAS","EV"],"H11|2020":["GAS","EV"],"H11|2021":["GAS","HEV","EV"],"H11|2022":["GAS","HEV","EV"],"H11|2023":["GAS","HEV","EV"],"H12|2024":["GAS","HEV"],"H12|2025":["GAS","HEV"],"H12|2026":["GAS","HEV"],"H13|2019":["FCEV"],"H13|2020":["FCEV"],"H13|2021":["FCEV"],"H13|2022":["FCEV"],"H13|2023":["FCEV"],"H13|2024":["FCEV"],"H13|2025":["FCEV"],"H14|2020":["GAS"],"H14|2021":["GAS"],"H14|2022":["GAS"],"H14|2023":["GAS"],"H14|2024":["GAS"],"H14|2025":["GAS"],"H15|2026":["GAS"],"H16|2022":["GAS"],"H16|2023":["GAS"],"H16|2024":["GAS"],"H16|2025":["GAS"],"H16|2026":["GAS"],"H17|2017":["GAS"],"H17|2018":["GAS"],"H18|2017":["GAS"],"H18|2018":["GAS"],"H18|2019":["GAS"],"H19|2019":["GAS"],"H19|2020":["GAS"],"H19|2021":["GAS","HEV"],"H19|2022":["GAS","HEV"],"H19|2023":["GAS","HEV"],"H20|2024":["GAS","HEV"],"H20|2025":["GAS","HEV"],"H20|2026":["GAS","HEV"],"H21|2017":["GAS","HEV","PHEV"],"H21|2018":["GAS","HEV","PHEV"],"H21|2019":["GAS","HEV","PHEV"],"H22|2020":["GAS","HEV"],"H22|2021":["GAS","HEV"],"H22|2022":["GAS","HEV"],"H22|2023":["GAS","HEV"],"H22|2024":["GAS","HEV"],"H22|2025":["GAS","HEV"],"H22|2026":["GAS","HEV"],"H23|2017":["GAS"],"H23|2018":["GAS"],"H23|2019":["GAS"],"H23|2020":["GAS"],"H23|2021":["GAS","HEV"],"H24|2022":["GAS","HEV","PHEV"],"H24|2023":["GAS","HEV","PHEV"],"H24|2024":["GAS","HEV","PHEV"],"H24|2025":["GAS","HEV","PHEV"],"H24|2026":["GAS","HEV","PHEV"],"H25|2017":["GAS"],"H26|2019":["GAS"],"H26|2020":["GAS"],"H26|2021":["GAS"],"H26|2022":["GAS"],"H27|2020":["GAS"],"H27|2021":["GAS"],"H27|2022":["GAS"],"H27|2023":["GAS"],"H27|2024":["GAS"],"H27|2025":["GAS"],"H27|2026":["GAS"],"H28|2017":["FCEV"],"H31|0":["FCEV"],"K01|2020":["GAS"],"K02|2022":["GAS","HEV"],"K02|2023":["GAS","HEV"],"K02|2024":["GAS","HEV"],"K02|2025":["GAS","HEV"],"K02|2026":["GAS","HEV"],"K03|2022":["EV"],"K03|2023":["EV"],"K03|2024":["EV"],"K03|2025":["EV"],"K03|2026":["EV"],"K04|2024":["EV"],"K04|2025":["EV"],"K04|2026":["EV"],"K05|2020":["GAS"],"K05|2021":["GAS"],"K05|2022":["GAS"],"K05|2023":["GAS"],"K05|2024":["GAS"],"K06|2025":["GAS"],"K06|2026":["GAS"],"K07|2026":["GAS"],"K08|2021":["GAS","HEV"],"K08|2022":["GAS","HEV"],"K08|2023":["GAS","HEV"],"K08|2024":["GAS","HEV"],"K08|2025":["GAS","HEV"],"K08|2026":["GAS","HEV"],"K09|2017":["GAS"],"K09|2018":["GAS"],"K10|2019":["GAS"],"K10|2020":["GAS"],"K11|2018":["GAS","HEV","PHEV"],"K11|2019":["GAS","HEV","PHEV","EV"],"K11|2020":["GAS","HEV","PHEV","EV"],"K11|2021":["GAS","HEV","PHEV","EV"],"K11|2022":["GAS","HEV","PHEV","EV"],"K12|2023":["GAS","HEV","PHEV","EV"],"K12|2024":["GAS","HEV","PHEV","EV"],"K12|2025":["GAS","HEV","PHEV","EV"],"K12|2026":["GAS","HEV","PHEV","EV"],"K13|2017":["GAS","HEV","PHEV"],"K13|2018":["GAS","HEV","PHEV"],"K13|2019":["GAS","HEV","PHEV"],"K13|2020":["GAS","HEV","PHEV"],"K14|2021":["GAS"],"K14|2022":["GAS"],"K14|2023":["GAS"],"K15|2021":["GAS"],"K15|2022":["GAS"],"K15|2023":["GAS"],"K16|2021":["GAS"],"K17|2021":["GAS"],"K17|2022":["GAS"],"K17|2023":["GAS"],"K17|2024":["GAS"],"K17|2025":["GAS"],"K17|2026":["GAS"],"K18|2020":["GAS"],"K19|2021":["GAS","HEV","PHEV"],"K19|2022":["GAS","HEV","PHEV"],"K19|2023":["GAS","HEV","PHEV"],"K19|2024":["GAS","HEV","PHEV"],"K19|2025":["GAS","HEV","PHEV"],"K19|2026":["GAS","HEV","PHEV"],"K20|2017":["EV"],"K20|2018":["EV"],"K20|2019":["EV"],"K21|2020":["GAS","HEV"],"K21|2021":["GAS","HEV"],"K21|2022":["GAS","HEV"],"K21|2023":["GAS","HEV"],"K21|2024":["GAS","HEV"],"K21|2025":["GAS","HEV"],"K22|2020":["GAS"],"K22|2021":["GAS","HEV"],"K22|2022":["GAS","HEV","PHEV"],"K23|2023":["GAS","HEV","PHEV"],"K23|2024":["GAS","HEV","PHEV"],"K23|2025":["GAS","HEV","PHEV"],"K23|2026":["GAS","HEV","PHEV"],"K24|2022":["GAS"],"K24|2023":["GAS"],"K25|2020":["GAS"],"K25|2021":["GAS"],"K25|2022":["GAS"],"K25|2023":["GAS"],"K25|2024":["GAS"],"K25|2025":["GAS"],"K26|2027":["GAS"],"K27|2027":["GAS"],"K28|2027":["EV"],"K29|0":["EV"]};
     function fleetModel(v) { return FLEET_MODELS.find(m => m.id === v?.fleetId); }
     function carIsFleet(v) { return Boolean(v?.fleetId); }
@@ -3155,7 +3198,7 @@
 
           <div class="text-xs uppercase tracking-widest text-gray-400">Start timer</div>
           ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">Starts in ${Math.ceil(state.prewarm.activeTimer.remainingSec/60)}m · Cancel timer</button>` :
-            `<div class="flex gap-1 overflow-x-auto">${[0,10,15,20,30,45,60].map(m=>`<button data-delay="${m}" aria-pressed="${(state.quickDelay||0)===m}" class="og-seg-btn flex-1 h-10 ${(state.quickDelay||0)===m?'is-active':''}">${m?m+'m':'Now'}</button>`).join('')}</div>`}
+            timerRuler([0,10,15,20,30,45,60], state.quickDelay||0, "delay")}
           <div class="grid grid-cols-4 gap-2.5 pt-1">
             <button data-act="climate" ${state.prewarm.activeTimer?"disabled":""} class="col-span-3 h-12 rounded-[10px] text-sm font-semibold pressable flex items-center justify-center gap-2 ${startPending ? 'ctrl-pending' : 'lux-cta-platinum'}" style="${startPending ? `color:${C.accent};` : ''}">
               ${I.fan(16, on || state.pendingAction === 'climate_on')}
@@ -3489,12 +3532,7 @@
               <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Start Delay</span>
               <span class="text-xs font-semibold tnum" style="color:${p.delayMin > 0 ? C.accent : '#858B92'};">${p.delayMin > 0 ? `Starts in ${p.delayMin}m` : 'Immediate'}</span>
             </div>
-            <div class="grid grid-cols-5 gap-1.5">
-              ${delayChoices.map(m => {
-                const active = p.delayMin === m;
-                return `<button data-pe-delay="${m}" class="${active ? 'lux-pill is-champagne' : 'lux-btn'} pressable h-9 rounded-[8px] text-xs font-semibold tnum" style="${active ? '' : 'color:#C2C7CD;'}">${m === 0 ? 'Now' : m + 'm'}</button>`;
-              }).join("")}
-            </div>
+            ${timerRuler(delayChoices, p.delayMin, "preset-delay")}
             ${p.delayMin > 0 ? `
               <div class="flex items-center justify-between pt-1" style="border-top:1px solid rgba(255,255,255,0.06);">
                 <span class="text-xs" style="color:#858B92;">Fine-tune delay</span>
@@ -3649,13 +3687,7 @@
           </div>
 
           <div class="lux-card divide-y" style="border-color:rgba(255,255,255,0.06);">
-            <button data-nav="garage_manage" data-garage-origin="settings" class="pressable w-full px-4 py-3.5 flex items-center justify-between text-left">
-              <div class="min-w-0 pr-2">
-                <div class="text-sm font-medium" style="color:#F2F4F6;">Manage Garage</div>
-                <div class="text-xs mt-0.5 truncate" style="color:#858B92;">${visibleVehicles().length} vehicles · Paint, nicknames &amp; widgets</div>
-              </div>
-              <span style="color:${C.accent};">${I.chevron}</span>
-            </button>
+
             <button data-nav="appearance" class="pressable w-full px-4 py-3.5 flex items-center justify-between text-left" style="border-color:rgba(255,255,255,0.06);">
               <div class="min-w-0 pr-2">
                 <div class="text-sm font-medium" style="color:#F2F4F6;">Appearance</div>
@@ -3723,11 +3755,9 @@
           </div>
 
           <div class="lux-card rounded-[11px]">
-            ${[["automaticUpdates","Automatic update checks","Check for official releases each afternoon."],["updateNotifications","Update notifications","One silent alert per release · 2–5 PM local time"]].map(([key,label,desc])=>{
-              const enabled=key==="automaticUpdates"||state.settings.automaticUpdates;
-              return `<button data-setting-toggle="${key}" role="switch" aria-checked="${enabled&&state.settings[key]}" ${enabled?"":"disabled"} style="opacity:${enabled?1:.45}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left">
-                <span class="text-sm">${label}<small class="block text-xs text-gray-400">${desc}</small></span>${renderSwitch(enabled&&state.settings[key])}</button>`;
-            }).join("")}
+            <button data-setting-toggle="updateNotifications" role="switch" aria-checked="${state.settings.automaticUpdates && state.settings.updateNotifications}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left">
+              <span class="text-sm">Update notifications<small class="block text-xs text-gray-400">Check for official releases each afternoon and send one silent notification per release.</small></span>
+              ${renderSwitch(state.settings.automaticUpdates && state.settings.updateNotifications)}</button>
           </div>
           <button data-nav="about" class="lux-card pressable w-full px-4 py-3.5 flex items-center justify-between text-left">
             <div class="min-w-0 pr-2">
@@ -5575,7 +5605,7 @@
         el.onclick = () => { state.motionMode = el.dataset.setMotion; applyVisualState(); rerenderCurrentScreenInPlace(); };
       });
       layer.querySelectorAll("[data-setting-toggle]").forEach(el => {
-        el.onclick = () => { state.settings[el.dataset.settingToggle] = !state.settings[el.dataset.settingToggle]; rerenderCurrentScreenInPlace(); };
+        el.onclick = () => { if(el.dataset.settingToggle==="updateNotifications"){const enabled=!(state.settings.automaticUpdates&&state.settings.updateNotifications);state.settings.automaticUpdates=enabled;state.settings.updateNotifications=enabled}else state.settings[el.dataset.settingToggle]=!state.settings[el.dataset.settingToggle]; rerenderCurrentScreenInPlace(); };
       });
       layer.querySelectorAll("[data-notif-set]").forEach(el => {
         el.onclick = () => {
