@@ -67,12 +67,13 @@ class WidgetCommandActivity : Activity() {
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID || car !in book.keys() ||
             book.widget(widget) != car || book.conflict(car) || !Vault(CarContext(this, car)).backgroundReady) return dismiss()
 
+        val generation = book.access(car).generation
         val signal = CancellationSignal()
         active = signal
         val deadline = SystemClock.elapsedRealtime() + 60_000L
         window.decorView.postDelayed(timeout, 60_000L)
         try {
-            BiometricPrompt.Builder(this).setTitle(title).setSubtitle(book.label(car) ?: "Open Genesis")
+            BiometricPrompt.Builder(this).setTitle(title).setSubtitle(book.commandLabel(car) ?: "Open Genesis")
                 .requireStrongBiometric(this, ::dismiss).build()
                 .authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -81,7 +82,7 @@ class WidgetCommandActivity : Activity() {
                         val now = SystemClock.elapsedRealtime()
                         val biometric = result.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC
                         if (OwnerAccess.acceptsBiometric(securelyUnlocked(), biometric, now, deadline) &&
-                            book.widget(widget) == car && !book.conflict(car)) {
+                            book.widget(widget) == car && book.access(car).acceptsWork(generation) && !book.conflict(car)) {
                             val approved = Intent(this@WidgetCommandActivity, PreWarmReceiver::class.java)
                                 .setAction(PreWarmScheduler.ACTION_WIDGET_COMMAND)
                                 .setData(intent.data)

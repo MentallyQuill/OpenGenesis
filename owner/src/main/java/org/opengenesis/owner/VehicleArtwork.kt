@@ -51,9 +51,27 @@ internal val GENESIS_PAINTS: List<GenesisPaint> = listOf(
 
 private val GENESIS_PAINT_MAP: Map<String, GenesisPaint> = GENESIS_PAINTS.associateBy { it.code }
 private val DEFAULT_SAMPLE_COLORS = listOf("WHT", "UYH", "FT7", "SSS", "NCM", "MPE", "PH3", "NRB", "HT7", "RJK")
+private const val CUSTOM_PAINT_PREFIX = "CUSTOM:"
+
+internal fun customGenesisPaint(argb: Int): GenesisPaint {
+    val opaque = 0xFF000000.toInt() or (argb and 0xFFFFFF)
+    return GenesisPaint(
+        code = CUSTOM_PAINT_PREFIX + formatHexRgb(opaque),
+        name = "Custom ${formatHexRgb(opaque)}",
+        swatchColor = opaque,
+        tintColor = opaque,
+        finish = "Custom"
+    )
+}
+
+internal fun genesisPaintFromCode(code: String?): GenesisPaint? =
+    code?.let { GENESIS_PAINT_MAP[it.uppercase()] }
+        ?: code?.takeIf { it.startsWith(CUSTOM_PAINT_PREFIX, ignoreCase = true) }?.let {
+            parseHexRgb(it.substring(CUSTOM_PAINT_PREFIX.length))?.let(::customGenesisPaint)
+        }
 
 internal fun findGenesisPaint(code: String?): GenesisPaint =
-    code?.let { GENESIS_PAINT_MAP[it.uppercase()] } ?: GENESIS_PAINT_MAP.getValue("NCM")
+    genesisPaintFromCode(code) ?: GENESIS_PAINT_MAP.getValue("NCM")
 
 internal enum class GenesisModelSilhouette(
     val displayLabel: String,
@@ -190,9 +208,10 @@ internal enum class GenesisModelSilhouette(
 internal data class GarageAppearance(
     val model: GenesisModelSilhouette?,
     val year: Int?,
-    val paint: GenesisPaint?
+    val paint: GenesisPaint?,
+    val custom: CustomProfile? = null
 ) {
-    val complete get() = model != null && year != null && year in model.years && paint != null
+    val complete get() = custom != null || model != null && year != null && year in model.years && paint != null
 
     fun chooseModel(next: GenesisModelSilhouette) =
         if (model == next) this else GarageAppearance(next, null, null)
@@ -203,13 +222,13 @@ internal data class GarageAppearance(
         fun fromSaved(modelName: String?, year: Int, paintCode: String?): GarageAppearance {
             val model = GenesisModelSilhouette.entries.find { it.name == modelName }
             return GarageAppearance(model, year.takeIf { model != null && it in model.years },
-                GENESIS_PAINTS.find { it.code == paintCode })
+                genesisPaintFromCode(paintCode))
         }
     }
 }
 
 // Shared neutral artwork for the dashboard and Android widgets.
-private fun garagePlaceholder(): Bitmap {
+internal fun garagePlaceholder(): Bitmap {
     val image = Bitmap.createBitmap(420, 152, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(image)
     val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -288,6 +307,7 @@ internal fun renderWidgetSilhouetteBitmap(context: Context): Bitmap {
     val id = context.carKey
     val profile = book.appearance(id)
     if (!profile.complete || book.conflict(id)) return garagePlaceholder()
+    profile.custom?.let { return fleetBitmap(context, it, 320) ?: garagePlaceholder() }
     val model = requireNotNull(profile.model)
     val paint = requireNotNull(profile.paint)
     return renderPaintedSilhouetteBitmap(context.applicationContext, model, paint, scale = 0.24f)
@@ -339,6 +359,7 @@ internal fun vehicleArtwork(
     val context = LocalContext.current
     val preview = LocalPreviewProfile.current
     if (preview != null) {
+        preview.custom?.let { return fleetPainter(it, width) }
         return remember(preview) {
             renderPaintedSilhouette(context.applicationContext, requireNotNull(preview.model), requireNotNull(preview.paint))
         }
@@ -351,7 +372,7 @@ internal fun vehicleArtwork(
     DisposableEffect(id) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, field ->
             if (field == key) path = prefs.getString(key, null)
-            if (field == "silhouette$id" || field == "year$id" || field == "paint$id")
+            if (field == "custom$id" || field == "silhouette$id" || field == "year$id" || field == "paint$id")
                 profile = book.appearance(id)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -361,9 +382,10 @@ internal fun vehicleArtwork(
         produceState<Painter?>(null) { path?.let { value = readArtwork(context, Uri.parse(it), width) } }
     }
     if (customImage != null) return customImage!!
+    profile.custom?.let { return fleetPainter(it, width) }
 
     return remember(profile) {
-        if (profile.complete) renderPaintedSilhouette(context.applicationContext,
+        if (profile.complete && profile.custom == null) renderPaintedSilhouette(context.applicationContext,
             requireNotNull(profile.model), requireNotNull(profile.paint))
         else BitmapPainter(garagePlaceholder().asImageBitmap())
     }

@@ -1,0 +1,61 @@
+﻿id,brand,name,year,queue,url,source,window
+H01,Hyundai,Accent sedan,2021,Check,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2021HYC01_640/2021HYC010003_640_03.png,https://www.jdpower.com/cars/2021/hyundai/accent,2018–22
+H02,Hyundai,Azera sedan,2017,Legacy,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2017HYC100001_640/2017HYC100001_640_03.png,https://www.jdpower.com/cars/2017/hyundai/azera,2017
+H03,Hyundai,Elantra sedan,2018,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2018HYC020001_640/2018HYC020001_640_03.png,https://www.jdpower.com/cars/2018/hyundai/elantra,2017–20
+H04,Hyundai,Elantra sedan,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYC02_640/2024HYC021979725_640_03.png,https://www.jdpower.com/cars/2024/hyundai/elantra,2021–26
+H05,Hyundai,Elantra GT hatchback,2017,Legacy,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2017HYC170001_640/2017HYC170001_640_03.png,https://www.jdpower.com/cars/2017/hyundai/elantra-gt,2017
+H06,Hyundai,Elantra GT hatchback,2019,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2019HYC17_640/2019HYC170022_640_03.png,https://www.jdpower.com/cars/2019/hyundai/elantra-gt,2018–20
+H07,Hyundai,IONIQ Hybrid,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020HYC33_640/2020HYC330003_640_03.png,https://www.jdpower.com/cars/2020/hyundai/ioniq-hybrid,2017–22
+H08,Hyundai,IONIQ 5,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023HYS23_640/2023HYS230003_640_03.png,https://www.jdpower.com/cars/2023/hyundai/ioniq-5,2022–26
+H09,Hyundai,IONIQ 6,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYC36_640/2024HYC361909171_640_03.png,https://www.jdpower.com/cars/2024/hyundai/ioniq-6,2023–26
+H10,Hyundai,IONIQ 9,2026,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2026HYS26_640/2026HYS262008962_640_03.png,https://www.jdpower.com/cars/2026/hyundai/ioniq-9,2026
+H11,Hyundai,Kona,2019,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2019HYS06_640/2019HYS060003_640_03.png,https://www.jdpower.com/cars/2019/hyundai/kona,2018–23
+H12,Hyundai,Kona,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYS06_640/2024HYS060025_640_03.png,https://www.jdpower.com/cars/2024/hyundai/kona,2024–26
+H13,Hyundai,NEXO,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022HYS17_640/2022HYS170002_640_03.png,https://www.jdpower.com/cars/2022/hyundai/nexo,2019–25
+H14,Hyundai,Palisade,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022HYS19_640/2022HYS190003_640_03.png,https://www.jdpower.com/cars/2022/hyundai/palisade,2020–25
+H15,Hyundai,Palisade,2026,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2026HYS19_640/2026HYS192009837_640_03.png,https://www.jdpower.com/cars/2026/hyundai/palisade,2026
+H16,Hyundai,Santa Cruz,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023HYT01_640/2023HYT010011_640_03.png,https://www.jdpower.com/cars/2023/hyundai/santa-cruz,2022–26
+H17,Hyundai,Santa Fe Sport,2018,Legacy,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2018HYS04_640/2018HYS040003_640_03.png,https://www.jdpower.com/cars/2018/hyundai/santa-fe-sport,2017–18
+H18,Hyundai,Santa Fe XL,2019,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2019HYS05_640/2019HYS050001_640_03.png,https://www.jdpower.com/cars/2019/hyundai/santa-fe-xl,2017–19
+H19,Hyundai,Santa Fe,2021,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2021HYS01_640/2021HYS010003_640_03.png,https://www.jdpower.com/cars/2021/hyundai/santa-fe,2019–23
+H20,Hyundai,Santa Fe,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYS01_640/2024HYS012069169_640_03.png,https://www.jdpower.com/cars/2024/hyundai/santa-fe,2024–26
+H21,Hyundai,Sonata,2018,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2018HYC03_640/2018HYC030003_640_03.png,https://www.jdpower.com/cars/2018/hyundai/sonata,2017–19
+H22,Hyundai,Sonata,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYC03_640/2024HYC031924586_640_03.png,https://www.jdpower.com/cars/2024/hyundai/sonata,2020–26
+H23,Hyundai,Tucson,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020HYS02_640/2020HYS020003_640_03.png,https://www.jdpower.com/cars/2020/hyundai/tucson,2017–21
+H24,Hyundai,Tucson,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024HYS02_640/2024HYS020003_640_03.png,https://www.jdpower.com/cars/2024/hyundai/tucson,2022–26
+H25,Hyundai,Veloster,2017,Legacy,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2017HYC160001_640/2017HYC160001_640_03.png,https://www.jdpower.com/cars/2017/hyundai/veloster,2017
+H26,Hyundai,Veloster,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020HYC16_640/2020HYC160003_640_03.png,https://www.jdpower.com/cars/2020/hyundai/veloster,2019–22
+H27,Hyundai,Venue,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023HYS20_640/2023HYS201989196_640_03.png,https://www.jdpower.com/cars/2023/hyundai/venue,2020–26
+H28,Hyundai,Tucson Fuel Cell,2014 Tucson · body proxy,Check,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2014HYU008a_640/2014HYU008a_640_03.png,https://www.jdpower.com/cars/2014/hyundai/tucson,2017
+H29,Hyundai,Elantra sedan,Avante · Korea,Watch,https://www.hyundai.com/contents/repn-car/side-w/avante-27fc-well-side.png,https://www.hyundai.com/contents/repn-car/side-w/avante-27fc-well-side.png,Early 2027 launch
+H30,Hyundai,Tucson,New generation · Korea,Watch,https://www.hyundai.com/contents/repn-car/side-w/tucson-27fc-well-side.png,https://www.hyundai.com/contents/repn-car/side-w/tucson-27fc-well-side.png,2027
+H31,Hyundai,NEXO,Second generation · Korea,Check,https://www.hyundai.com/contents/repn-car/side-w/nexo-27my-well-side.png,https://www.hyundai.com/contents/repn-car/side-w/nexo-27my-well-side.png,Second generation
+K01,Kia,Cadenza,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020KIC15_640/2020KIC150003_640_03.png,https://www.jdpower.com/cars/2020/kia/cadenza,2020
+K02,Kia,Carnival,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIV02_640/2023KIV020003_640_03.png,https://www.jdpower.com/cars/2023/kia/carnival,2022–26
+K03,Kia,EV6,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIS11_640/2023KIS110019_640_03.png,https://www.jdpower.com/cars/2023/kia/ev6,2022–26
+K04,Kia,EV9,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024KIS14_640/2024KIS142104463_640_03.png,https://www.jdpower.com/cars/2024/kia/ev9,2024–26
+K05,Kia,Forte sedan,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022KIC11_640/2022KIC110011_640_03.png,https://www.jdpower.com/cars/2022/kia/forte,2020–24
+K06,Kia,K4 sedan,2025,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2025KIC21_640/2025KIC211951607_640_03.png,https://www.jdpower.com/cars/2025/kia/k4,2025–26
+K07,Kia,K4 hatchback,2026,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2026KIC21_640/2026KIC212099668_640_03.png,https://www.jdpower.com/cars/2026/kia/k4-hatchback,2026
+K08,Kia,K5,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022KIC20_640/2022KIC200003_640_03.png,https://www.jdpower.com/cars/2022/kia/k5,2021–26
+K09,Kia,K900,2017,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2017KIC160001_640/2017KIC160001_640_03.png,https://www.jdpower.com/cars/2017/kia/k900,2017–18
+K10,Kia,K900,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020KIC16_640/2020KIC160003_640_03.png,https://www.jdpower.com/cars/2020/kia/k900,2019–20
+K11,Kia,Niro,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020KIS04_640/2020KIS040003_640_03.png,https://www.jdpower.com/cars/2020/kia/niro,2018–22
+K12,Kia,Niro,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024KIS04_640/2024KIS040051_640_03.png,https://www.jdpower.com/cars/2024/kia/niro,2023–26
+K13,Kia,Optima,2019,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2019KIC05_640/2019KIC050003_640_03.png,https://www.jdpower.com/cars/2019/kia/optima,2017–20
+K14,Kia,Rio sedan,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022KIC03_640/2022KIC030073_640_03.png,https://www.jdpower.com/cars/2022/kia/rio,2021–23
+K15,Kia,Rio 5-Door,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022KIC03_640/2022KIC030003_640_03.png,https://www.jdpower.com/cars/2022/kia/rio-5-door,2021–23
+K16,Kia,Sedona,2021,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2021KIV01_640/2021KIV010018_640_03.png,https://www.jdpower.com/cars/2021/kia/sedona,2021
+K17,Kia,Seltos,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIS08_640/2023KIS080018_640_03.png,https://www.jdpower.com/cars/2023/kia/seltos,2021–26
+K18,Kia,Sorento,2020,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2020KIS02_640/2020KIS020003_640_03.png,https://www.jdpower.com/cars/2020/kia/sorento,2020
+K19,Kia,Sorento,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIS02_640/2023KIS020003_640_03.png,https://www.jdpower.com/cars/2023/kia/sorento,2021–26
+K20,Kia,Soul EV,2018,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2018KIC170001_640/2018KIC170001_640_03.png,https://www.jdpower.com/cars/2018/kia/soul-ev,2017–19
+K21,Kia,Soul,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIC10_640/2023KIC100011_640_03.png,https://www.jdpower.com/cars/2023/kia/soul,2020–25
+K22,Kia,Sportage,2021,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2021KIS01_640/2021KIS010003_640_03.png,https://www.jdpower.com/cars/2021/kia/sportage,2020–22
+K23,Kia,Sportage,2024,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2024KIS01_640/2024KIS010019_640_03.png,https://www.jdpower.com/cars/2024/kia/sportage,2023–26
+K24,Kia,Stinger,2022,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2022KIC19_640/2022KIC190003_640_03.png,https://www.jdpower.com/cars/2022/kia/stinger,2022–23
+K25,Kia,Telluride,2023,Build,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2023KIS06_640/2023KIS060007_640_03.png,https://www.jdpower.com/cars/2023/kia/telluride,2020–25
+K26,Kia,Telluride,2027,New,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2027KIS06_640/2027KIS062039060_640_03.png,https://www.jdpower.com/cars/2027/kia/telluride,2027
+K27,Kia,Seltos,2027,New,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2027KIS08_640/2027KIS082075754_640_03.png,https://www.jdpower.com/cars/2027/kia/seltos,2027
+K28,Kia,EV3,2027,New,https://cdn.jdpower.com/ChromeImageGallery/Expanded/Transparent/640/2027KIS18_640/2027KIS182092064_640_03.png,https://www.jdpower.com/cars/2027/kia/ev3,2027
+K29,Kia,EV4 sedan,Sedan · Korea,Check,https://www.kia.com/content/dam/kwp/kr/ko/vehicles/represent/krct294/ev4_s_swp.png,https://www.kia.com/content/dam/kwp/kr/ko/vehicles/represent/krct294/ev4_s_swp.png,US launch uncertain

@@ -15,6 +15,20 @@ internal fun Intent.bindCar(context: Context) {
 internal class GarageBook(private val context: Context) {
     val prefs = context.getSharedPreferences("garage_index", 0)
     fun keys() = prefs.getStringSet("keys", emptySet()).orEmpty().toSet()
+    fun account(id: String) = prefs.getString("account$id", null).orEmpty()
+    fun service(id: String) = access(id).service ?: Service.GENESIS
+    fun accountLabel(id: String): String {
+        val key = account(id)
+        val label = prefs.getString("alias$key", null)?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("mask$key", null) ?: return "Account …${key.takeLast(4)}"
+        val duplicate = keys().any { other ->
+            val otherKey = account(other)
+            otherKey != key && service(other) == service(id) &&
+                (prefs.getString("alias$otherKey", null)?.takeIf { it.isNotBlank() }
+                    ?: prefs.getString("mask$otherKey", null)) == label
+        }
+        return if (duplicate) "$label · …${key.takeLast(4)}" else label
+    }
     fun hidden(id: String) = prefs.getBoolean("hidden$id", false)
     fun stripVin(rawName: String): String = rawName.substringBefore(" · ••••").trim().ifBlank { rawName }
 
@@ -29,7 +43,10 @@ internal class GarageBook(private val context: Context) {
         return null
     }
 
-    fun appearance(id: String) = GarageAppearance.fromSaved(
+    fun drive(id: String) = Drive.entries.firstOrNull { it.name == prefs.getString("drive$id", null) } ?: Drive.UNKNOWN
+
+    fun appearance(id: String) = CustomProfile.parse(prefs.getString("custom$id", null))?.appearance()
+        ?: GarageAppearance.fromSaved(
         prefs.getString("silhouette$id", null), prefs.getInt("year$id", -1), prefs.getString("paint$id", null)
     )
 
@@ -46,6 +63,7 @@ internal class GarageBook(private val context: Context) {
         prefs.getString("nick${car.id}", null)?.takeIf { it.isNotBlank() }?.let { return it }
         val profile = appearance(car.id)
         if (!profile.complete) return vinLabel(car)
+        profile.custom?.let { return it.label }
         val label = "${profile.year} ${profile.model?.displayLabel}"
         val duplicate = keys().any { id ->
             id != car.id && appearance(id).let { it.model == profile.model && it.year == profile.year }
@@ -66,6 +84,7 @@ internal class GarageBook(private val context: Context) {
     fun label(id: String) = prefs.getString("model$id", null)?.let { name(Vehicle(id, it, odometer(id))) }
     fun cars() = keys().mapNotNull { id -> prefs.getString("model$id", null)?.let { Vehicle(id, it, odometer(id)) } }
     fun register(car: Vehicle) {
+        if (!prefs.contains("generation${car.id}")) revokeWork(car.id)
         prefs.edit().putStringSet("keys", keys() + car.id).putString("model${car.id}", car.name)
             .remove("hidden${car.id}").apply()
         saveOdometer(car.id, car.odometerMiles)
@@ -86,15 +105,39 @@ internal class GarageBook(private val context: Context) {
         prefs.edit().putBoolean("migrated", true).apply()
         PreWarmScheduler.syncAll(scoped)
     }
+    fun accountScopes(account: String, group: String) = prefs.all
+        .filter { (key, value) -> key.startsWith("account") && value == account }
+        .keys.map { it.removePrefix("account") }
+        .filter { it.matches(Regex("[0-9a-f]{64}")) && prefs.getString("group$it", null) == group }
+        .toSet()
+
+    fun forgetScope(id: String) {
+        require(id.matches(Regex("[0-9a-f]{64}")))
+        remove(id)
+        Vault(CarContext(context, id)).clearPreferences()
+        val edit = prefs.edit()
+        for (key in prefs.all.keys) if (key.endsWith(id) && key != "generation$id") edit.remove(key)
+        edit.apply()
+    }
+
+    fun authorityLabel(car: Vehicle) =
+        "${vinLabel(car)} · ${service(car.id).make} · ${accountLabel(car.id)}"
+
+    fun commandLabel(id: String): String? {
+        val name = label(id) ?: return null
+        val vin = vinLabel(Vehicle(id, name))
+        return listOf(name, vin, service(id).make, accountLabel(id)).distinct().joinToString(" · ")
+    }
+
     fun remove(id: String) {
-        VehicleActionJob.stopForVehicle(id)
+        revokeWork(id)
         val scoped = CarContext(context, id)
         val edit = prefs.edit().putStringSet("keys", keys() - id).putBoolean("hidden$id", true).remove("odo$id")
         for ((key, value) in prefs.all) if (value == id) {
             if (key.startsWith("widget:")) edit.putString(key, "removed") else edit.remove(key)
         }
         edit.apply()
-        Vault(scoped).clearCredentials()
+        if (Vault(scoped).hasCredentials()) Vault(scoped).clearCredentials()
         EfficiencyStore(scoped).clear()
         PreWarmScheduler.forget(scoped)
         WidgetUpdater.refreshAll(context)
@@ -105,6 +148,22 @@ internal class GarageBook(private val context: Context) {
         val binding = prefs.getString(key, null)
         if (binding == null && active in keys()) prefs.edit().putString(key, active).apply()
         return (if (binding == null || binding == "follow") active else binding)
-            .takeIf { it in keys() } ?: "removed"
+            .takeIf { access(it).active } ?: "removed"
     }
+}
+
+internal fun Context.openGarageIntent() = Intent(applicationContext, MainActivity::class.java).apply {
+    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    val id = carKey
+    if (id.isNotEmpty()) {
+        // Intent extras don't distinguish PendingIntents for two different vehicles.
+        data = Uri.Builder().scheme("opengenesis").authority("garage").appendPath(id)
+            .appendPath(GarageBook(this@openGarageIntent).access(id).generation).build()
+    }
+}
+
+internal fun Intent.garageDestination(): GarageDestination? {
+    val uri = data ?: return null
+    if (uri.scheme != "opengenesis" || uri.host != "garage" || uri.pathSegments.size != 2) return null
+    return GarageDestination(uri.pathSegments[0], uri.pathSegments[1])
 }

@@ -1,0 +1,94 @@
+package org.opengenesis.owner
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FleetCatalogTest {
+    private val catalog = FleetCatalog(
+        listOf(
+            "H13\tNEXO\t2019\t2025",
+            "H31\tNEXO (second generation)\t0\t0",
+            "H17\tSanta Fe Sport\t2017\t2018",
+            "H18\tSanta Fe XL\t2017\t2019",
+            "H19\tSanta Fe\t2019\t2023",
+            "K06\tK4 Sedan\t2025\t2026",
+            "K07\tK4 Hatchback\t2026\t2026",
+            "K14\tRio Sedan\t2021\t2023",
+            "K15\tRio 5-Door\t2021\t2023",
+            "K29\tEV4\t0\t0"
+        ),
+        listOf(
+            "H13\t2023\tALL\tWhite Pearl\tECECE4\t1",
+            "H13\t2024\tALL\tWhite Pearl\tECECE4\t1"
+        )
+    )
+
+    private fun profile(make: String, model: String, year: Int, drive: Drive = Drive.GAS) =
+        CustomProfile(make, model, year, "", "", drive, "Unknown", "Unknown", "")
+
+    private fun shippedDirectory(): File {
+        val candidates = listOf(
+            File("src/main/assets/fleet"),
+            File("../owner/src/main/assets/fleet"),
+            File("owner/src/main/assets/fleet")
+        )
+        return candidates.firstOrNull { File(it, "models.tsv").isFile }
+            ?: error("Fleet catalog assets were not found")
+    }
+
+    @Test fun generationAndUndatedEntriesDoNotHideTheKnownModelYear() {
+        assertEquals("H13", catalog.model(profile("Hyundai", "NEXO", 2024))?.id)
+        assertEquals("H31", catalog.model(profile("Hyundai", "NEXO (second generation)", 2024))?.id)
+        assertEquals("H31", catalog.model(profile("Hyundai", "NEXO", 2027))?.id)
+        assertEquals("K29", catalog.model(profile("Kia", "EV4", 2027))?.id)
+        assertTrue(catalog.palette(profile("Kia", "EV4", 2027)).isEmpty())
+    }
+
+    @Test fun ambiguousBodyStylesRequireAnExplicitSelection() {
+        assertNull(catalog.model(profile("Kia", "K4", 2026)))
+        assertEquals("K06", catalog.model(profile("Kia", "K4 Sedan", 2026))?.id)
+        assertEquals("K07", catalog.model(profile("Kia", "K4 Hatchback", 2026))?.id)
+        assertNull(catalog.model(profile("Kia", "Rio", 2023)))
+        assertEquals("K14", catalog.model(profile("Kia", "Rio Sedan", 2023))?.id)
+        assertEquals("K15", catalog.model(profile("Kia", "Rio 5-Door", 2023))?.id)
+        assertNull(catalog.model(profile("Hyundai", "Santa Fe", 2018)))
+        assertEquals("H18", catalog.model(profile("Hyundai", "Santa Fe XL", 2018))?.id)
+        assertEquals("H19", catalog.model(profile("Hyundai", "Santa Fe", 2019))?.id)
+    }
+
+    @Test fun paintLookupUsesTheSelectedGenerationAndYear() {
+        val selected = catalog.model(profile("Hyundai", "NEXO", 2024))!!
+        val paintProfile = profile("Hyundai", "NEXO", 2024).copy(color = "White Pearl")
+        assertEquals(selected, catalog.model(paintProfile))
+        assertEquals("White Pearl", catalog.selected(paintProfile)?.name)
+        assertTrue(catalog.selected(paintProfile)?.manufacturerListed == true)
+        assertTrue(catalog.palette(profile("Hyundai", "NEXO", 2025)).isEmpty())
+    }
+
+    @Test fun customHexColorOverridesTheCatalogPaint() {
+        val custom = profile("Hyundai", "NEXO", 2024).copy(color = "#12aBef")
+        assertNull(catalog.selected(custom))
+        assertEquals(0xFF12ABEF.toInt(), catalog.colorArgb(custom))
+        assertEquals(0xFFECECE4.toInt(), catalog.colorArgb(custom.copy(color = "White Pearl")))
+        assertNull(catalog.colorArgb(custom.copy(color = "Midnight custom")))
+    }
+
+    @Test fun shippedProfilesResolveAcrossTheirPlanningYears() {
+        val directory = shippedDirectory()
+        val shipped = FleetCatalog(
+            File(directory, "models.tsv").readLines(Charsets.UTF_8),
+            File(directory, "paints.tsv").readLines(Charsets.UTF_8)
+        )
+        for (model in shipped.profiles.filterNot { it.undated }) {
+            assertTrue(File(directory, "${model.id}_highlights.png").isFile)
+            assertTrue(File(directory, "${model.id}_illumination.png").isFile)
+            for (year in model.first..model.last) {
+                val selected = shipped.model(profile(model.make, model.name, year))
+                assertEquals("${model.id} · $year", model.id, selected?.id)
+            }
+        }
+    }
+}

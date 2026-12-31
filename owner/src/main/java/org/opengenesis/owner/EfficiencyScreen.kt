@@ -363,7 +363,7 @@ internal fun EfficiencyScreen(
         if (!isEv) {
             val r = d.report
             val pct = r.fuelLevel
-            val tone = remember(r, accent) { energyEscalation(r, isEv = false, accent = accent) }
+            val tone = remember(r, d.controls.drive, accent) { energyEscalation(r, false, accent, d.controls.drive) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -380,7 +380,7 @@ internal fun EfficiencyScreen(
                         Text("FUEL & RANGE", color = Titanium, fontSize = 10.sp, letterSpacing = 1.3.sp, fontWeight = FontWeight.Medium)
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                r.rangeMiles?.let { units.distValue(it).toString() } ?: "—",
+                                r.efficiencyRange(d.controls.drive)?.let { units.distValue(it).toString() } ?: "—",
                                 color = tone.numColor,
                                 fontSize = 30.sp,
                                 lineHeight = 32.sp,

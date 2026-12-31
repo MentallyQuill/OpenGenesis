@@ -23,4 +23,14 @@ class GarageAppearanceTest {
         assertNull(other.paint)
         assertTrue(saved.complete)
     }
+
+    @Test fun customPaintRoundTripsWithoutCatalogEntry() {
+        val paint = customGenesisPaint(0xFF123456.toInt())
+        val saved = GarageAppearance.fromSaved("GV80_SUV", 2025, paint.code)
+        assertTrue(saved.complete)
+        assertEquals(paint, saved.paint)
+        assertEquals(0xFF123456.toInt(), saved.paint?.tintColor)
+        assertEquals("Custom #123456", saved.paint?.name)
+        assertNull(GarageAppearance.fromSaved("GV80_SUV", 2025, "CUSTOM:#not-a-color").paint)
+    }
 }

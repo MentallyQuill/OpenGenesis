@@ -14,6 +14,7 @@ import com.chaquo.python.android.AndroidPlatform
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.opengenesis.core.OwnerAccess
+import org.opengenesis.core.openWindowFlags
 import org.opengenesis.core.OwnerAccess.Source
 
 class PreWarmReceiver : BroadcastReceiver() {
@@ -54,16 +55,25 @@ class PreWarmReceiver : BroadcastReceiver() {
         if (action !in supported) return
 
         val key = intent.data?.host ?: return
-        if (key !in book.keys()) return
+        if (!book.access(key).active) return
         VehicleActionJob.enqueue(context, intent)
     }
 
     // VehicleActionJob creates a fresh receiver for each work item.
     private lateinit var stopped: AtomicBoolean
 
-    private fun runBackground(name: String, vararg args: Any): String? {
+    private fun runBackground(context: Context, creds: SavedCredentials, name: String, vararg args: Any): String? {
+        val book = GarageBook(context)
+        val id = context.carKey
+        if (id != args.getOrNull(3) || !book.access(id).accepts(creds) || book.conflict(id)) return null
+        val settings = book.appearance(id).custom
+        val request = args.toMutableList()
+        if (name == "run_scheduled_climate" || name == "run_extended_climate") {
+            if (settings?.climate == "Absent") return null
+            if (settings?.seats == "Absent") request[8] = "2222"
+        }
         if (stopped.get()) return null
-        val result = Python.getInstance().getModule("owner_api").callAttr(name, *args, stopped)
+        val result = Python.getInstance().getModule("owner_api").callAttr(name, *request.toTypedArray(), stopped, creds.provider.name, creds.device, creds.token)
         return if (stopped.get()) null else result.toString()
     }
 
@@ -72,7 +82,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val key = intent.data?.host ?: return
         val book = GarageBook(context)
-        if (key !in book.keys()) return
+        if (!book.access(key).active) return
         val appCtx = CarContext(context, key)
         val source = when (action) {
             PreWarmScheduler.ACTION_WIDGET_COMMAND -> Source.WIDGET
@@ -137,7 +147,8 @@ class PreWarmReceiver : BroadcastReceiver() {
         return if (prefs.carBluetoothAddress.isNotBlank()) {
             addr.equals(prefs.carBluetoothAddress, ignoreCase = true)
         } else {
-            GarageBook(context).keys().size == 1 && (name.contains("GENESIS") || name.contains("GV70") || name.contains("GV60") || name.contains("GV80") || name.contains("G70") || name.contains("G80") || name.contains("G90"))
+            GarageBook(context).service(context.carKey) == Service.GENESIS &&
+                GarageBook(context).keys().size == 1 && (name.contains("GENESIS") || name.contains("GV70") || name.contains("GV60") || name.contains("GV80") || name.contains("G70") || name.contains("G80") || name.contains("G90"))
         }
     }
 
@@ -173,20 +184,28 @@ class PreWarmReceiver : BroadcastReceiver() {
         val store = PreWarmStore(context)
         val prev = store.loadWidgetSnapshot()
         val electric = GarageBook(context).enrolledEv(context.carKey)
-        val ev = vs.optJSONObject("evStatus")?.takeUnless { electric == false }
-        val bat = ev?.optInt("batteryStatus", -1)?.takeIf { it in 0..100 }
+        val plug = electric != false || GarageBook(context).drive(context.carKey) == Drive.PHEV
+        val ev = vs.optJSONObject("evStatus")?.takeIf { plug }
+        val bat = ev?.optInt("batteryStatus", -1)?.takeIf { electric != false && it in 0..100 }
             ?: vs.optInt("fuelLevel", -1).takeIf { electric != true && it in 0..100 }
             ?: prev.battery
-        val evRange = ev?.optJSONArray("drvDistance")?.optJSONObject(0)
-            ?.optJSONObject("rangeByFuel")?.optJSONObject("evModeRange")
-            ?.takeIf { it.optInt("unit", -1) == 3 }?.optInt("value", -1)?.takeIf { it >= 0 }
-        val range = evRange ?: vs.optJSONObject("dte")?.takeIf { it.optInt("unit", -1) == 3 }
-            ?.optInt("value", -1)?.takeIf { it >= 0 } ?: prev.rangeMiles
-        val charging = electric != false && (ev?.optBoolean("batteryCharge", prev.charging) ?: prev.charging)
+        val ranges = vs.optJSONObject("evStatus")?.optJSONArray("drvDistance")?.optJSONObject(0)
+            ?.optJSONObject("rangeByFuel")
+        fun miles(value: JSONObject?) = value?.takeIf { it.optInt("unit", -1) == 3 }
+            ?.optInt("value", -1)?.takeIf { it >= 0 }
+        val range = if (GarageBook(context).drive(context.carKey).isHybrid) {
+            miles(ranges?.optJSONObject("gasModeRange")) ?: miles(vs.optJSONObject("dte"))
+                ?.takeIf { ranges?.has("evModeRange") != true && ranges?.has("totalAvailableRange") != true }
+        } else {
+            miles(ranges?.optJSONObject("evModeRange")).takeUnless { electric == false }
+                ?: miles(vs.optJSONObject("dte")) ?: prev.rangeMiles
+        }
+        val charging = plug && (ev?.optBoolean("batteryCharge", prev.charging) ?: prev.charging)
         val unplugged = isUnplugged(ev)
         val climateOn = vs.optBoolean("airCtrlOn", prev.climateOn)
-        val driving = vs.opt("transCond") == false
-        val draining = !charging && (driving || (unplugged && climateOn))
+        val observed = runCatching { java.time.Instant.parse(vs.optString("dateTime")) }.getOrNull()
+        val draining = plug && !charging && unplugged && vs.opt("airCtrlOn") == true &&
+            org.opengenesis.core.isFreshObservation(observed, java.time.Instant.now())
         val locked = vs.opt("doorLock") as? Boolean ?: prev.locked
         val b12 = vs.optJSONObject("battery")?.optInt("batSoc", -1)?.takeIf { it in 0..100 } ?: prev.battery12v
 
@@ -206,6 +225,8 @@ class PreWarmReceiver : BroadcastReceiver() {
                 vehicleName = nameOverride ?: prev.vehicleName,
                 rangeMiles = range,
                 battery = bat,
+                traction = if (electric == false) vs.optJSONObject("evStatus")?.optInt("batteryStatus", -1)
+                    ?.takeIf { it in 0..100 } ?: prev.traction else null,
                 acLimit = acLimit,
                 charging = charging,
                 draining = draining,
@@ -338,7 +359,7 @@ class PreWarmReceiver : BroadcastReceiver() {
 
         val resultJson = try {
             ensurePython(context)
-            val raw = runBackground(
+            val raw = runBackground(context, creds,
                 "run_scheduled_climate",
                 creds.email, creds.password, creds.pin, context.carKey,
                 c.temperature, c.defrost, c.rearMirrorDefrost, c.steeringWheelHeat,
@@ -393,7 +414,7 @@ class PreWarmReceiver : BroadcastReceiver() {
 
         val resultJson = try {
             ensurePython(context)
-            val raw = runBackground(
+            val raw = runBackground(context, creds,
                 "run_extended_climate",
                 creds.email, creds.password, creds.pin, context.carKey,
                 session.temperature, session.defrost, session.rearMirrorDefrost,
@@ -435,7 +456,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         val confirmed = try {
             val creds = requireNotNull(Vault(context).loadBackgroundCredentials())
             ensurePython(context)
-            val result = runBackground(
+            val result = runBackground(context, creds,
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "CHARGE_LIMIT", boost.revertAcLimit, boost.revertDcLimit, false
@@ -469,7 +490,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         val resultJson = try {
             ensurePython(context)
             // live = false strictly reads Genesis cloud cache (0 vehicle wakes)
-            val raw = runBackground(
+            val raw = runBackground(context, creds,
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "STATUS_CHECK", 80, 90, false
@@ -483,10 +504,7 @@ class PreWarmReceiver : BroadcastReceiver() {
 
         val unlocked = vs.has("doorLock") && !vs.optBoolean("doorLock", true)
         val win = vs.optJSONObject("windowOpen")
-        val anyWindowOpen = win != null && (
-            listOf("frontLeft", "frontRight", "backLeft", "backRight").any { win.optBoolean(it, false) || win.optInt(it, 0) > 0 } ||
-                listOf("flOpenLevel", "frOpenLevel", "blOpenLevel", "brOpenLevel").any { win.optInt(it, 0) > 0 }
-            )
+        val anyWindowOpen = openWindowFlags { key -> win?.opt(key)?.toString() }.any { it }
         val doorObj = vs.optJSONObject("doorOpen")
         val anyDoorAjar = doorObj != null && listOf("frontLeft", "frontRight", "backLeft", "backRight")
             .any { doorObj.optBoolean(it, false) || doorObj.optInt(it, 0) > 0 }
@@ -555,14 +573,13 @@ class PreWarmReceiver : BroadcastReceiver() {
 
         if (wantLowEnergy) {
             val ev = vs.optJSONObject("evStatus")
-            val pct = ev?.optInt("batteryStatus", -1)?.takeIf { it in 0..100 }
-                ?: vs.optInt("fuelLevel", -1).takeIf { it in 0..100 }
-            if (pct != null && pct < 20) {
-                val label = if (ev != null) "Low battery · $pct%" else "Low fuel · $pct%"
+            val drive = GarageBook(context).drive(context.carKey)
+            val low = drive.lowEnergyLabels(vs.optInt("fuelLevel", -1), ev?.optInt("batteryStatus", -1))
+            if (low.isNotEmpty()) {
                 PreWarmNotifications.post(
                     context,
-                    label,
-                    if (ev != null) "Parked below 20% charge." else "Parked below 20% fuel.",
+                    low.joinToString(" · "),
+                    "Parked below 20%.",
                     PreWarmNotifications.ID_PLUGIN
                 )
             }
@@ -574,10 +591,12 @@ class PreWarmReceiver : BroadcastReceiver() {
         val prefs = vault.loadPrefs()
         PreWarmScheduler.syncPlugInGuard(context, prefs)
         if (!prefs.plugInAlert || is12vGuarded(context, prefs)) return
+        val book = GarageBook(context)
+        if (book.drive(context.carKey) != Drive.PHEV && book.enrolledEv(context.carKey) != true) return
         val creds = vault.loadBackgroundCredentials() ?: return
         val resultJson = try {
             ensurePython(context)
-            val raw = runBackground(
+            val raw = runBackground(context, creds,
                 "run_quick_action",
                 creds.email, creds.password, creds.pin, context.carKey,
                 "STATUS_CHECK", 80, 90, false
@@ -589,13 +608,13 @@ class PreWarmReceiver : BroadcastReceiver() {
         val vs = resultJson.optJSONObject("vehicleStatus") ?: return
         updateSnapshotFromStatus(context, vs, resultJson.optString("vehicleName").takeIf { it.isNotBlank() })
         val ev = vs.optJSONObject("evStatus") ?: return
-        val bat = ev.optInt("batteryStatus", 100)
+        val bat = ev.optInt("batteryStatus", -1).takeIf { it in 0..100 } ?: return
         val unplugged = isUnplugged(ev)
         val anyThreshold = prefs.plugInThreshold > 90
         val belowThreshold = anyThreshold || bat in 0 until prefs.plugInThreshold
         if (unplugged && belowThreshold) {
-            val body = if (anyThreshold) "Your Genesis is unplugged at $bat%."
-            else "Your Genesis is unplugged below ${prefs.plugInThreshold}%."
+            val body = if (anyThreshold) "Your vehicle is unplugged at $bat%."
+            else "Your vehicle is unplugged below ${prefs.plugInThreshold}%."
             PreWarmNotifications.post(
                 context,
                 "Plug in reminder · $bat%",
@@ -635,7 +654,7 @@ class PreWarmReceiver : BroadcastReceiver() {
         }
         when (cmd) {
             "LOCK", "LOCK_NOW" -> {
-                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "LOCK", 80, 90, false) ?: return)
+                val res = JSONObject(runBackground(context, creds, "run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "LOCK", 80, 90, false) ?: return)
                 val snap = store.loadWidgetSnapshot()
                 if (confirmed(res)) {
                     PreWarmScheduler.cancelDoorCheck(context)
@@ -647,7 +666,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                 }
             }
             "STOP_CLIMATE" -> {
-                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
+                val res = JSONObject(runBackground(context, creds, "run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
                 if (confirmed(res)) {
                     store.clearClimateSession()
                     PreWarmNotifications.updateLiveClimate(context, null)
@@ -656,7 +675,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                 }
             }
             "STOP_CHARGE" -> {
-                val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "CHARGE_STOP", 80, 90, false) ?: return)
+                val res = JSONObject(runBackground(context, creds, "run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "CHARGE_STOP", 80, 90, false) ?: return)
                 if (confirmed(res)) {
                     PreWarmNotifications.updateLiveCharging(context, null)
                     val snap = store.loadWidgetSnapshot()
@@ -676,7 +695,7 @@ class PreWarmReceiver : BroadcastReceiver() {
             "CLIMATE_TOGGLE", "WARMUP_PRESET" -> {
                 val snap = store.loadWidgetSnapshot()
                 if (cmd == "CLIMATE_TOGGLE" && snap.climateOn) {
-                    val res = JSONObject(runBackground("run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
+                    val res = JSONObject(runBackground(context, creds, "run_quick_action", creds.email, creds.password, creds.pin, context.carKey, "STOP", 80, 90, false) ?: return)
                     if (confirmed(res)) {
                         store.clearClimateSession()
                         PreWarmNotifications.updateLiveClimate(context, null)
@@ -686,7 +705,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                     val preset = store.loadPresets().first()
                     val c = preset.climate
                     val res = JSONObject(
-                        runBackground(
+                        runBackground(context, creds,
                             "run_scheduled_climate",
                             creds.email, creds.password, creds.pin, context.carKey,
                             c.temperature, c.defrost, c.rearMirrorDefrost, c.steeringWheelHeat,

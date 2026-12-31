@@ -60,6 +60,7 @@ internal data class WidgetSnapshot(
     val vehicleName: String = "GV70 EV",
     val rangeMiles: Int? = null,
     val battery: Int? = null,
+    val traction: Int? = null,
     val acLimit: Int? = null,
     val charging: Boolean = false,
     val draining: Boolean = false,
@@ -328,6 +329,7 @@ internal class PreWarmStore(private val context: Context) {
                 vehicleName = o.optString("name", "GV70 EV"),
                 rangeMiles = if (o.has("range") && !o.isNull("range")) o.optInt("range") else null,
                 battery = if (o.has("bat") && !o.isNull("bat")) o.optInt("bat") else null,
+                traction = o.optInt("traction", -1).takeIf { it in 0..100 },
                 acLimit = if (o.has("ac") && !o.isNull("ac")) o.optInt("ac") else null,
                 charging = o.optBoolean("charging", false),
                 draining = o.optBoolean("draining", false),
@@ -347,6 +349,7 @@ internal class PreWarmStore(private val context: Context) {
             put("name", snap.vehicleName)
             if (snap.rangeMiles != null) put("range", snap.rangeMiles)
             if (snap.battery != null) put("bat", snap.battery)
+            if (snap.traction != null) put("traction", snap.traction)
             if (snap.acLimit != null) put("ac", snap.acLimit)
             put("charging", snap.charging)
             put("draining", snap.draining)
@@ -719,9 +722,7 @@ internal object PreWarmNotifications {
     }
 
     private fun openAppIntent(context: Context): PendingIntent {
-        val intent = Intent(context.applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val intent = context.openGarageIntent()
         return PendingIntent.getActivity(
             context.applicationContext, 9001, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -748,7 +749,7 @@ internal object PreWarmNotifications {
         val notification = NotificationCompat.Builder(appCtx, CHANNEL_ALERTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_stat_opengenesis)
-            .setSubText(GarageBook(context).label(context.carKey))
+            .setSubText(GarageBook(context).commandLabel(context.carKey))
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openAppIntent(appCtx))
@@ -771,7 +772,7 @@ internal object PreWarmNotifications {
         val builder = NotificationCompat.Builder(appCtx, CHANNEL_ALERTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_stat_opengenesis)
-            .setSubText(GarageBook(context).label(context.carKey))
+            .setSubText(GarageBook(context).commandLabel(context.carKey))
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openAppIntent(appCtx))

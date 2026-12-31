@@ -72,12 +72,14 @@ internal fun effectiveHomeControls(saved: List<String>, controls: Controls): Lis
     val clean = sanitizeHomeControls(saved).filter { id ->
         val spec = HOME_CONTROL_SPEC_MAP[id] ?: return@filter false
         when {
+            !controls.locks && id in listOf("lock", "unlock") -> false
+            controls.service != Service.GENESIS && id in listOf("lights", "horn") -> false
             spec.evOnly && !controls.charging -> false
             id == "climate" && !controls.climate -> false
             else -> true
         }
     }
-    return clean.ifEmpty { listOf("lock", "unlock") }
+    return clean.ifEmpty { if (controls.locks) listOf("lock", "unlock") else emptyList() }
 }
 
 internal fun homeControlsSummary(saved: List<String>, controls: Controls): String {
@@ -152,8 +154,8 @@ internal fun ModularHomeControlRow(
             }
             val accentActive = pending || (id == "climate" && climateActive) || (id == "charge" && chargeActive)
             val enabled = previewOnly || when (id) {
-                "lock" -> d.controls.supported && !isBusy && Remote.LOCK !in blocked
-                "unlock" -> d.controls.supported && !isBusy && Remote.UNLOCK !in blocked && Build.VERSION.SDK_INT >= 30
+                "lock" -> d.controls.locks && d.controls.supported && !isBusy && Remote.LOCK !in blocked
+                "unlock" -> d.controls.locks && d.controls.supported && !isBusy && Remote.UNLOCK !in blocked && Build.VERSION.SDK_INT >= 30
                 "climate" -> d.controls.climate && !isBusy &&
                     ((!climateActive && Remote.START !in blocked) || (climateActive && Remote.STOP !in blocked))
                 "lights" -> d.controls.supported && !isBusy && Remote.LIGHTS !in blocked
