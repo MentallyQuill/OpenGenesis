@@ -114,4 +114,17 @@ class FleetCatalogTest {
         val nexo = catalog.profiles.first { it.id == "H31" }
         assertEquals(listOf(Drive.FCEV), catalog.powertrains(nexo, 2025))
     }
+
+    @Test fun duplicateModelNamesResolveTheGenerationForTheSelectedYear() {
+        val directory = shippedDirectory()
+        val catalog = FleetCatalog(
+            File(directory, "models.tsv").readLines(Charsets.UTF_8),
+            File(directory, "paints.tsv").readLines(Charsets.UTF_8),
+            File(directory, "powertrains.tsv").readLines(Charsets.UTF_8)
+        )
+        assertEquals("K11", catalog.modelForNameYear("Kia", "Niro", 2020)?.id)
+        assertEquals("K12", catalog.modelForNameYear("Kia", "Niro", 2025)?.id)
+        assertEquals("H21", catalog.modelForNameYear("Hyundai", "Sonata", 2018)?.id)
+        assertEquals("H22", catalog.modelForNameYear("Hyundai", "Sonata", 2025)?.id)
+    }
 }

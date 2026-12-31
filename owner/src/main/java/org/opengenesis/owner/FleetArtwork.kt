@@ -43,6 +43,10 @@ internal class FleetCatalog(models: List<String>, colors: List<String>, powertra
         it.make.equals(make, true) && it.matchesYear(year)
     }.sortedBy { it.name }
 
+    fun modelForNameYear(make: String, name: String, year: Int): FleetModel? =
+        profiles.firstOrNull { it.make.equals(make, true) && it.name == name && it.matchesYear(year) }
+            ?: profiles.firstOrNull { it.make.equals(make, true) && it.name == name }
+
     fun powertrains(model: FleetModel?, year: Int): List<Drive> = model?.let {
         powertrainChoices[it.id to year] ?: powertrainChoices[it.id to 0].orEmpty()
     }.orEmpty()

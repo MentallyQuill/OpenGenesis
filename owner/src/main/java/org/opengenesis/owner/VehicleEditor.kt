@@ -78,7 +78,12 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
     val genesisService = id?.let { book.service(it).make == "Genesis" } ?: (p.make == "Genesis")
     fun driveChoices(profile: CustomProfile): List<Drive> {
         if (custom) return Drive.entries.filter { it != Drive.UNKNOWN }
-        val model = catalog.profiles.firstOrNull { it.make == profile.make && it.name == profile.model }
+        if (profile.make == "Genesis") {
+            val genesisModel = sil ?: GenesisModelSilhouette.entries.firstOrNull { it.displayLabel == profile.model }
+            return listOf(profile.drive.takeIf { it != Drive.UNKNOWN }
+                ?: if (genesisModel?.isEvDefault == true) Drive.EV else Drive.GAS)
+        }
+        val model = catalog.modelForNameYear(profile.make, profile.model, profile.year)
         return catalog.powertrains(model, profile.year).ifEmpty { listOf(Drive.UNKNOWN) }
     }
     val availableDrives = driveChoices(p)
