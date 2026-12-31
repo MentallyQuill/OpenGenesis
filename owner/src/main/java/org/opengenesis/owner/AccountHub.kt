@@ -64,7 +64,7 @@ internal fun AccountHub(
 ) {
     val accent = LocalAppearance.current.accent
     var accounts by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf<Service?>(null) }
+    var editing by remember { mutableStateOf<Vehicle?>(null) }
     var remove by remember { mutableStateOf<String?>(null) }
     var demo by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
@@ -77,42 +77,25 @@ internal fun AccountHub(
         if (message != null) Text(message, color = Color(0xFFFFB09A))
         if (cars.isNotEmpty()) {
             Text("${physical.size} vehicles · ${groups.size} accounts", color = Silver)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf(null) + Service.entries).forEach { item ->
-                    FilterChip(selected = filter == item, onClick = { filter = item },
-                        label = { Text(item?.make ?: "All", color = if (filter == item) Color.Black else Silver) })
+            if (!accounts) {
+                key(revision) {
+                    GarageRows(cars, book, null, { revision++ }, open, { editing = it })
                 }
-            }
-            physical.forEach { (key, entries) ->
-                val visible = entries.filter { filter == null || book.service(it.id) == filter }
-                if (visible.isEmpty()) return@forEach
-                val preferred = remember(key, revision) { book.prefs.getString("preferred$key", null) }
-                Column(Modifier.fillMaxWidth().background(Color(0xFF191E24), RoundedCornerShape(14.dp)).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(book.vinLabel(visible.first()), color = Titanium, fontSize = 12.sp)
-                    if (entries.size > 1) Text("Shared vehicle · choose the authorizing account. Existing schedules stay with their original account.", color = Silver)
-                    visible.sortedByDescending { it.id == preferred }.forEach { car ->
-                        val id = car.id
-                        Column(Modifier.fillMaxWidth().clickable { open(car) }.padding(vertical = 8.dp)) {
-                            if (book.appearance(id).complete && !book.conflict(id)) {
-                                Image(vehicleArtwork(id, 640), contentDescription = null,
-                                    modifier = Modifier.fillMaxWidth().height(88.dp))
-                            }
-                            Text(book.name(car), color = Platinum, fontSize = 19.sp)
-                            Text("${book.service(id).label} · ${book.accountLabel(id)}", color = Silver)
-                            Text((book.drive(id).label + if (book.conflict(id)) " · Review profile" else " · Open vehicle ›"), color = accent)
+                physical.forEach { (key, entries) ->
+                    if (entries.size > 1) {
+                        Text("Shared VIN · ${book.vinLabel(entries.first())}. Schedules stay with the original account.", color = Silver)
+                        entries.forEach { item ->
+                            val selected = book.prefs.getString("preferred$key", null) == item.id
+                            TextButton(onClick = {
+                                val editor = book.prefs.edit().putString("preferred$key", item.id)
+                                if (entries.any { it.id == book.prefs.getString("default", null) }) editor.putString("default", item.id)
+                                editor.apply(); revision++
+                            }) { Text(book.accountLabel(item.id) + if (selected) " · Preferred" else " · Set preferred", color = accent) }
                         }
-                        if (entries.size > 1) TextButton(onClick = {
-                            val defaultId = book.prefs.getString("default", null)
-                            val edit = book.prefs.edit().putString("preferred$key", id)
-                            if (entries.any { it.id == defaultId }) edit.putString("default", id)
-                            edit.apply()
-                            revision++
-                        }) { Text(if (id == preferred) "Preferred account" else "Prefer this account", color = accent) }
                     }
                 }
             }
-            TextButton(onClick = { accounts = !accounts }) { Text(if (accounts) "Hide accounts" else "Manage connected accounts", color = accent) }
+            TextButton(onClick = { accounts = !accounts }) { Text(if (accounts) "‹ My Garage" else "Accounts & Services  ›", color = accent) }
             if (accounts) groups.forEach { (account, entries) ->
                 val id = entries.first().id
                 var alias by remember(account) { mutableStateOf(book.prefs.getString("alias$account", null).orEmpty()) }
@@ -123,11 +106,12 @@ internal fun AccountHub(
                     colors = garageFieldColors(), modifier = Modifier.fillMaxWidth())
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { book.prefs.edit().putString("alias$account", alias.trim()).apply(); revision++ }) { Text("Rename", color = accent) }
-                    TextButton(onClick = { connect(book.service(id), account) }) { Text("Reconnect", color = accent) }
+                    TextButton(onClick = { connect(book.service(id), account) }) { Text("Refresh / reconnect", color = accent) }
                     TextButton(onClick = { remove = account }) { Text("Disconnect", color = Color(0xFFFFB09A)) }
                 }
             }
         }
+        if (accounts || cars.isEmpty()) {
         Text("Connect a US account", color = Platinum, fontSize = 18.sp)
         Service.entries.forEach { service ->
             OutlinedButton(onClick = { connect(service, null) }, modifier = Modifier.fillMaxWidth()) {
@@ -136,9 +120,13 @@ internal fun AccountHub(
         }
         Text("Hyundai and Kia support is experimental. Each vehicle uses its own connected service.", color = Titanium, fontSize = 13.sp)
         TextButton(onClick = { demo = true }) { Text("Explore sample vehicles", color = accent) }
+        }
         if (cars.isNotEmpty()) TextButton(onClick = lock) { Text("Lock garage", color = Silver) }
     }
-    if (demo) CustomProfileDialog(null, book, { demo = false }) {}
+    editing?.let { vehicle ->
+        VehicleEditor(vehicle, book, { editing = null }) { editing = null; revision++; open(vehicle) }
+    }
+    if (demo) VehicleEditor(null, book, { demo = false }) {}
     remove?.let { account ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text(groups[account]?.firstOrNull()?.let {
                 "Disconnect ${book.service(it.id).make} · ${book.accountLabel(it.id)}?"

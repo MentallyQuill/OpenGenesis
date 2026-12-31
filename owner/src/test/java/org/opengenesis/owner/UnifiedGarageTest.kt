@@ -62,4 +62,65 @@ class UnifiedGarageTest {
         assertTrue(reduced.heat.all { it.isEmpty() })
         assertEquals(listOf("lock"), effectiveHomeControls(listOf("lock", "horn", "lights", "charge"), reduced))
     }
+
+    @Test fun separateSeatRowsAndDefrostRestrictionsApplyToQuickAndScheduledStarts() {
+        val available = Controls(ev = true, climate = true, generation = 3, heat = List(4) { listOf(6,7,8) })
+        val features = sample.copy(rearSeats = "Absent", steering = "Absent", mirrors = "Absent",
+            locks = "Absent", limits = "Absent")
+        val safe = available.restrict(features)
+        assertTrue(safe.charging)
+        assertFalse(safe.limits)
+        assertFalse(safe.locks)
+        assertEquals("6722", features.filterSeatCodes("6788"))
+        val request = org.opengenesis.core.Climate(seats = listOf(6,7,8,8), rearMirrorDefrost = true, steeringWheelHeat = true)
+        val result = request.sanitizeFor(safe)
+        assertEquals(listOf(6,7,2,2), result.seats)
+        assertFalse(result.rearMirrorDefrost)
+        assertFalse(result.steeringWheelHeat)
+        assertTrue(available.restrict(sample.copy(charging = "Absent")).let { !it.charging && !it.limits })
+    }
+
+    @Test fun manuallyInstalledFeaturesCannotGrantCommands() {
+        val unavailable = Controls(ev = true, climate = false, charging = false, locks = false, limits = false,
+            generation = 3, heat = List(4) { emptyList() }, steeringWheel = false, rearMirror = false)
+        val profile = sample.copy(locks = "Installed", charging = "Installed", limits = "Installed",
+            steering = "Installed", mirrors = "Installed", rearSeats = "Installed")
+        assertEquals(unavailable, unavailable.restrict(profile))
+    }
+
+    @Test fun catalogEquipmentSuppliesPowertrainWithoutGrantingServiceAuthority() {
+        val details = CustomProfile("Genesis", "GV60", 2026, "", "", Drive.GAS,
+            "Installed", "Installed", "")
+        val profile = GarageAppearance(GenesisModelSilhouette.GV60, 2026, GENESIS_PAINTS.first(), equipment = details)
+        assertEquals(Drive.GAS, profile.selectedDrive)
+        assertFalse(profile.conflictsWith(false))
+        assertTrue(profile.conflictsWith(true))
+        val dashboard = profile.sampleDashboard(Instant.EPOCH)
+        assertEquals(Drive.GAS, dashboard.controls.drive)
+        assertFalse(dashboard.controls.charging)
+        assertEquals("GV60", dashboard.controls.modelCode)
+    }
+
+    @Test fun absentClimateLocationAndCameraReduceRequestsAndControls() {
+        val available = Controls(ev = true, climate = true, generation = 3,
+            heat = List(4) { listOf(6, 7, 8) }, camera = true, location = true)
+        val features = sample.copy(climate = "Absent", camera = "Absent", location = "Absent")
+        val restricted = available.restrict(features)
+        assertFalse(restricted.climate)
+        assertFalse(restricted.camera)
+        assertFalse(restricted.location)
+        assertTrue(restricted.heat.all { it.isEmpty() })
+        val request = org.opengenesis.core.Climate(seats = listOf(6, 7, 8, 8),
+            rearMirrorDefrost = true, steeringWheelHeat = true)
+        val safe = features.sanitizeClimate(request)
+        assertEquals(listOf(2, 2, 2, 2), safe.seats)
+        assertFalse(safe.rearMirrorDefrost)
+        assertFalse(safe.steeringWheelHeat)
+        val unsupported = available.copy(camera = false, location = false, climate = false, charging = false,
+            limits = false, locks = false, heat = List(4) { emptyList() }, steeringWheel = false, rearMirror = false)
+        val installed = features.copy(climate = "Installed", camera = "Installed", location = "Installed",
+            seats = "Installed", rearSeats = "Installed", steering = "Installed", mirrors = "Installed",
+            charging = "Installed", limits = "Installed", locks = "Installed")
+        assertEquals(unsupported, unsupported.restrict(installed))
+    }
 }

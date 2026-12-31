@@ -18,15 +18,20 @@ import java.time.Instant
 internal fun Report.efficiencyRange(drive: Drive) =
     if (drive.isHybrid) fuelRangeMiles else rangeMiles
 
-internal fun GarageAppearance.conflictsWith(enrolledEv: Boolean?) =
-    enrolledEv != null && when {
+internal fun GarageAppearance.conflictsWith(enrolledEv: Boolean?): Boolean {
+    if (enrolledEv == null) return false
+    val drive = ownerProfile?.drive
+    return when {
+        drive != null && drive != Drive.UNKNOWN -> (drive == Drive.EV) != enrolledEv
         model != null -> model.isEvDefault != enrolledEv
-        custom != null && custom.drive != Drive.UNKNOWN -> (custom.drive == Drive.EV) != enrolledEv
         else -> false
     }
+}
 
 internal fun GarageAppearance.capacityModel(controls: Controls): String =
-    if (controls.supported && complete && !conflictsWith(controls.ev)) custom?.model ?: requireNotNull(model).displayLabel else controls.modelCode
+    if (controls.supported && complete && !conflictsWith(controls.ev))
+        ownerProfile?.model?.takeIf { it.isNotBlank() } ?: model?.displayLabel ?: controls.modelCode
+    else controls.modelCode
 
 internal fun Controls.permits(action: Remote): Boolean = supported && when (action) {
     Remote.LOCK, Remote.UNLOCK -> locks
@@ -84,12 +89,12 @@ internal fun ProfileConflict(
         Text("Review vehicle profile", color = Platinum, fontSize = 24.sp)
         Text(book.vinLabel(d.car), color = LocalAppearance.current.accent)
         val type = d.controls.drive.label
-        Text("Connected Services reports $type. Your saved ${profile.custom?.label ?: profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
+        Text("Connected Services reports $type. Your saved ${profile.ownerProfile?.label ?: profile.model?.displayLabel} uses a different powertrain. Review the profile before using live controls.", color = Silver)
         Button(onClick = { manage = true }) { Text("Manage garage") }
         if (profile.complete) TextButton(onClick = { preview = true }) { Text("Explore with sample data") }
         TextButton(onClick = {
             val id = d.car.id
-            book.prefs.edit().remove("custom$id").remove("silhouette$id").remove("year$id").remove("paint$id")
+            book.prefs.edit().remove("custom$id").remove("equipment$id").remove("silhouette$id").remove("year$id").remove("paint$id")
                 .putBoolean("skipSetup$id", true).apply()
             changed()
         }) { Text("Clear model, year and paint") }
@@ -99,20 +104,22 @@ internal fun ProfileConflict(
 
 internal fun GarageAppearance.sampleDashboard(now: Instant): Dashboard {
     require(complete)
-    val drive = custom?.drive ?: if (requireNotNull(model).isEvDefault) Drive.EV else Drive.GAS
+    val details = ownerProfile
+    val drive = selectedDrive
     val ev = drive == Drive.EV
     val plug = ev || drive == Drive.PHEV
-    val name = custom?.label ?: "$year ${requireNotNull(model).displayLabel}"
+    val name = details?.label?.takeIf { it.isNotBlank() } ?: "$year ${requireNotNull(model).displayLabel}"
     val car = Vehicle("sample", name, 12480.0)
     return Dashboard(
         car = car,
         profile = this,
         controls = Controls(
-            ev = ev, climate = true, generation = 3, modelCode = custom?.model ?: requireNotNull(model).displayLabel,
+            ev = ev, climate = true, generation = 3,
+            modelCode = details?.model?.takeIf { it.isNotBlank() } ?: requireNotNull(model).displayLabel,
             drive = drive, charging = plug, limits = ev,
-            service = Service.entries.find { it.make == custom?.make } ?: Service.GENESIS,
+            service = Service.entries.find { it.make == details?.make } ?: Service.GENESIS,
             heat = List(4) { listOf(6, 7, 8) }, vent = listOf(true, true, false, false)
-        ).restrict(custom),
+        ).restrict(equipment),
         report = Report(
             vehicleId = car.id, observed = now, battery = if (plug || drive == Drive.HEV) 68 else null,
             electricRangeMiles = if (plug) (if (ev) 171 else 26) else null,

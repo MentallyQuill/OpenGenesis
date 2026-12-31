@@ -6,6 +6,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,30 +43,22 @@ internal fun GarageMenu(
     val prefs = book.prefs
     var screen by remember { mutableStateOf(mode) }
     var selected by remember { mutableStateOf<Vehicle?>(null) }
-    var nickname by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     val rows = remember(fleet, revision) { fleet.sortedBy { prefs.getInt("order${it.id}", Int.MAX_VALUE) } }
     fun update() { revision++; changed() }
     val car = selected
-    var custom by remember { mutableStateOf(false) }
-    if (custom && car != null) {
-        CustomProfileDialog(car, book, { custom = false }) { update(); close() }
+    if (car != null) {
+        VehicleEditor(car, book, { selected = null }) {
+            update()
+            close()
+            if (car.id != active.id) switch(car)
+        }
         return
     }
-    var artError by remember { mutableStateOf(false) }
-    var paintPicker by remember(car?.id) { mutableStateOf<ColorPickerRequest?>(null) }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null && car != null) {
-            artError = runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                prefs.edit().putString("art${car.id}", uri.toString()).apply()
-            }.isFailure
-        }
-    }
     if (screen == "Garage") {
-        val visibleRows = rows.filterNot { book.hidden(it.id) }
+        val available = rows.filterNot { book.hidden(it.id) || book.shelved(it.id) }
+        val visibleRows = available.filter { book.appearance(it.id).complete }
+        val pending = available.size - visibleRows.size
         DropdownMenu(
             expanded = true,
             onDismissRequest = close,
@@ -172,14 +174,7 @@ internal fun GarageMenu(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "Accounts",
-                    color = accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(TrackRadius).clickable { close(); connect() }.padding(horizontal = 4.dp, vertical = 4.dp)
-                )
-                Text(
-                    "Manage",
+                    if (pending > 0) "Manage garage · $pending new" else "Manage garage",
                     color = Silver,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -194,316 +189,131 @@ internal fun GarageMenu(
         if (setup) prefs.edit().putBoolean("skipSetup${active.id}", true).apply()
         close()
     }
-    AlertDialog(onDismissRequest = ::dismiss, containerColor = Color(0xFF131519), titleContentColor = Platinum,
-        textContentColor = Silver, shape = PanelRadius, title = { Text(if (car != null && screen != "Remove vehicle?") book.vinLabel(car) else screen, fontWeight = FontWeight.Medium) }, confirmButton = {
-            if (car != null && screen != "Remove vehicle?") {
-                TextButton(onClick = { selected = null }) { Text("Back", color = accent) }
+    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().appBackdrop(appearance).safeDrawingPadding().verticalScroll(rememberScrollState())
+            .padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("My Garage", color = Platinum, fontSize = 24.sp)
+                TextButton(onClick = ::dismiss) { Text(if (setup) "Skip for now" else "Close", color = accent) }
             }
-            TextButton(onClick = ::dismiss) { Text(if (setup) "Skip for now" else "Close", color = accent) }
-        }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                @Composable fun option(label: String, action: () -> Unit) {
-                    Text(label, color = accent, modifier = Modifier.fillMaxWidth().clickable(onClick = action).padding(vertical = 10.dp))
+            GarageRows(rows, book, active.id, ::update, open = {
+                close()
+                if (it.id != active.id) switch(it)
+            }, edit = { selected = it })
+            TextButton(onClick = { close(); connect() }) { Text("Accounts & Services  ›", color = accent) }
+            TextButton(onClick = { close(); refresh() }) { Text("Refresh enrolled vehicles", color = Silver) }
+        }
+    }
+}
+
+internal fun GarageBook.identityLine(car: Vehicle, units: UnitPrefs) = listOfNotNull(
+    vinLabel(car), (odometer(car.id) ?: car.odometerMiles)?.let(units::formatOdometer), accountLabel(car.id)
+).joinToString(" · ")
+
+@Composable
+internal fun GarageRows(
+    cars: List<Vehicle>, book: GarageBook, activeId: String?, changed: () -> Unit,
+    open: (Vehicle) -> Unit, edit: (Vehicle) -> Unit
+) {
+    val accent = LocalAppearance.current.accent
+    val prefs = book.prefs
+    val context = LocalContext.current
+    val units = LocalUnits.current
+    var revision by remember { mutableIntStateOf(0) }
+    val visible = remember(cars, revision) { cars.filterNot { book.hidden(it.id) || book.shelved(it.id) }
+        .sortedBy { prefs.getInt("order${it.id}", Int.MAX_VALUE) } }
+    val (ready, pending) = visible.partition { book.appearance(it.id).complete }
+    fun refresh() { revision++; changed() }
+    fun move(from: Int, to: Int) {
+        if (to !in ready.indices || from == to) return
+        val order = ready.toMutableList()
+        order.add(to, order.removeAt(from))
+        val editor = prefs.edit()
+        order.forEachIndexed { index, item -> editor.putInt("order${item.id}", index) }
+        editor.apply()
+        refresh()
+    }
+    if (ready.isNotEmpty()) Text("MY VEHICLES", color = Titanium, fontSize = 12.sp)
+    ready.forEachIndexed { index, car ->
+        key(car.id) {
+            var menu by remember { mutableStateOf(false) }
+            var widgets by remember { mutableStateOf(false) }
+            var drag by remember { mutableFloatStateOf(0f) }
+            var height by remember { mutableIntStateOf(1) }
+            val id = car.id
+            Row(Modifier.fillMaxWidth().onSizeChanged { height = it.height }.zIndex(if (drag == 0f) 0f else 1f)
+                .offset { IntOffset(0, drag.roundToInt()) }.luxCardSurface(LocalAppearance.current).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (ready.size > 1) Text("⠿", color = Titanium, fontSize = 24.sp, modifier = Modifier
+                    .semantics {
+                        contentDescription = "Reorder ${book.name(car)}"
+                        customActions = buildList {
+                            if (index > 0) add(CustomAccessibilityAction("Move up") { move(index, index - 1); true })
+                            if (index < ready.lastIndex) add(CustomAccessibilityAction("Move down") { move(index, index + 1); true })
+                        }
+                    }.pointerInput(ready, index) {
+                        detectVerticalDragGestures(onDragCancel = { drag = 0f }, onDragEnd = {
+                            move(index, (index + (drag / height).roundToInt()).coerceIn(ready.indices))
+                            drag = 0f
+                        }) { change, dy -> change.consume(); drag += dy }
+                    }.padding(10.dp))
+                Column(Modifier.weight(1f).clickable { open(car) }.padding(6.dp)) {
+                    Image(vehicleArtwork(id, 320), null, Modifier.fillMaxWidth().height(62.dp))
+                    Text(book.name(car), color = Platinum, fontWeight = FontWeight.Medium)
+                    Text(book.identityLine(car, units), color = Silver, fontSize = 12.sp)
+                    if (prefs.getString("default", null) == id) Text("Default", color = accent, fontSize = 12.sp)
                 }
-                when {
-                    screen == "Remove vehicle?" && car != null -> {
-                        Text("Remove ${book.name(car)} from this device? Local schedules, timers and widget links will be cleared. Service enrollment stays unchanged. Commands already sent may still complete.")
-                        option("Remove from Garage") { book.remove(car.id); update(); close() }
-                    }
-                    screen == "Add vehicle" -> {
-                        Text("Enrolled vehicles")
-                        rows.forEach { item ->
-                            if (book.hidden(item.id)) option("＋ Restore ${book.vinLabel(item)}") {
-                                book.register(item); update(); close(); switch(item)
-                            } else Text("${book.name(item)}  ·  Added")
+                Box {
+                    IconButton(onClick = { menu = true; widgets = false }, modifier = Modifier.semantics {
+                        contentDescription = "Options for ${book.name(car)}"
+                    }) { Text("•••", color = accent) }
+                    DropdownMenu(menu, { menu = false }) {
+                        @Composable fun action(label: String, run: () -> Unit) {
+                            DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
                         }
-                        option("Refresh enrolled vehicles") { close(); refresh() }
-                        option("Accounts & services") { close(); connect() }
-                    }
-                    car != null -> {
-                        var draft by remember(car.id) { mutableStateOf(book.appearance(car.id)) }
-                        val activeSil = draft.model
-                        val activeYear = draft.year
-                        val activePaint = draft.paint
-                        val enrolledEv = book.enrolledEv(car.id)
-                        val conflict = draft.conflictsWith(enrolledEv)
-                        var preview by remember(car.id) { mutableStateOf<GarageAppearance?>(null) }
-                        preview?.let { VehiclePreview(it) { preview = null } }
-                        var showAllPaints by remember(car.id, activeYear) { mutableStateOf(false) }
-                        val carOdo = remember(car.id, car.odometerMiles, revision) {
-                            book.odometer(car.id) ?: car.odometerMiles
-                        }
-                        Text(book.name(car), color = Platinum, fontWeight = FontWeight.Medium)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .luxCardSurface(appearance, radiusDp = 9.dp)
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("ODOMETER", color = Titanium, fontSize = 10.sp, letterSpacing = 1.1.sp)
-                                Text(
-                                    carOdo?.let { units.formatOdometer(it) } ?: "Not reported yet",
-                                    color = if (carOdo != null) Platinum else Titanium,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                                )
+                        val keys = prefs.all.keys.filter { it.startsWith("widget:") }.sorted()
+                        if (widgets) keys.forEach { k ->
+                            val pinned = prefs.getString(k, null) == id
+                            action("Widget #${k.substringAfter(':')} · " + if (pinned) "Follow active vehicle" else "Pin here") {
+                                prefs.edit().putString(k, if (pinned) "follow" else id).apply()
+                                WidgetUpdater.refreshAll(context)
                             }
-                            if (carOdo != null) {
-                                Text(
-                                    "Live telemetry",
-                                    color = Titanium,
-                                    fontSize = 10.5.sp
-                                )
+                        } else {
+                            action("Edit vehicle") { edit(car) }
+                            if (ready.size > 1 && prefs.getString("default", null) != id) action("Set as default") {
+                                prefs.edit().putString("default", id).apply(); refresh()
                             }
-                        }
-                        Text("${book.service(car.id).label} · ${book.accountLabel(car.id)}", color = Silver)
-                        option("Make, model, trim & equipment") { custom = true }
-                        if (book.service(car.id) == Service.GENESIS && draft.custom != null) {
-                            option("Choose from the Genesis catalog") { draft = GarageAppearance(null, null, null) }
-                        }
-                        if (book.service(car.id) == Service.GENESIS && draft.custom == null) {
-                        Text("Genesis artwork · Live controls follow this VIN.", fontSize = 12.sp)
-                        OutlinedTextField(nickname, { nickname = it.take(32) }, singleLine = true,
-                            label = { Text("Nickname") }, colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = accent, unfocusedBorderColor = Hairline,
-                                focusedLabelColor = accent, unfocusedLabelColor = Titanium,
-                                focusedTextColor = Platinum, unfocusedTextColor = Platinum))
-                        Text("1   Model and variant", color = Platinum, fontSize = 13.sp)
-                        GenesisModelSilhouette.entries.chunked(3).forEach { chunk ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                chunk.forEach { model ->
-                                    val sel = model == activeSil
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(30.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (sel) accent else Color(0xFF1A1D22))
-                                            .clickable {
-                                                draft = draft.chooseModel(model)
-                                            }
-                                            .padding(horizontal = 4.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            model.shortLabel,
-                                            color = if (sel) appearance.accentForeground else Silver,
-                                            fontSize = 10.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (activeSil != null) {
-                            if (enrolledEv == null) {
-                                Text("Powertrain unverified. Open this VIN to check available features.", color = Silver, fontSize = 12.sp)
-                            }
-                            if (conflict) {
-                                Text("Powertrain mismatch. This VIN reports ${if (enrolledEv == true) "an EV" else "a gasoline vehicle"}. You can explore this model in preview only.", color = accent)
-                            }
-                            Text("2   Model year", color = Platinum, fontSize = 13.sp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                activeSil.years.forEach { yr ->
-                                    val sel = yr == activeYear
-                                    Box(
-                                        modifier = Modifier
-                                            .height(26.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (sel) accent else Color(0xFF181B20))
-                                            .clickable {
-                                                draft = draft.chooseYear(yr)
-                                            }
-                                            .padding(horizontal = 9.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            yr.toString(),
-                                            color = if (sel) appearance.accentForeground else Silver,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (activeYear != null) {
-                                val paintChoices = if (showAllPaints) GENESIS_PAINTS else activeSil.paintsForYear(activeYear)
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        activePaint?.let { "${it.name} · ${it.finish}" } ?: "3   Exterior paint",
-                                        color = Platinum,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        if (showAllPaints) "Year colors" else "All ${GENESIS_PAINTS.size}",
-                                        color = accent,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(TrackRadius)
-                                            .clickable { showAllPaints = !showAllPaints }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                paintChoices.chunked(6).forEach { swatchRow ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        swatchRow.forEach { paint ->
-                                            val sel = paint.code == activePaint?.code
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(paint.composeColor)
-                                                    .border(
-                                                        width = if (sel) 2.5.dp else 1.dp,
-                                                        color = if (sel) accent else Color.White.copy(alpha = 0.24f),
-                                                        shape = CircleShape
-                                                    )
-                                                    .semantics { contentDescription = paint.name }
-                                                    .clickable { draft = draft.copy(paint = paint) }
-                                            )
-                                        }
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val originalPaint = activePaint
-                                        val initialArgb = originalPaint?.swatchColor ?: 0xFF888F99.toInt()
-                                        val request = ColorPickerRequest(
-                                            title = "Custom Exterior Paint",
-                                            role = ColorPickerRole.PAINT,
-                                            initialArgb = initialArgb,
-                                            swatches = paintChoices.map { it.composeColor },
-                                            onPreview = { argb ->
-                                                draft = draft.copy(paint = customGenesisPaint(argb))
-                                            },
-                                            onRevert = { draft = draft.copy(paint = originalPaint) }
-                                        )
-                                        paintPicker = request
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Custom color…", color = accent) }
-                                Text("Pick any RGB color for a custom paint. It is saved with this vehicle.",
-                                    color = Titanium, fontSize = 11.sp)
-                                if (activePaint != null) {
-                                    Image(
-                                        painter = remember(activeSil, activePaint) {
-                                            renderPaintedSilhouette(context.applicationContext, activeSil, activePaint)
-                                        },
-                                        contentDescription = "$activeYear ${activeSil.displayLabel} in ${activePaint.name}",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxWidth().height(104.dp)
-                                    )
-                                    Text("$activeYear ${activeSil.displayLabel} · ${activePaint.name}", color = Platinum)
-                                    if (prefs.contains("art${car.id}")) Text("Your custom image overrides this preview.")
-                                    OutlinedButton(onClick = { preview = draft }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("Explore with sample data", color = accent)
-                                    }
-                                    Button(enabled = !conflict, onClick = {
-                                        if (draft.conflictsWith(book.enrolledEv(car.id))) return@Button
-                                        prefs.edit()
-                                            .remove("custom${car.id}")
-                                            .putString("silhouette${car.id}", activeSil.name)
-                                            .putInt("year${car.id}", activeYear)
-                                            .putString("paint${car.id}", activePaint.code)
-                                            .putString("nick${car.id}", nickname.trim())
-                                            .remove("skipSetup${car.id}")
-                                            .apply()
-                                        update()
-                                        if (setup && rows.any { !book.hidden(it.id) && !book.appearance(it.id).complete })
-                                            selected = null
-                                        else close()
-                                    }, modifier = Modifier.fillMaxWidth()) { Text("Save vehicle") }
-                                }
-                            }
-                        }
-                        }
-                        HorizontalDivider()
-                        Text("Garage options · changes apply immediately", color = Titanium, fontSize = 11.sp)
-                        option("Choose vehicle image") { picker.launch(arrayOf("image/*")) }
-                        if (artError) Text("Image unavailable. Try a local image.")
-                        if (prefs.contains("art${car.id}")) option("Reset image") {
-                            prefs.edit().remove("art${car.id}").apply(); update()
-                        }
-                        option("Use as default vehicle") {
-                            prefs.edit().putString("default", car.id).apply()
-                            update(); close()
-                        }
-                        val index = rows.indexOf(car)
-                        if (index > 0) option("Move up") {
-                            val ordered = rows.toMutableList()
-                            ordered.add(index - 1, ordered.removeAt(index))
-                            val edit = prefs.edit()
-                            ordered.forEachIndexed { i, v -> edit.putInt("order${v.id}", i) }
-                            edit.apply(); update(); selected = null
-                        }
-                        option("Move to top") {
-                            val edit = prefs.edit()
-                            (listOf(car) + rows.filterNot { it.id == car.id }).forEachIndexed { i, v -> edit.putInt("order${v.id}", i) }
-                            edit.apply(); update(); selected = null
-                        }
-                        prefs.all.keys.filter { it.startsWith("widget:") }.sorted().forEach { key ->
-                            option("Pin widget #${key.substringAfter(':')} to this vehicle") {
-                                prefs.edit().putString(key, car.id).apply(); WidgetUpdater.refreshAll(context); close()
-                            }
-                        }
-                        if (car.id == active.id) Text("Removing this vehicle returns you to My Garage.")
-                        option("Remove from Garage") { screen = "Remove vehicle?" }
-                    }
-                    else -> {
-                        Text("Choose a vehicle by the last four digits of its VIN.")
-                        rows.filterNot { book.hidden(it.id) }.forEach { item ->
-                            val odoText = (book.odometer(item.id) ?: item.odometerMiles)?.let { " · ${units.formatOdometer(it)}" }.orEmpty()
-                            val defaultTag = if (prefs.getString("default", null) == item.id) " · Default" else ""
-                            val action = if (book.appearance(item.id).complete) "Edit ${book.name(item)}" else "Set up vehicle"
-                            option("${book.service(item.id).make} · ${book.accountLabel(item.id)}\n${book.vinLabel(item)} · $action" + odoText + defaultTag) {
-                                selected = item
-                                nickname = prefs.getString("nick${item.id}", "").orEmpty()
-                            }
-                        }
-                        option("Accounts & services") { close(); connect() }
-                        option("＋ Add vehicle") { screen = "Add vehicle" }
-                        prefs.all.keys.filter { it.startsWith("widget:") }.sorted().forEach { key ->
-                            option("Widget #${key.substringAfter(':')} · Follow active vehicle") {
-                                prefs.edit().putString(key, "follow").apply(); WidgetUpdater.refreshAll(context); close()
+                            if (keys.isNotEmpty()) DropdownMenuItem(text = { Text("Assign widgets") }, onClick = { widgets = true })
+                            if (id != activeId) action("Hide from Garage") {
+                                prefs.edit().putBoolean("shelved$id", true).apply(); refresh()
                             }
                         }
                     }
                 }
             }
-        })
-    paintPicker?.let { request ->
-        MobileColorPickerSheet(
-            request = request,
-            accent = accent,
-            onDismiss = { revert ->
-                if (revert) request.onRevert(request.initialArgb)
-                paintPicker = null
+        }
+    }
+    if (pending.isNotEmpty()) {
+        Text("AWAITING SETUP", color = Titanium, fontSize = 12.sp)
+        Text("Match the last four digits of your VIN to your vehicle.", color = Silver, fontSize = 13.sp)
+        pending.forEach { car ->
+            Column(Modifier.fillMaxWidth().luxCardSurface(LocalAppearance.current).clickable { edit(car) }.padding(16.dp)) {
+                Text(book.identityLine(car, units), color = Platinum)
+                Text("Set up vehicle  ›", color = accent)
             }
-        )
+        }
+    }
+    val hidden = cars.filter { book.shelved(it.id) && !book.hidden(it.id) }
+    if (hidden.isNotEmpty()) {
+        var show by remember { mutableStateOf(false) }
+        TextButton(onClick = { show = !show }) { Text("Hidden vehicles (${hidden.size})", color = Silver) }
+        if (show) {
+            Text("Hiding keeps schedules and widget links active.", color = Silver)
+            hidden.forEach { car ->
+                TextButton(onClick = { prefs.edit().remove("shelved${car.id}").apply(); refresh() }) {
+                    Text("Show ${book.identityLine(car, units)}", color = accent)
+                }
+            }
+        }
     }
 }

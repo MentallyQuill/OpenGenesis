@@ -87,7 +87,9 @@ internal data class Controls(
     val service: Service = Service.GENESIS,
     val drive: Drive = if (ev) Drive.EV else Drive.GAS,
     val limits: Boolean = charging && ev,
-    val locks: Boolean = supported
+    val locks: Boolean = supported,
+    val camera: Boolean = supported,
+    val location: Boolean = supported
 )
 
 internal enum class SubScreen(val depth: Int, val order: Int) {
@@ -358,7 +360,7 @@ internal fun VehicleApp(
     }
 
     val liveLocation = rememberLiveLocationState(
-        active = visible && subScreen == SubScreen.HEALTH && d.effectiveCoords() != null,
+        active = visible && subScreen == SubScreen.HEALTH && d.controls.location && d.effectiveCoords() != null,
         permissionTick = locationPermTick
     )
 
@@ -1417,7 +1419,7 @@ private fun LocationCard(
                 )
             }
         }
-        if (d.controls.service == Service.GENESIS) Row(
+        if (d.controls.service == Service.GENESIS && d.controls.location) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
@@ -1501,7 +1503,7 @@ private fun LocationCard(
             }
         }
 
-        if (d.controls.service == Service.GENESIS) Row(
+        if (d.controls.service == Service.GENESIS && d.controls.camera) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
@@ -3058,7 +3060,7 @@ private fun ClimateScreen(
                 modifier = Modifier.weight(1f).height(66.dp)
             ) { tint -> FrontDefrostGlyph(color = tint) }
 
-            FlatControlTile(
+            if (d.controls.rearMirror) FlatControlTile(
                 label = "Rear & Mirrors",
                 active = c.rearMirrorDefrost && d.controls.rearMirror,
                 enabled = !isBusy && d.controls.rearMirror,
@@ -3067,7 +3069,7 @@ private fun ClimateScreen(
                 modifier = Modifier.weight(1f).height(66.dp)
             ) { tint -> RearDefrostGlyph(color = tint) }
 
-            FlatControlTile(
+            if (d.controls.steeringWheel) FlatControlTile(
                 label = "Wheel",
                 active = c.steeringWheelHeat && d.controls.steeringWheel,
                 enabled = !isBusy && d.controls.steeringWheel,
@@ -4779,11 +4781,11 @@ internal fun TopDownCabinSeats(
                 }
                 Spacer(Modifier.weight(1f))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (available.take(2).any { it.isNotEmpty() }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SeatZone(0, seats[0], reported.getOrNull(0), available[0], mirror = false, isRear = false, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
                 SeatZone(1, seats[1], reported.getOrNull(1), available[1], mirror = true, isRear = false, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (available.drop(2).any { it.isNotEmpty() }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SeatZone(2, seats[2], reported.getOrNull(2), available[2], mirror = false, isRear = true, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
                 SeatZone(3, seats[3], reported.getOrNull(3), available[3], mirror = true, isRear = true, enabled = enabled, onTap = onTapSeat, modifier = Modifier.weight(1f))
             }

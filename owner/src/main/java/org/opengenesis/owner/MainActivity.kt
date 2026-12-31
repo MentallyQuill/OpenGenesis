@@ -313,14 +313,16 @@ class MainActivity : ComponentActivity() {
         for (id in parkedSessions.keys.filter { book.hidden(it) }) parkedSessions.remove(id)?.first?.close()
         dashboards.keys.removeAll { book.hidden(it) }
         val original = fleet.single { it.id == current.car.id }
-        val adjusted = current.enrollment.restrict(book.appearance(original.id).custom)
-        book.prefs.edit().putBoolean("climate${original.id}", adjusted.climate).apply()
+        val updated = book.appearance(original.id)
+        val adjusted = current.enrollment.restrict(updated.equipment)
+        book.prefs.edit().putBoolean("climate${original.id}", adjusted.climate)
+            .putBoolean("locks${original.id}", adjusted.locks).apply()
         WidgetUpdater.refreshAll(this)
         efficiencyCapacity = EfficiencyStore(carContext).loadCapacity(
             book.appearance(original.id).capacityModel(current.controls), current.controls.ev
         )
         page = Page.Result(current.copy(car = original.copy(name = book.name(original)), profile = book.appearance(original.id),
-            controls = adjusted))
+            controls = adjusted, climate = current.climate.sanitizeFor(adjusted)))
     }
 
     private fun switchVehicle(car: Vehicle, reload: Boolean = false) {
@@ -337,7 +339,7 @@ class MainActivity : ComponentActivity() {
         val cached = dashboards[car.id]?.let { previous ->
             val profile = book.appearance(car.id)
             previous.copy(car = car.copy(name = book.name(car)), profile = profile,
-                controls = previous.enrollment.restrict(profile.custom))
+                controls = previous.enrollment.restrict(profile.equipment))
         }
         val id = ++epoch
         subScreen = SubScreen.HOME
@@ -984,14 +986,15 @@ class MainActivity : ComponentActivity() {
             if (targetId != null && vehicles.none { it.id == targetId })
                 return@work Page.Error("Vehicle no longer enrolled. The garage has been refreshed.")
             val visible = vehicles.filterNot { book.hidden(it.id) }
+            val selectable = visible.filterNot { book.shelved(it.id) }
             val autoMatch = if (targetId != null) vehicles.single { it.id == targetId } else if (appPrefs.autoSelectVehicle) {
-                visible.singleOrNull { it.id == book.prefs.getString("default", null) }
-                    ?: visible.singleOrNull { it.id == book.prefs.getString("active", null) }
-                    ?: visible.singleOrNull()
-                    ?: savedVin.takeIf { it.length == 4 }?.let { suffix -> visible.singleOrNull { it.name.endsWith(suffix) } }
+                selectable.singleOrNull { it.id == book.prefs.getString("default", null) }
+                    ?: selectable.singleOrNull { it.id == book.prefs.getString("active", null) }
+                    ?: selectable.singleOrNull()
+                    ?: savedVin.takeIf { it.length == 4 }?.let { suffix -> selectable.singleOrNull { it.name.endsWith(suffix) } }
             } else null
 
-            if (autoMatch != null) {
+            if (autoMatch != null && (targetId != null || book.appearance(autoMatch.id).complete || book.prefs.getBoolean("skipSetup${autoMatch.id}", false))) {
                 openVehicle(session, reads, autoMatch)
             } else {
                 Page.Select(visible.ifEmpty { vehicles }, creds.takeIf { visible.isEmpty() && useBiometrics })
@@ -1005,7 +1008,7 @@ class MainActivity : ComponentActivity() {
         val report = withContext(Dispatchers.IO) { session.cachedStatus(car.id) }
             ?: return Page.Error("No report available.")
         val enrollment = withContext(Dispatchers.IO) { reads.capabilities() }
-        val controls = enrollment.restrict(book.appearance(car.id).custom)
+        val controls = enrollment.restrict(book.appearance(car.id).equipment)
         if (book.hidden(car.id)) {
             val creds = logins[car.id] ?: restoreLogin
             if (creds == null || creds.accountId != book.account(car.id) || creds.provider != book.service(car.id) ||
@@ -1133,7 +1136,7 @@ class MainActivity : ComponentActivity() {
                         car = current.car.copy(id = targetId, odometerMiles = mergedOdo),
                         report = latest.copy(vehicleId = targetId),
                         enrollment = updatedEnrollment,
-                        controls = updatedEnrollment.restrict(current.profile?.custom),
+                        controls = updatedEnrollment.restrict(current.profile?.equipment),
                         retrieved = Instant.now(),
                         lastSyncWasLive = live,
                         busy = null,
@@ -1385,7 +1388,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun locateAndOpenMaps(d: Dashboard, deadline: Long) {
-        if (currentDashboard() !== d || d.locating) return
+        if (currentDashboard() !== d || d.locating || !d.controls.location) return
         val existing = d.locatedCoord ?: d.report.lat?.let { lat -> d.report.lon?.let { lat to it } }
         if (existing != null) {
             if (!d.locationVisible) {
@@ -1445,7 +1448,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readSvmCached(d: Dashboard, deadline: Long) {
-        if (currentDashboard() !== d || d.busy != null || d.svm.busyLabel != null) return
+        if (currentDashboard() !== d || d.busy != null || d.svm.busyLabel != null || !d.controls.camera) return
         val id = epoch
         page = Page.Result(
             d.copy(
@@ -1507,7 +1510,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureSvmSnapshot(d: Dashboard, deadline: Long) {
-        if (currentDashboard() !== d || d.busy != null || d.svm.busyLabel != null) return
+        if (currentDashboard() !== d || d.busy != null || d.svm.busyLabel != null || !d.controls.camera) return
         val id = epoch
         val startMs = SystemClock.elapsedRealtime()
         page = Page.Result(
@@ -1686,6 +1689,15 @@ class MainActivity : ComponentActivity() {
 
     private fun authorize(d: Dashboard, title: String, biometricOnly: Boolean = false, approved: (Long) -> Unit) {
         if (currentDashboard() !== d || d.busy != null || prompt != null || !screenVisible) return
+        val unavailable = when (title) {
+            "Vehicle location" -> !d.controls.location
+            "Surround View", "Capture Surround View" -> !d.controls.camera
+            else -> false
+        }
+        if (unavailable) {
+            page = Page.Result(d.copy(notice = "$title is marked absent in this vehicle profile."))
+            return
+        }
         if (Build.VERSION.SDK_INT < 30) {
             page = Page.Result(d.copy(notice = "Device authentication requires Android 11 or later."))
             return
@@ -2056,7 +2068,7 @@ class MainActivity : ComponentActivity() {
                 )
                 is Page.Pending -> CenterMessage(state.label, showProgress = true, onCancel = { end() })
                 is Page.Select -> VehicleSelectScreen(
-                    vehicles = state.vehicles.map { it.copy(name = if (book.hidden(it.id)) "Restore ${book.vinLabel(it)}" else book.name(it)) },
+                    vehicles = state.vehicles, book = book,
                     onSelect = ::select,
                     onSignOut = { confirmSignOut = true }
                 )
@@ -2103,7 +2115,9 @@ class MainActivity : ComponentActivity() {
                     locationPermTick = locationPermTick,
                     subScreen = subScreen,
                     onNavigate = {
-                        if (it == SubScreen.PREWARM && !hasSavedCreds) {
+                        if (it == SubScreen.SURROUND_VIEW && !state.dashboard.controls.camera) {
+                            page = Page.Result(state.dashboard.copy(notice = "Surround View is marked absent in this vehicle profile."))
+                        } else if (it == SubScreen.PREWARM && !hasSavedCreds) {
                             page = Page.Result(state.dashboard.copy(notice = "Schedules require a saved login."))
                         } else {
                             if (it != SubScreen.HEALTH) page = Page.Result(state.dashboard.copy(locationUntilMs = 0L))
@@ -2470,40 +2484,27 @@ private fun CompactCheck(label: String, checked: Boolean, onToggle: () -> Unit) 
 
 @Composable
 private fun VehicleSelectScreen(
-    vehicles: List<Vehicle>,
-    onSelect: (Vehicle) -> Unit,
-    onSignOut: () -> Unit
+    vehicles: List<Vehicle>, book: GarageBook, onSelect: (Vehicle) -> Unit, onSignOut: () -> Unit
 ) {
-    val appearance = LocalAppearance.current
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            BrandMark()
-            Text("Select vehicle", color = Platinum, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                vehicles.forEach { vehicle ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 58.dp)
-                            .luxCardSurface(appearance)
-                            .tactileClickable { onSelect(vehicle) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(vehicle.name, color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        ChevronGlyph(color = appearance.accent)
-                    }
-                }
-            }
+    var editing by remember { mutableStateOf<Vehicle?>(null) }
+    val accent = LocalAppearance.current.accent
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BrandMark()
+        Text("My Garage", color = Platinum, fontSize = 24.sp)
+        GarageRows(vehicles, book, null, {}, onSelect, { editing = it })
+        vehicles.filter { book.hidden(it.id) }.forEach { item ->
+            TextButton(onClick = { onSelect(item) }) { Text("Restore ${book.vinLabel(item)}", color = accent) }
         }
-        TextButton(onClick = onSignOut, colors = ButtonDefaults.textButtonColors(contentColor = Silver)) {
-            Text("Sign out")
+        vehicles.firstOrNull { !book.hidden(it.id) && !book.shelved(it.id) && !book.appearance(it.id).complete }?.let { item ->
+            TextButton(onClick = {
+                book.prefs.edit().putBoolean("skipSetup${item.id}", true).apply()
+                onSelect(item)
+            }) { Text("Skip for now · ${book.vinLabel(item)}", color = Silver) }
         }
+        TextButton(onClick = onSignOut) { Text("Sign out", color = Silver) }
     }
+    editing?.let { car -> VehicleEditor(car, book, { editing = null }) { editing = null; onSelect(car) } }
 }
 
 @Composable

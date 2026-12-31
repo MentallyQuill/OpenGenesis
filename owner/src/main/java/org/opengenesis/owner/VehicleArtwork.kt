@@ -209,7 +209,8 @@ internal data class GarageAppearance(
     val model: GenesisModelSilhouette?,
     val year: Int?,
     val paint: GenesisPaint?,
-    val custom: CustomProfile? = null
+    val custom: CustomProfile? = null,
+    val equipment: CustomProfile? = custom
 ) {
     val complete get() = custom != null || model != null && year != null && year in model.years && paint != null
 
@@ -226,6 +227,14 @@ internal data class GarageAppearance(
         }
     }
 }
+
+internal val GarageAppearance.ownerProfile: CustomProfile?
+    get() = equipment ?: custom
+
+internal val GarageAppearance.selectedDrive: Drive
+    get() = ownerProfile?.drive?.takeIf { it != Drive.UNKNOWN }
+        ?: model?.let { if (it.isEvDefault) Drive.EV else Drive.GAS }
+        ?: Drive.UNKNOWN
 
 // Shared neutral artwork for the dashboard and Android widgets.
 internal fun garagePlaceholder(): Bitmap {

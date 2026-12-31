@@ -45,8 +45,17 @@ internal object WidgetUpdater {
     private fun commandPendingIntent(context: Context, cmd: String, widgetId: Int): PendingIntent {
         val book = GarageBook(context)
         val key = context.carKey
-        val allowed = if (cmd == "LOCK") book.prefs.getBoolean("locks$key", book.service(key) == Service.GENESIS)
-            else book.prefs.getBoolean("climate$key", book.service(key) == Service.GENESIS) && book.appearance(key).custom?.climate != "Absent"
+        val equipment = book.appearance(key).equipment
+        val allowed = when (cmd) {
+            "LOCK", "LOCK_NOW" -> equipment?.locks != "Absent" &&
+                book.prefs.getBoolean("locks$key", book.service(key) == Service.GENESIS)
+            "CLIMATE_TOGGLE", "WARMUP_PRESET", "EXTEND" ->
+                book.prefs.getBoolean("climate$key", book.service(key) == Service.GENESIS) &&
+                    equipment?.climate != "Absent"
+            "CHARGE_START", "CHARGE_STOP", "STOP_CHARGE" -> equipment?.charging != "Absent" &&
+                (book.drive(key) == Drive.PHEV || book.enrolledEv(key) == true)
+            else -> false
+        }
         if (!book.access(key).active || !allowed || book.conflict(key) || !Vault(context).backgroundReady) return openAppPendingIntent(context)
         val intent = Intent(context.applicationContext, WidgetCommandActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK

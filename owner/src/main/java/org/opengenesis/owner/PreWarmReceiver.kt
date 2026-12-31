@@ -13,6 +13,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+import org.opengenesis.core.Climate
 import org.opengenesis.core.ClimatePreset
 import org.opengenesis.core.OwnerAccess
 import org.opengenesis.core.openWindowFlags
@@ -68,15 +69,38 @@ class PreWarmReceiver : BroadcastReceiver() {
         val book = GarageBook(context)
         val id = context.carKey
         if (id != args.getOrNull(3) || !book.access(id).accepts(creds) || book.conflict(id)) return null
-        val settings = book.appearance(id).custom
+        val settings = book.appearance(id).equipment
         val request = args.toMutableList()
         if (name == "run_scheduled_climate" || name == "run_extended_climate") {
             if (settings?.climate == "Absent") return null
-            if (settings?.seats == "Absent") request[8] = "2222"
+            val climate = Climate(
+                temperature = request[4] as Int,
+                defrost = request[5] as Boolean,
+                seats = (request[8] as String).map { it.digitToInt() },
+                rearMirrorDefrost = request[6] as Boolean,
+                steeringWheelHeat = request[7] as Boolean
+            )
+            val safe = settings?.sanitizeClimate(climate) ?: climate
+            request[6] = safe.rearMirrorDefrost
+            request[7] = safe.steeringWheelHeat
+            request[8] = safe.seats.joinToString("")
+        } else if (name == "run_quick_action") {
+            when (request[4]) {
+                "LOCK", "LOCK_NOW" -> if (settings?.locks == "Absent") return null
+                "START", "CLIMATE_START" -> if (settings?.climate == "Absent") return null
+                "CHARGE_START" -> if (settings?.charging == "Absent") return null
+                "CHARGE_LIMIT" -> if (settings?.limits == "Absent" || settings?.charging == "Absent") return null
+            }
         }
         if (stopped.get()) return null
         val result = Python.getInstance().getModule("owner_api").callAttr(name, *request.toTypedArray(), stopped, creds.provider.name, creds.device, creds.token)
         return if (stopped.get()) null else result.toString()
+    }
+
+    private fun backgroundClimate(context: Context, climate: Climate): Climate? {
+        val settings = GarageBook(context).appearance(context.carKey).equipment ?: return climate
+        if (settings.climate == "Absent") return null
+        return settings.sanitizeClimate(climate)
     }
 
     internal fun execute(context: Context, intent: Intent, stopSignal: AtomicBoolean) {
@@ -361,7 +385,7 @@ class PreWarmReceiver : BroadcastReceiver() {
             return
         }
 
-        val c = preset.climate
+        val c = backgroundClimate(context, preset.climate) ?: return
 
         val resultJson = try {
             ensurePython(context)
@@ -414,7 +438,13 @@ class PreWarmReceiver : BroadcastReceiver() {
         val store = PreWarmStore(context)
         val vault = Vault(context)
         val creds = vault.loadBackgroundCredentials() ?: return
-        val session = store.loadClimateSession() ?: return
+        val storedSession = store.loadClimateSession() ?: return
+        val safeClimate = backgroundClimate(context, storedSession.toClimate()) ?: return
+        val session = storedSession.copy(
+            rearMirrorDefrost = safeClimate.rearMirrorDefrost,
+            steeringWheelHeat = safeClimate.steeringWheelHeat,
+            seats = safeClimate.seats
+        )
         if (!session.extendedArmed || session.maxedOut) return
         val isRetry = intent.getBooleanExtra(PreWarmScheduler.EXTRA_RETRY, false)
 
@@ -709,7 +739,7 @@ class PreWarmReceiver : BroadcastReceiver() {
                     }
                 } else {
                     val preset = store.loadPresets().first()
-                    val c = preset.climate
+                    val c = backgroundClimate(context, preset.climate) ?: return
                     val res = JSONObject(
                         runBackground(context, creds,
                             "run_scheduled_climate",

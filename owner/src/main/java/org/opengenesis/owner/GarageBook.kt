@@ -29,6 +29,7 @@ internal class GarageBook(private val context: Context) {
         }
         return if (duplicate) "$label · …${key.takeLast(4)}" else label
     }
+    fun shelved(id: String) = prefs.getBoolean("shelved$id", false)
     fun hidden(id: String) = prefs.getBoolean("hidden$id", false)
     fun stripVin(rawName: String): String = rawName.substringBefore(" · ••••").trim().ifBlank { rawName }
 
@@ -47,8 +48,8 @@ internal class GarageBook(private val context: Context) {
 
     fun appearance(id: String) = CustomProfile.parse(prefs.getString("custom$id", null))?.appearance()
         ?: GarageAppearance.fromSaved(
-        prefs.getString("silhouette$id", null), prefs.getInt("year$id", -1), prefs.getString("paint$id", null)
-    )
+            prefs.getString("silhouette$id", null), prefs.getInt("year$id", -1), prefs.getString("paint$id", null)
+        ).copy(equipment = CustomProfile.parse(prefs.getString("equipment$id", null)))
 
     // Cached for offline widgets and inactive vehicles. Never authorizes a command.
     fun enrolledEv(id: String): Boolean? =
@@ -64,7 +65,10 @@ internal class GarageBook(private val context: Context) {
         val profile = appearance(car.id)
         if (!profile.complete) return vinLabel(car)
         profile.custom?.let { return it.label }
-        val label = "${profile.year} ${profile.model?.displayLabel}"
+        profile.ownerProfile?.let { details ->
+            if (profile.model == null || details.model != profile.model?.displayLabel) return details.label
+        }
+        val label = "${profile.year} ${profile.model?.displayLabel} ${profile.equipment?.trim.orEmpty()}".trim()
         val duplicate = keys().any { id ->
             id != car.id && appearance(id).let { it.model == profile.model && it.year == profile.year }
         }
