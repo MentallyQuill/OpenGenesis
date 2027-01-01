@@ -118,7 +118,7 @@ internal fun AccountHub(
                 Text("＋  ${service.label}", color = accent)
             }
         }
-        Text("Hyundai and Kia support is experimental. Each vehicle uses its own connected service.", color = Titanium, fontSize = 13.sp)
+        Text("Each vehicle uses its own connected service.", color = Titanium, fontSize = 13.sp)
         TextButton(onClick = { demo = true }) { Text("Explore vehicles", color = accent) }
         }
         if (cars.isNotEmpty()) TextButton(onClick = lock) { Text("Lock garage", color = Silver) }

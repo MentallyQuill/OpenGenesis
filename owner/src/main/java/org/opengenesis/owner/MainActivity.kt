@@ -953,7 +953,7 @@ class MainActivity : ComponentActivity() {
     private fun login(
         input: SavedCredentials, saveEmail: Boolean, useBiometrics: Boolean, targetId: String? = null
     ) {
-        work("Connecting to ${input.provider.label}…") {
+        work("Connecting your vehicle services…") {
             val reads = withContext(Dispatchers.IO) { reader(input, interactive = true) }
             val session = UsGarage(reads, input.identity)
             garage = session
@@ -2396,7 +2396,7 @@ private fun LoginScreen(
         ) {
             OpenGenesisWordmark(modifier = Modifier.width(232.dp).padding(top = 6.dp))
             Text(service.label, color = accent, fontSize = 20.sp)
-            Text("US accounts · ${if (service == Service.GENESIS) "Connected services" else "Experimental integration"}", color = Silver)
+            Text("US accounts only", color = Silver)
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },

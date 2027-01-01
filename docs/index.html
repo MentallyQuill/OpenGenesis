@@ -451,7 +451,7 @@
     .preset-drag-item:active { cursor: grabbing; }
     .preset-drag-item.is-dragging { opacity: 0.42; }
     .hdr-icon {
-      width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
       color: #8E959E; background: transparent; border: none; cursor: pointer;
     }
     .hdr-icon:hover { background: rgba(212, 180, 131, 0.07); color: #F2F4F6; }
@@ -1738,6 +1738,7 @@
     };
 
     function visibleVehicles() { return state.vehicles.filter(v => !v.hidden); }
+    const initialClimate = structuredClone(state.climateOpts);
     function activeCar() { const vis = readyCars(); return vis.find(v => v.id === state.activeVehicleId) || vis[0] || visibleVehicles()[0] || state.vehicles[0] || {pending:true}; }
     function editCar() { if(draftVehicle)return draftVehicle; const vis = visibleVehicles(); return vis.find(v => v.id === state.editVehicleId) || activeCar(); }
     function carShortName(car) { if(car.pending)return "VIN •••• "+car.vinLast4;return (car.nickname && car.nickname.trim()) ? garageText(car.nickname.trim()) : carModelTitle(car); }
@@ -2380,7 +2381,7 @@
             <div class="w-24 h-[2px] rounded-full overflow-hidden" style="background:rgba(255,255,255,0.08);">
               <div class="flow-glide w-10 h-full rounded-full" style="background:${C.accent};"></div>
             </div>
-            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0-alpha.2</span>
+            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0-rc.1</span>
           </div>
         </div>`;
     }
@@ -2502,6 +2503,11 @@
         </div>`;
     }
 
+    function reportAge(car) {
+      const minutes = Math.floor((Date.now() - (car.reportAt ??= Date.now())) / 60000);
+      return (minutes ? minutes + "m ago" : "Just now") + (minutes >= 60 ? " · Stale" : " · Live");
+    }
+
     function renderHomeScreen() {
       const car = activeCar();
       if(car.pending)return `<div class="garage-ui vin-garage"><h1>Vehicle information</h1><p>${vinInfo(car)} · ${accountName(car)}</p>
@@ -2525,13 +2531,14 @@
         <div class="flex flex-col gap-2.5">
           <!-- Header: Vehicle model & serial dropdown ONLY opens/closes Garage (stays above backdrop) -->
           <div class="relative z-30 flex items-center justify-between">
-            <button data-act="toggle-garage-dd" class="pressable text-left rounded-[6px] py-0.5 pr-2" title="${state.homeDropdownOpen ? 'Close garage menu' : 'Switch vehicle or manage garage'}">
+            <div><button data-act="toggle-garage-dd" class="pressable text-left rounded-[6px] py-0.5 pr-2" title="${state.homeDropdownOpen ? 'Close garage menu' : 'Switch vehicle or manage garage'}">
               <div class="inline-flex items-center gap-1.5">
                 <span class="text-base font-medium" style="color:#F2F4F6;">${carDisplayName(car)}</span>
                 <span style="color:${state.homeDropdownOpen ? C.accent : '#858B92'};display:inline-flex;transition:transform 160ms ease;transform:rotate(${state.homeDropdownOpen ? '180deg' : '0deg'});">${I.downChevron(13)}</span>
               </div>
-              <div class="text-xs tnum" style="color:#858B92;">Now · Live</div>
-            </button>
+              </button>
+              <button data-act="sync" class="pressable text-xs tnum block" style="color:#A7ADB4;padding:4px 0" title="Live sync">${state.syncSpinning ? "Syncing…" : reportAge(car)}</button>
+            </div>
             <div class="flex items-center gap-0.5">
               <button data-act="sync" class="hdr-icon pressable" title="Live sync">${I.sync(state.syncSpinning)}</button>
               <button data-nav="settings" class="hdr-icon pressable" title="Settings">${I.gear}</button>
@@ -2570,9 +2577,9 @@
               <img src="${carImageUrl(car)}" alt="${carModelTitle(car)}" class="w-full h-[146px] object-contain" />
             </div>
             <div class="flex items-start justify-center gap-1.5 text-sm font-medium h-[28px]">
-              <span style="color:${locked ? '#F2F4F6' : C.accent};">${locked ? 'Locked' : 'Unlocked'}</span>
+              <button data-nav="health" class="pressable" style="color:${locked ? '#F2F4F6' : C.accent};">${locked ? 'Locked' : 'Unlocked'}</button>
               <span style="color:#4F555D;">·</span>
-              <div class="inline-flex flex-col items-stretch">
+              <button data-nav="climate" class="pressable inline-flex flex-col items-stretch">
                 <div class="inline-flex items-center gap-1.5">
                   <span style="color:${on ? cTint : '#C2C7CD'};">${on ? `Climate ${fmtTemp(car.temp)}` : 'Climate off'}</span>
                   ${on ? `<span style="color:#4F555D;">·</span><span id="climate-timer-text" class="tnum" style="color:${C.accent};">${formatTimer(state.climateRemainSec)}</span>` : ''}
@@ -2581,7 +2588,7 @@
                   <div class="w-full h-[2px] rounded-full overflow-hidden mt-1" style="background:rgba(212,180,131,0.2);">
                     <div id="climate-underline-fill" class="h-full rounded-full" style="width:${((state.climateRemainSec / Math.max(1, state.climateTotalSec)) * 100).toFixed(1)}%;background:${C.accent};transition:width 0.9s linear;"></div>
                   </div>` : ''}
-              </div>
+              </button>
             </div>
 
             ${state.homeNotice ? `
@@ -3204,6 +3211,13 @@
             </div>` : ''}
         </div>`;
     }
+    function timerWindow(timer) {
+      const settings = timer.snapshot || getPresetById(timer.presetId);
+      const end = timer.deadline + (settings?.extended ? 20 : 10) * 60000;
+      const time = ms => new Date(ms).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+      return `Starts ${time(timer.deadline)} · Est. end ${time(end)}`;
+    }
+
     function renderClimateScreen() {
       const car = activeCar();
       const opts = state.climateOpts;
@@ -3291,7 +3305,7 @@
           `:''}
 
           <div class="text-xs uppercase tracking-widest text-gray-400">Start delay</div>
-          ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">Starts in ${Math.ceil(state.prewarm.activeTimer.remainingSec/60)}m · Cancel timer</button>` :
+          ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">${timerWindow(state.prewarm.activeTimer)}<br>Cancel timer</button>` :
             timerRuler([0,10,15,20,30,45,60], state.quickDelay||0, "delay")}
           <div class="grid grid-cols-4 gap-2.5 pt-1">
             <button data-act="climate" ${state.prewarm.activeTimer?"disabled":""} class="col-span-3 h-12 rounded-[10px] text-sm font-semibold pressable flex items-center justify-center gap-2 ${startPending ? 'ctrl-pending' : 'lux-cta-platinum'}" style="${startPending ? `color:${C.accent};` : ''}">
@@ -3845,7 +3859,7 @@
               <div class="text-xs mt-0.5 truncate" style="color:#858B92;">Version &amp; open-source repository</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-xs tnum" style="color:#858B92;">v0.9.0-alpha.2</span>
+              <span class="text-xs tnum" style="color:#858B92;">v0.9.0-rc.1</span>
               <span style="color:${C.accent};">${I.chevron}</span>
             </div>
           </button>
@@ -3870,7 +3884,7 @@
           <div class="lux-card rounded-[12px] px-4 py-5 flex flex-col items-center text-center gap-3.5">
             <div class="w-full px-3 flex justify-center">${renderWordmarkDualWeight(200)}</div>
             <img src="${grayGv70}" alt="GV70 stylized silhouette" class="w-full h-[98px] object-contain" />
-            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0-alpha.2</span>
+            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0-rc.1</span>
             <p class="text-xs leading-relaxed" style="color:#C2C7CD;">
               Open-source Android companion for US Genesis Connected Services. Communicates directly with your vehicle with on-device encrypted storage and no third-party servers.
             </p>
@@ -3879,7 +3893,7 @@
           <div class="lux-card rounded-[11px] divide-y" style="border-color:rgba(255,255,255,0.06);">
             <div class="px-4 py-3 flex items-center justify-between">
               <span class="text-xs" style="color:#858B92;">Version</span>
-              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0-alpha.2</span>
+              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0-rc.1</span>
             </div>
             <div class="px-4 py-3 flex items-center justify-between" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-xs" style="color:#858B92;">License</span>
@@ -3914,7 +3928,7 @@
             return `
               <button data-about-update="check" ${isChecking ? 'disabled' : ''} class="lux-card ${isChecking ? '' : 'pressable'} w-full rounded-[11px] px-4 py-3 flex items-center justify-between text-left">
                 <div class="min-w-0 pr-2">
-                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0-alpha.2' : 'Check for Updates')}</div>
+                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0-rc.1' : 'Check for Updates')}</div>
                   <div class="text-[11px] mt-0.5" style="color:#858B92;">${isChecking ? 'api.github.com/repos/MentallyQuill/OpenGenesis' : (isUpToDate ? 'Tap again to preview update available state' : 'Checks GitHub Releases · Opens in browser')}</div>
                 </div>
                 <span style="color:${isUpToDate || isChecking ? C.accent : '#858B92'};display:inline-flex;">${isUpToDate ? I.check(15) : I.sync(isChecking)}</span>
@@ -5280,6 +5294,21 @@
       return layer;
     }
 
+    const scrollPositions = new Map();
+    function commandNotice(message) {
+      let notice = document.getElementById("command-notice");
+      if (!notice) {
+        notice = document.createElement("div");
+        notice.id = "command-notice";
+        notice.role = "status";
+        notice.style.cssText = "position:absolute;bottom:88px;left:50%;transform:translateX(-50%);z-index:100;pointer-events:none;background:#21252a;color:#f4f5f6;border:1px solid #63676b;padding:10px 16px;border-radius:14px;font-size:13px;text-align:center;width:max-content;max-width:90%";
+        document.getElementById("live-phone").append(notice);
+      }
+      notice.textContent = message;
+      clearTimeout(notice.timeout);
+      notice.timeout = setTimeout(() => notice.remove(), 2600);
+    }
+
     function navigate(nextRoute, opts = {}) {
       if (!ROUTE_META[nextRoute]) return;
       if (nextRoute === "charging" && !carIsEv(activeCar())) nextRoute = "health";
@@ -5292,6 +5321,7 @@
       const token = ++transitionToken;
 
       const prevLayer = activeLayer;
+      if (prevLayer) scrollPositions.set(prevRoute, prevLayer.scrollTop);
       const prevLive = readLiveTransform(prevLayer);
       const returningLayerLive = (outgoingLayer && outgoingLayer.dataset.route === nextRoute)
         ? readLiveTransform(outgoingLayer)
@@ -5317,6 +5347,7 @@
       nextLayer.style.zIndex = "20";
       if (prevLayer) prevLayer.style.zIndex = "10";
       viewport.appendChild(nextLayer);
+      nextLayer.scrollTop = scrollPositions.get(nextRoute) || 0;
       activeLayer = nextLayer;
       outgoingLayer = prevLayer;
 
@@ -5498,7 +5529,10 @@
 
       layer.querySelectorAll("[data-switch-car]").forEach(el => {
         el.onclick = () => {
+          if (state.pendingAction) return commandNotice("Finish the current command before switching vehicles");
+          activeCar().manualClimate = structuredClone(state.climateOpts);
           state.activeVehicleId = el.dataset.switchCar;
+          state.climateOpts = structuredClone(activeCar().manualClimate || initialClimate);
           enforceEquipment(activeCar(),state.climateOpts);
           state.editVehicleId = el.dataset.switchCar;
           state.homeDropdownOpen = false;
@@ -6381,10 +6415,22 @@
       if (nickInput) nickInput.oninput = () => { editCar().nickname = nickInput.value; };
 
       const runWithPending = (kind, onDone) => {
-        if (window._ogPendingTimer) clearTimeout(window._ogPendingTimer);
+        const operations = {lock:"Locking doors", unlock:"Unlocking doors", climate_on:"Starting climate", climate_off:"Stopping climate", lights:"Flashing lights", horn:"Triggering horn and lights", charge:"Updating charging"};
+        if (state.pendingAction) {
+          commandNotice(operations[state.pendingAction] + " · Try again when finished");
+          return;
+        }
+        const vehicle = activeCar();
+        commandNotice(operations[kind] + "…");
         state.pendingAction = kind;
         rerenderCurrentScreenInPlace();
-        window._ogPendingTimer = setTimeout(() => { state.pendingAction = null; onDone(); rerenderCurrentScreenInPlace(); }, 1600);
+        setTimeout(() => {
+          state.pendingAction = null;
+          onDone();
+          const confirmation = {lock:"Doors locked", unlock:"Doors unlocked", climate_on:"Climate started", climate_off:"Climate stopped", lights:"Exterior lights flashed", horn:"Horn and lights triggered", charge:vehicle.charging ? "Charging started" : "Charging stopped"};
+          commandNotice(confirmation[kind]);
+          rerenderCurrentScreenInPlace();
+        }, 1600);
       };
 
       const showHomeNotice = (msg) => {
@@ -6412,7 +6458,7 @@
         if (id === "lights") {
           runWithPending("lights", () => {
             state.activityLog.unshift({ action: "Flash lights", status: "Confirmed", time: "Just now" });
-            showHomeNotice("Exterior lights flashed");
+
           });
           return;
         }
@@ -6513,7 +6559,7 @@
             state.hornConfirmOpen = false;
             runWithPending("horn", () => {
               state.activityLog.unshift({ action: "Horn & Lights", status: "Confirmed", time: "Just now" });
-              showHomeNotice("Horn & lights triggered");
+
             });
             return;
           }
@@ -6537,7 +6583,7 @@
           if (a === "extend-now") { state.climateState = "extended_queued"; state.climateTotalSec = 1200; state.climateRemainSec = Math.min(1200, state.climateRemainSec + 600); }
           if (a === "run-warmup") { runWithPending("climate_on", () => { c.temp = 82; state.climateState = "extended_queued"; state.climateTotalSec = 1200; state.climateRemainSec = 1200; }); return; }
           if (a === "run-cool") { runWithPending("climate_on", () => { c.temp = 62; state.climateState = "running"; state.climateTotalSec = 600; state.climateRemainSec = 600; }); return; }
-          if (a === "sync") { state.syncSpinning = true; rerenderCurrentScreenInPlace(); setTimeout(() => { state.syncSpinning = false; rerenderCurrentScreenInPlace(); }, 680); return; }
+          if (a === "sync") { if (state.syncSpinning) return; state.syncSpinning = true; rerenderCurrentScreenInPlace(); setTimeout(() => { c.reportAt = Date.now(); state.syncSpinning = false; commandNotice("Status updated"); rerenderCurrentScreenInPlace(); }, 680); return; }
           if (a === "toggle-vin") { state.editVinVisible = !state.editVinVisible; rerenderCurrentScreenInPlace(); return; }
 
           if(a==="set-default"){state.defaultVehicleId=ec.id;garageMenu=null;}
