@@ -178,7 +178,11 @@ class UnifiedGarageTest {
     }
 
     @Test fun presetDelayRulerPreservesExistingIntervals() {
-        assertEquals(listOf(0, 15, 30, 45, 60), PRESET_DELAY_OPTIONS)
+        assertEquals((0..120 step 5).toList(), PRESET_DELAY_OPTIONS)
+        for (minutes in 0..120 step 5) {
+            val index = timerIndexForValue(PRESET_DELAY_OPTIONS, minutes)
+            assertEquals(minutes, timerOptionForPosition(PRESET_DELAY_OPTIONS, index.toFloat()))
+        }
     }
 
     @Test fun updateNotificationsUseOneCombinedToggle() {

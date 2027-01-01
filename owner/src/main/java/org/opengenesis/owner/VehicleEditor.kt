@@ -80,15 +80,14 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
         if (custom) return Drive.entries.filter { it != Drive.UNKNOWN }
         if (profile.make == "Genesis") {
             val genesisModel = sil ?: GenesisModelSilhouette.entries.firstOrNull { it.displayLabel == profile.model }
-            return listOf(profile.drive.takeIf { it != Drive.UNKNOWN }
-                ?: if (genesisModel?.isEvDefault == true) Drive.EV else Drive.GAS)
+            return listOf(if (genesisModel?.isEvDefault == true) Drive.EV else Drive.GAS)
         }
         val model = catalog.modelForNameYear(profile.make, profile.model, profile.year)
-        return catalog.powertrains(model, profile.year).ifEmpty { listOf(Drive.UNKNOWN) }
+        return catalog.powertrains(model, profile.year).ifEmpty { Drive.entries.filter { it != Drive.UNKNOWN } }
     }
     val availableDrives = driveChoices(p)
-    val selectedDrive = availableDrives.singleOrNull() ?: p.drive
-    val valid = p.make.isNotBlank() && p.model.isNotBlank() && p.year in 1900..Year.now().value + 2 &&
+    val selectedDrive = resolvePowertrain(availableDrives, p.drive)
+    val valid = selectedDrive != Drive.UNKNOWN && p.make.isNotBlank() && p.model.isNotBlank() && p.year in 1900..Year.now().value + 2 &&
         (sil == null || p.year in sil.years)
     val neutral = customGenesisPaint(0xFF888F99.toInt())
     val draftProfile = p.copy(drive = selectedDrive)
@@ -203,10 +202,10 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                             paint = null
                                         }
                                     }
-                                    if (sil == null && availableDrives.size > 1) ProfileChoice("Powertrain", selectedDrive.label,
+                                    if (p.year > 0 && availableDrives.size > 1) ProfileChoice("Powertrain", selectedDrive.takeUnless { it == Drive.UNKNOWN }?.label.orEmpty(),
                                         availableDrives.map { it.label }) { label ->
                                         profile = p.copy(drive = Drive.entries.first { it.label == label })
-                                    } else Text("Powertrain · ${selectedDrive.label}", color = Silver)
+                                    } else if (p.year > 0) Text("Powertrain · ${selectedDrive.label}", color = Silver, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -224,7 +223,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                 feature("Heated steering wheel", p.steering) { p.copy(steering = it) }
                                 feature("Rear defrost & mirrors", p.mirrors) { p.copy(mirrors = it) }
                             }
-                            if (p.drive == Drive.EV || p.drive == Drive.PHEV) {
+                            if (selectedDrive == Drive.EV || selectedDrive == Drive.PHEV) {
                                 feature("Remote charging", p.charging) { p.copy(charging = it) }
                                 if (p.charging != "Absent") feature("Charge limits", p.limits) { p.copy(limits = it) }
                             }

@@ -57,6 +57,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -3113,7 +3118,7 @@ private fun ClimateScreen(
         // Start delay chips sit above the action row so they do not compete with Start/Stop.
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "START TIMER",
+                "START DELAY",
                 color = Titanium,
                 fontSize = 10.sp,
                 letterSpacing = 1.2.sp,
@@ -3148,12 +3153,7 @@ private fun ClimateScreen(
                 ClimateTimerRuler(
                     selectedMinutes = selectedDelay,
                     enabled = !isBusy && d.controls.climate,
-                    onSelect = { mins ->
-                        if (mins != selectedDelay) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedDelay = mins
-                        }
-                    }
+                    onSelect = { selectedDelay = it }
                 )
             }
         }
@@ -4738,13 +4738,13 @@ internal fun TimerRuler(
     val accent = appearance.accent
     val haptic = LocalHapticFeedback.current
     var widthPx by remember { mutableFloatStateOf(1f) }
-    var dragValue by remember { mutableStateOf<Int?>(null) }
+    var dragValue by remember(enabled, options) { mutableStateOf<Int?>(null) }
     val savedState by rememberUpdatedState(selectedMinutes)
     val callback by rememberUpdatedState(onSelect)
     val displayValue = dragValue ?: selectedMinutes
 
     fun valueForX(x: Float): Int {
-        val pad = widthPx * (14f / 330f)
+        val pad = widthPx * (16f / 330f)
         val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
         val fraction = ((x - pad) / usable).coerceIn(0f, 1f)
         return timerOptionForPosition(options, fraction * (options.size - 1))
@@ -4754,11 +4754,22 @@ internal fun TimerRuler(
         modifier = Modifier.fillMaxWidth().luxCardSurface(appearance)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics {
-                contentDescription = "Start timer, ${if (selectedMinutes == 0) "Now" else "$selectedMinutes minutes"}"
+                contentDescription = "Start delay"
+                stateDescription = if (displayValue == 0) "Now" else "$displayValue minutes"
+                val index = timerIndexForValue(options, displayValue)
+                progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..options.lastIndex.toFloat(),
+                    (options.size - 2).coerceAtLeast(0))
+                if (!enabled) disabled() else setProgress { position ->
+                    val next = timerOptionForPosition(options, position)
+                    if (next == selectedMinutes) false else {
+                        callback(next)
+                        true
+                    }
+                }
             }
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(82.dp)
+            modifier = Modifier.fillMaxWidth().height(68.dp)
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(enabled, options) {
                     if (!enabled) return@pointerInput
@@ -4796,8 +4807,10 @@ internal fun TimerRuler(
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val sx = size.width / 330f
-                val sy = size.height / 82f
-                val pad = 14f * sx
+                val sy = size.height / 70f
+                drawContext.canvas.save()
+                drawContext.canvas.translate(0f, -9f * sy)
+                val pad = 16f * sx
                 val usable = (size.width - pad * 2f).coerceAtLeast(1f)
                 val denominator = (options.size - 1).coerceAtLeast(1)
                 val activeIndex = timerIndexForValue(options, displayValue).coerceIn(0, options.lastIndex)
@@ -4818,13 +4831,15 @@ internal fun TimerRuler(
                 drawLine(Color(0xFF2C3036), Offset(pad, 44f * sy), Offset(size.width - pad, 44f * sy), strokeWidth = 2f * sx)
                 options.forEachIndexed { index, minutes ->
                     val x = pad + usable * index.toFloat() / denominator
-                    val active = minutes == displayValue
+                    val active = index == activeIndex
+                    val major = options.size <= 7 || minutes % 30 == 0
                     drawLine(
                         color = if (active) accent else Color(0xFF5C626B),
-                        start = Offset(x, 31f * sy),
+                        start = Offset(x, (if (major) 31f else 38f) * sy),
                         end = Offset(x, (if (active) 51 else 45).toFloat() * sy),
                         strokeWidth = (if (active) 2.2f else 1.2f) * sx
                     )
+                    if (!active && (!major || options.size > 7 && abs(index - activeIndex) < 4)) return@forEachIndexed
                     val align = when (index) {
                         0 -> android.graphics.Paint.Align.LEFT
                         options.lastIndex -> android.graphics.Paint.Align.RIGHT
@@ -4843,9 +4858,7 @@ internal fun TimerRuler(
                     close()
                 }
                 drawPath(diamond, accent)
-                val valuePaint = makePaint(accent, 11f, true, android.graphics.Paint.Align.CENTER)
-                val valueX = activeX.coerceIn(28f * sx, (size.width - 28f * sx).coerceAtLeast(28f * sx))
-                drawContext.canvas.nativeCanvas.drawText(if (displayValue == 0) "Now" else "${displayValue}m", valueX, 10f * sy, valuePaint)
+                drawContext.canvas.restore()
             }
         }
     }

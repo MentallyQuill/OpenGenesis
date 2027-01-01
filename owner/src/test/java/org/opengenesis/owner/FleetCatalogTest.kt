@@ -108,7 +108,7 @@ class FleetCatalogTest {
         val sonata = catalog.profiles.first { it.id == "H22" }
         assertEquals(listOf(Drive.GAS, Drive.HEV), catalog.powertrains(sonata, 2025))
         val niro = catalog.profiles.first { it.id == "K12" }
-        assertEquals(listOf(Drive.GAS, Drive.HEV, Drive.PHEV, Drive.EV), catalog.powertrains(niro, 2025))
+        assertEquals(listOf(Drive.HEV, Drive.PHEV, Drive.EV), catalog.powertrains(niro, 2025))
         val ev6 = catalog.profiles.first { it.id == "K03" }
         assertEquals(listOf(Drive.EV), catalog.powertrains(ev6, 2025))
         val nexo = catalog.profiles.first { it.id == "H31" }
@@ -126,6 +126,20 @@ class FleetCatalogTest {
         assertEquals("K12", catalog.modelForNameYear("Kia", "Niro", 2025)?.id)
         assertEquals("H21", catalog.modelForNameYear("Hyundai", "Sonata", 2018)?.id)
         assertEquals("H22", catalog.modelForNameYear("Hyundai", "Sonata", 2025)?.id)
+    }
+
+    @Test fun choicesFollowTheSelectedYearAndNeverGuessBetweenAlternatives() {
+        val directory = shippedDirectory()
+        val fleet = FleetCatalog(File(directory, "models.tsv").readLines(), emptyList(),
+            File(directory, "powertrains.tsv").readLines())
+        fun choices(year: Int) = fleet.powertrains(fleet.modelForNameYear("Kia", "Carnival", year), year)
+        assertEquals(Drive.GAS, resolvePowertrain(choices(2024), Drive.UNKNOWN))
+        assertEquals(Drive.UNKNOWN, resolvePowertrain(choices(2025), Drive.UNKNOWN))
+        assertEquals(Drive.UNKNOWN, resolvePowertrain(choices(2025), Drive.EV))
+        assertEquals(Drive.HEV, resolvePowertrain(choices(2025), Drive.HEV))
+        assertEquals(null, fleet.modelForNameYear("Kia", "Niro", 2016))
+        assertEquals("H19", fleet.modelForNameYear("Hyundai", "Santa Fe", 2023)?.id)
+        assertEquals("H20", fleet.modelForNameYear("Hyundai", "Santa Fe", 2024)?.id)
     }
 
     @Test fun malformedPowertrainRowsAreIgnored() {

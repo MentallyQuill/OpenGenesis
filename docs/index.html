@@ -579,7 +579,7 @@
     body.demo-site > div > div:nth-child(2) > div:first-child > div:first-child,
     body.demo-site > div > div:nth-child(2) > div:first-child > div:last-child { display:none !important; }
     body.demo-site #live-phone { margin:0 auto; }
-    .timer-ruler{display:block;width:100%;touch-action:none;user-select:none;cursor:ew-resize;outline:none;border-radius:8px}
+    .timer-ruler{display:block;width:100%;touch-action:pan-y;user-select:none;cursor:ew-resize;border-radius:8px}
     .timer-ruler:focus-visible{outline:2px solid var(--accent,#D4B483);outline-offset:3px}
     .timer-ruler svg{display:block;width:100%;height:auto;overflow:visible}
     .timer-ruler-rail{stroke:#2C3036;stroke-width:2;stroke-linecap:round}
@@ -590,7 +590,7 @@
     .timer-ruler-detent.is-active text{fill:var(--accent,#D4B483)}
     .timer-ruler-thumb-line{stroke:var(--accent,#D4B483);stroke-width:2.4;stroke-linecap:round}
     .timer-ruler-thumb{fill:var(--accent,#D4B483)}
-    .timer-ruler-value{fill:var(--accent,#D4B483);font-size:11px;font-weight:700;text-anchor:middle;font-family:inherit}
+    .timer-ruler:focus-visible{outline:1px solid var(--accent,#D4B483);outline-offset:2px}
     body.demo-site .demo-choice{display:none!important}
     body.demo-site > div > div:nth-child(2) > div:first-child > div:not(#live-phone){display:none!important}
     .vin-garage{color:#eef1f5;gap:14px}
@@ -1322,24 +1322,26 @@
       const numeric = Number(selected) || 0;
       const index = timerIndex(options, numeric);
       const x = 16 + 298 * index / Math.max(1, options.length - 1);
-      const labelX = Math.max(28, Math.min(302, x));
+
+      const selectedIndex = index;
       const ticks = options.map((minutes, index) => {
+        const major = options.length <= 7 || minutes % 30 === 0;
         const x = 16 + 298 * index / Math.max(1, options.length - 1);
         const active = minutes === numeric;
         const anchor = index === 0 ? 'start' : index === options.length - 1 ? 'end' : 'middle';
         return `<g data-timer-option="${attr}" data-value="${minutes}" class="timer-ruler-detent ${active ? 'is-active' : ''}">
-          <line x1="${x}" y1="31" x2="${x}" y2="${active ? 51 : 45}"/>
-          <text x="${x}" y="69" text-anchor="${anchor}">${timerLabel(minutes)}</text>
+          <line x1="${x}" y1="${major?31:38}" x2="${x}" y2="${active ? 51 : 45}"/>
+          <text visibility="${active || major && (options.length<=7 || Math.abs(index-selectedIndex)>=4) ? 'visible':'hidden'}" x="${x}" y="69" text-anchor="${anchor}">${timerLabel(minutes)}</text>
         </g>`;
       }).join('');
-      return `<div class="timer-ruler" data-timer-ruler="${attr}" role="slider" tabindex="0" aria-label="Start timer" aria-orientation="horizontal" aria-valuemin="${options[0]}" aria-valuemax="${options[options.length - 1]}" aria-valuenow="${numeric}" aria-valuetext="${timerLabel(numeric)}"
-        onpointerdown="timerRulerPointerDown(event,this)" onpointermove="timerRulerPointerMove(event,this)" onpointerup="timerRulerPointerUp(event,this)" onpointercancel="timerRulerPointerCancel(this)" onkeydown="timerRulerKeydown(event,this)">
-        <svg viewBox="0 0 330 78" aria-hidden="true">
+      return `<div class="timer-ruler" data-timer-ruler="${attr}" role="slider" tabindex="0" aria-label="Start delay" aria-orientation="horizontal" aria-valuemin="${options[0]}" aria-valuemax="${options[options.length - 1]}" aria-valuenow="${numeric}" aria-valuetext="${timerLabel(numeric)}"
+        onpointerdown="timerRulerPointerDown(event,this)" onpointermove="timerRulerPointerMove(event,this)" onpointerup="timerRulerPointerUp(event,this)" onpointercancel="timerRulerPointerCancel(this,event)" onlostpointercapture="timerRulerPointerCancel(this,event)" onkeydown="timerRulerKeydown(event,this)">
+        <svg viewBox="0 9 330 70" aria-hidden="true">
           <line class="timer-ruler-rail" x1="16" y1="44" x2="314" y2="44"/>
           ${ticks}
-          <line data-timer-thumb-line x1="${x}" y1="25" x2="${x}" y2="51"/>
-          <polygon data-timer-thumb points="${x},17 ${x + 7},25 ${x},33 ${x - 7},25"/>
-          <text data-timer-value x="${labelX}" y="10">${timerLabel(numeric)}</text>
+          <line class="timer-ruler-thumb-line" data-timer-thumb-line x1="${x}" y1="25" x2="${x}" y2="51"/>
+          <polygon class="timer-ruler-thumb" data-timer-thumb points="${x},17 ${x + 7},25 ${x},33 ${x - 7},25"/>
+
         </svg>
       </div>`;
     }
@@ -1351,22 +1353,21 @@
       const x = 16 + 298 * index / Math.max(1, options.length - 1);
       ruler.setAttribute('aria-valuenow', String(value));
       ruler.setAttribute('aria-valuetext', timerLabel(value));
-      ticks.forEach(tick => {
+      ticks.forEach((tick,i) => {
         const active = Number(tick.dataset.value) === value;
+        const visible = active || options.length<=7 || options[i]%30===0 && Math.abs(i-index)>=4;
+        tick.querySelector('text').setAttribute('visibility', visible?'visible':'hidden');
         tick.classList.toggle('is-active', active);
         tick.querySelector('line')?.setAttribute('y2', active ? '51' : '45');
       });
       const line = ruler.querySelector('[data-timer-thumb-line]');
       const thumb = ruler.querySelector('[data-timer-thumb]');
-      const label = ruler.querySelector('[data-timer-value]');
+
       if (line) { line.setAttribute('x1', x); line.setAttribute('x2', x); }
       if (thumb) thumb.setAttribute('points', `${x},17 ${x + 7},25 ${x},33 ${x - 7},25`);
-      if (label) {
-        label.setAttribute('x', Math.max(28, Math.min(302, x)));
-        label.textContent = timerLabel(value);
-      }
+
     }
-    function selectTimerOption(attr, value, rerender = true) {
+    function selectTimerOption(attr, value) {
       const numeric = Number(value);
       if (!Number.isFinite(numeric)) return;
       if (attr === 'delay') state.quickDelay = numeric;
@@ -1375,11 +1376,7 @@
         if (!preset) return;
         preset.delayMin = numeric;
       }
-      if (rerender) {
-        rerenderCurrentScreenInPlace();
-      } else {
-        document.querySelectorAll(`[data-timer-ruler="${attr}"]`).forEach(ruler => updateTimerRuler(ruler, numeric));
-      }
+      rerenderCurrentScreenInPlace();
     }
     function timerRulerApplyPointer(event, ruler) {
       const ticks = [...ruler.querySelectorAll('[data-timer-option]')];
@@ -1389,10 +1386,10 @@
       const usable = Math.max(1, rect.width - pad * 2);
       const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left - pad) / usable));
       const index = Math.round(fraction * (ticks.length - 1));
-      selectTimerOption(ruler.dataset.timerRuler, ticks[index].dataset.value, false);
+      updateTimerRuler(ruler, Number(ticks[index].dataset.value));
     }
     function timerRulerPointerDown(event, ruler) {
-      if (event.button !== undefined && event.button !== 0) return;
+      if (ruler._timerDragging || event.button !== 0) return;
       event.preventDefault();
       ruler._timerDragging = true;
       ruler._timerPointerId = event.pointerId;
@@ -1406,14 +1403,15 @@
     }
     function timerRulerPointerUp(event, ruler) {
       if (!ruler._timerDragging || event.pointerId !== ruler._timerPointerId) return;
+      timerRulerApplyPointer(event, ruler);
       ruler._timerDragging = false;
       try { ruler.releasePointerCapture(event.pointerId); } catch (_) {}
-      selectTimerOption(ruler.dataset.timerRuler, ruler.getAttribute('aria-valuenow'), true);
+      selectTimerOption(ruler.dataset.timerRuler, ruler.getAttribute('aria-valuenow'));
     }
-    function timerRulerPointerCancel(ruler) {
-      if (!ruler._timerDragging) return;
+    function timerRulerPointerCancel(ruler,event) {
+      if (!ruler._timerDragging || event.pointerId !== ruler._timerPointerId) return;
       ruler._timerDragging = false;
-      selectTimerOption(ruler.dataset.timerRuler, ruler._timerStartValue, true);
+      updateTimerRuler(ruler, ruler._timerStartValue);
     }
     function timerRulerKeydown(event, ruler) {
       const ticks = [...ruler.querySelectorAll('[data-timer-option]')];
@@ -1427,9 +1425,11 @@
       else return;
       event.preventDefault();
       index = Math.max(0, Math.min(options.length - 1, index));
-      selectTimerOption(ruler.dataset.timerRuler, options[index], true);
+      const attr = ruler.dataset.timerRuler;
+      selectTimerOption(attr, options[index]);
+      activeLayer.querySelector(`[data-timer-ruler="${attr}"]`)?.focus({preventScroll:true});
     }
-    const FLEET_POWERTRAINS={"H01|2018":["GAS"],"H01|2019":["GAS"],"H01|2020":["GAS"],"H01|2021":["GAS"],"H01|2022":["GAS"],"H02|2017":["GAS"],"H03|2017":["GAS"],"H03|2018":["GAS"],"H03|2019":["GAS"],"H03|2020":["GAS"],"H04|2021":["GAS","HEV"],"H04|2022":["GAS","HEV"],"H04|2023":["GAS","HEV"],"H04|2024":["GAS","HEV"],"H04|2025":["GAS","HEV"],"H04|2026":["GAS","HEV"],"H05|2017":["GAS"],"H06|2018":["GAS"],"H06|2019":["GAS"],"H06|2020":["GAS"],"H07|2017":["GAS","HEV","EV"],"H07|2018":["GAS","HEV","PHEV","EV"],"H07|2019":["GAS","HEV","PHEV","EV"],"H07|2020":["GAS","HEV","PHEV","EV"],"H07|2021":["GAS","HEV","PHEV","EV"],"H07|2022":["GAS","HEV","PHEV"],"H08|2022":["EV"],"H08|2023":["EV"],"H08|2024":["EV"],"H08|2025":["EV"],"H08|2026":["EV"],"H09|2023":["EV"],"H09|2024":["EV"],"H09|2025":["EV"],"H09|2026":["EV"],"H10|2026":["EV"],"H11|2018":["GAS","EV"],"H11|2019":["GAS","EV"],"H11|2020":["GAS","EV"],"H11|2021":["GAS","HEV","EV"],"H11|2022":["GAS","HEV","EV"],"H11|2023":["GAS","HEV","EV"],"H12|2024":["GAS","HEV"],"H12|2025":["GAS","HEV"],"H12|2026":["GAS","HEV"],"H13|2019":["FCEV"],"H13|2020":["FCEV"],"H13|2021":["FCEV"],"H13|2022":["FCEV"],"H13|2023":["FCEV"],"H13|2024":["FCEV"],"H13|2025":["FCEV"],"H14|2020":["GAS"],"H14|2021":["GAS"],"H14|2022":["GAS"],"H14|2023":["GAS"],"H14|2024":["GAS"],"H14|2025":["GAS"],"H15|2026":["GAS"],"H16|2022":["GAS"],"H16|2023":["GAS"],"H16|2024":["GAS"],"H16|2025":["GAS"],"H16|2026":["GAS"],"H17|2017":["GAS"],"H17|2018":["GAS"],"H18|2017":["GAS"],"H18|2018":["GAS"],"H18|2019":["GAS"],"H19|2019":["GAS"],"H19|2020":["GAS"],"H19|2021":["GAS","HEV"],"H19|2022":["GAS","HEV"],"H19|2023":["GAS","HEV"],"H20|2024":["GAS","HEV"],"H20|2025":["GAS","HEV"],"H20|2026":["GAS","HEV"],"H21|2017":["GAS","HEV","PHEV"],"H21|2018":["GAS","HEV","PHEV"],"H21|2019":["GAS","HEV","PHEV"],"H22|2020":["GAS","HEV"],"H22|2021":["GAS","HEV"],"H22|2022":["GAS","HEV"],"H22|2023":["GAS","HEV"],"H22|2024":["GAS","HEV"],"H22|2025":["GAS","HEV"],"H22|2026":["GAS","HEV"],"H23|2017":["GAS"],"H23|2018":["GAS"],"H23|2019":["GAS"],"H23|2020":["GAS"],"H23|2021":["GAS","HEV"],"H24|2022":["GAS","HEV","PHEV"],"H24|2023":["GAS","HEV","PHEV"],"H24|2024":["GAS","HEV","PHEV"],"H24|2025":["GAS","HEV","PHEV"],"H24|2026":["GAS","HEV","PHEV"],"H25|2017":["GAS"],"H26|2019":["GAS"],"H26|2020":["GAS"],"H26|2021":["GAS"],"H26|2022":["GAS"],"H27|2020":["GAS"],"H27|2021":["GAS"],"H27|2022":["GAS"],"H27|2023":["GAS"],"H27|2024":["GAS"],"H27|2025":["GAS"],"H27|2026":["GAS"],"H28|2017":["FCEV"],"H31|0":["FCEV"],"K01|2020":["GAS"],"K02|2022":["GAS","HEV"],"K02|2023":["GAS","HEV"],"K02|2024":["GAS","HEV"],"K02|2025":["GAS","HEV"],"K02|2026":["GAS","HEV"],"K03|2022":["EV"],"K03|2023":["EV"],"K03|2024":["EV"],"K03|2025":["EV"],"K03|2026":["EV"],"K04|2024":["EV"],"K04|2025":["EV"],"K04|2026":["EV"],"K05|2020":["GAS"],"K05|2021":["GAS"],"K05|2022":["GAS"],"K05|2023":["GAS"],"K05|2024":["GAS"],"K06|2025":["GAS"],"K06|2026":["GAS"],"K07|2026":["GAS"],"K08|2021":["GAS","HEV"],"K08|2022":["GAS","HEV"],"K08|2023":["GAS","HEV"],"K08|2024":["GAS","HEV"],"K08|2025":["GAS","HEV"],"K08|2026":["GAS","HEV"],"K09|2017":["GAS"],"K09|2018":["GAS"],"K10|2019":["GAS"],"K10|2020":["GAS"],"K11|2018":["GAS","HEV","PHEV"],"K11|2019":["GAS","HEV","PHEV","EV"],"K11|2020":["GAS","HEV","PHEV","EV"],"K11|2021":["GAS","HEV","PHEV","EV"],"K11|2022":["GAS","HEV","PHEV","EV"],"K12|2023":["GAS","HEV","PHEV","EV"],"K12|2024":["GAS","HEV","PHEV","EV"],"K12|2025":["GAS","HEV","PHEV","EV"],"K12|2026":["GAS","HEV","PHEV","EV"],"K13|2017":["GAS","HEV","PHEV"],"K13|2018":["GAS","HEV","PHEV"],"K13|2019":["GAS","HEV","PHEV"],"K13|2020":["GAS","HEV","PHEV"],"K14|2021":["GAS"],"K14|2022":["GAS"],"K14|2023":["GAS"],"K15|2021":["GAS"],"K15|2022":["GAS"],"K15|2023":["GAS"],"K16|2021":["GAS"],"K17|2021":["GAS"],"K17|2022":["GAS"],"K17|2023":["GAS"],"K17|2024":["GAS"],"K17|2025":["GAS"],"K17|2026":["GAS"],"K18|2020":["GAS"],"K19|2021":["GAS","HEV","PHEV"],"K19|2022":["GAS","HEV","PHEV"],"K19|2023":["GAS","HEV","PHEV"],"K19|2024":["GAS","HEV","PHEV"],"K19|2025":["GAS","HEV","PHEV"],"K19|2026":["GAS","HEV","PHEV"],"K20|2017":["EV"],"K20|2018":["EV"],"K20|2019":["EV"],"K21|2020":["GAS","HEV"],"K21|2021":["GAS","HEV"],"K21|2022":["GAS","HEV"],"K21|2023":["GAS","HEV"],"K21|2024":["GAS","HEV"],"K21|2025":["GAS","HEV"],"K22|2020":["GAS"],"K22|2021":["GAS","HEV"],"K22|2022":["GAS","HEV","PHEV"],"K23|2023":["GAS","HEV","PHEV"],"K23|2024":["GAS","HEV","PHEV"],"K23|2025":["GAS","HEV","PHEV"],"K23|2026":["GAS","HEV","PHEV"],"K24|2022":["GAS"],"K24|2023":["GAS"],"K25|2020":["GAS"],"K25|2021":["GAS"],"K25|2022":["GAS"],"K25|2023":["GAS"],"K25|2024":["GAS"],"K25|2025":["GAS"],"K26|2027":["GAS"],"K27|2027":["GAS"],"K28|2027":["EV"],"K29|0":["EV"]};
+    const FLEET_POWERTRAINS={"H01|2018":["GAS"],"H01|2019":["GAS"],"H01|2020":["GAS"],"H01|2021":["GAS"],"H01|2022":["GAS"],"H02|2017":["GAS"],"H03|2017":["GAS"],"H03|2018":["GAS"],"H03|2019":["GAS"],"H03|2020":["GAS"],"H04|2021":["GAS","HEV"],"H04|2022":["GAS","HEV"],"H04|2023":["GAS","HEV"],"H04|2024":["GAS","HEV"],"H04|2025":["GAS","HEV"],"H04|2026":["GAS","HEV"],"H05|2017":["GAS"],"H06|2018":["GAS"],"H06|2019":["GAS"],"H06|2020":["GAS"],"H07|2017":["HEV","EV"],"H07|2018":["HEV","PHEV","EV"],"H07|2019":["HEV","PHEV","EV"],"H07|2020":["HEV","PHEV","EV"],"H07|2021":["HEV","PHEV","EV"],"H07|2022":["HEV","PHEV"],"H08|2022":["EV"],"H08|2023":["EV"],"H08|2024":["EV"],"H08|2025":["EV"],"H08|2026":["EV"],"H09|2023":["EV"],"H09|2024":["EV"],"H09|2025":["EV"],"H09|2026":["EV"],"H10|2026":["EV"],"H11|2018":["GAS"],"H11|2019":["GAS","EV"],"H11|2020":["GAS","EV"],"H11|2021":["GAS","EV"],"H11|2022":["GAS","EV"],"H11|2023":["GAS","EV"],"H12|2024":["GAS","EV"],"H12|2025":["GAS","EV"],"H12|2026":["GAS"],"H13|2019":["FCEV"],"H13|2020":["FCEV"],"H13|2021":["FCEV"],"H13|2022":["FCEV"],"H13|2023":["FCEV"],"H13|2024":["FCEV"],"H13|2025":["FCEV"],"H14|2020":["GAS"],"H14|2021":["GAS"],"H14|2022":["GAS"],"H14|2023":["GAS"],"H14|2024":["GAS"],"H14|2025":["GAS"],"H15|2026":["GAS","HEV"],"H16|2022":["GAS"],"H16|2023":["GAS"],"H16|2024":["GAS"],"H16|2025":["GAS"],"H16|2026":["GAS"],"H17|2017":["GAS"],"H17|2018":["GAS"],"H18|2017":["GAS"],"H18|2018":["GAS"],"H18|2019":["GAS"],"H19|2019":["GAS"],"H19|2020":["GAS"],"H19|2021":["GAS","HEV"],"H19|2022":["GAS","HEV","PHEV"],"H19|2023":["GAS","HEV","PHEV"],"H20|2024":["GAS","HEV"],"H20|2025":["GAS","HEV"],"H20|2026":["GAS","HEV"],"H21|2017":["GAS","HEV","PHEV"],"H21|2018":["GAS","HEV","PHEV"],"H21|2019":["GAS","HEV","PHEV"],"H22|2020":["GAS","HEV"],"H22|2021":["GAS","HEV"],"H22|2022":["GAS","HEV"],"H22|2023":["GAS","HEV"],"H22|2024":["GAS","HEV"],"H22|2025":["GAS","HEV"],"H22|2026":["GAS","HEV"],"H23|2017":["GAS"],"H23|2018":["GAS"],"H23|2019":["GAS"],"H23|2020":["GAS"],"H23|2021":["GAS"],"H24|2022":["GAS","HEV","PHEV"],"H24|2023":["GAS","HEV","PHEV"],"H24|2024":["GAS","HEV","PHEV"],"H24|2025":["GAS","HEV","PHEV"],"H24|2026":["GAS","HEV","PHEV"],"H25|2017":["GAS"],"H26|2019":["GAS"],"H26|2020":["GAS"],"H26|2021":["GAS"],"H26|2022":["GAS"],"H27|2020":["GAS"],"H27|2021":["GAS"],"H27|2022":["GAS"],"H27|2023":["GAS"],"H27|2024":["GAS"],"H27|2025":["GAS"],"H27|2026":["GAS"],"H28|2017":["FCEV"],"H31|0":["FCEV"],"K01|2020":["GAS"],"K02|2022":["GAS"],"K02|2023":["GAS"],"K02|2024":["GAS"],"K02|2025":["GAS","HEV"],"K02|2026":["GAS","HEV"],"K03|2022":["EV"],"K03|2023":["EV"],"K03|2024":["EV"],"K03|2025":["EV"],"K03|2026":["EV"],"K04|2024":["EV"],"K04|2025":["EV"],"K04|2026":["EV"],"K05|2020":["GAS"],"K05|2021":["GAS"],"K05|2022":["GAS"],"K05|2023":["GAS"],"K05|2024":["GAS"],"K06|2025":["GAS"],"K06|2026":["GAS"],"K07|2026":["GAS"],"K08|2021":["GAS"],"K08|2022":["GAS"],"K08|2023":["GAS"],"K08|2024":["GAS"],"K08|2025":["GAS"],"K08|2026":["GAS"],"K09|2017":["GAS"],"K09|2018":["GAS"],"K10|2019":["GAS"],"K10|2020":["GAS"],"K11|2018":["HEV","PHEV"],"K11|2019":["HEV","PHEV","EV"],"K11|2020":["HEV","PHEV","EV"],"K11|2021":["HEV","PHEV","EV"],"K11|2022":["HEV","PHEV","EV"],"K12|2023":["HEV","PHEV","EV"],"K12|2024":["HEV","PHEV","EV"],"K12|2025":["HEV","PHEV","EV"],"K12|2026":["HEV","EV"],"K13|2017":["GAS","HEV","PHEV"],"K13|2018":["GAS","HEV","PHEV"],"K13|2019":["GAS","HEV","PHEV"],"K13|2020":["GAS","HEV","PHEV"],"K14|2021":["GAS"],"K14|2022":["GAS"],"K14|2023":["GAS"],"K15|2021":["GAS"],"K15|2022":["GAS"],"K15|2023":["GAS"],"K16|2021":["GAS"],"K17|2021":["GAS"],"K17|2022":["GAS"],"K17|2023":["GAS"],"K17|2024":["GAS"],"K17|2025":["GAS"],"K17|2026":["GAS"],"K18|2020":["GAS"],"K19|2021":["GAS","HEV"],"K19|2022":["GAS","HEV","PHEV"],"K19|2023":["GAS","HEV","PHEV"],"K19|2024":["GAS","HEV","PHEV"],"K19|2025":["GAS","HEV","PHEV"],"K19|2026":["GAS","HEV","PHEV"],"K20|2017":["EV"],"K20|2018":["EV"],"K20|2019":["EV"],"K21|2020":["GAS"],"K21|2021":["GAS"],"K21|2022":["GAS"],"K21|2023":["GAS"],"K21|2024":["GAS"],"K21|2025":["GAS"],"K22|2020":["GAS"],"K22|2021":["GAS"],"K22|2022":["GAS"],"K23|2023":["GAS","HEV","PHEV"],"K23|2024":["GAS","HEV","PHEV"],"K23|2025":["GAS","HEV","PHEV"],"K23|2026":["GAS","HEV","PHEV"],"K24|2022":["GAS"],"K24|2023":["GAS"],"K25|2020":["GAS"],"K25|2021":["GAS"],"K25|2022":["GAS"],"K25|2023":["GAS"],"K25|2024":["GAS"],"K25|2025":["GAS"],"K26|2027":["GAS","HEV"],"K27|2027":["GAS","HEV"],"K28|2027":["EV"],"K29|0":["EV"]};
     function fleetModel(v) { return FLEET_MODELS.find(m => m.id === v?.fleetId); }
     function carIsFleet(v) { return Boolean(v?.fleetId); }
     function fleetPalette(v) {
@@ -1566,7 +1566,10 @@
         seats: [2, 1, 0, 0]
       },
       prewarm: {
-        activeTimer: null, // { presetId, remainingSec, totalSec }
+        get activeTimer() { return activeCar().startTimer || null; },
+        set activeTimer(timer) {
+          activeCar().startTimer = timer && {...timer, deadline: Date.now()+timer.totalSec*1000};
+        },
         schedules: [
           { id: "s1", time: "7:10 AM", days: "Weekdays", preset: "Heat-Up · 82°", enabled: true },
           { id: "s2", time: "5:25 PM", days: "Mon · Wed · Fri", preset: "Cool-Down · 62°", enabled: false }
@@ -2377,7 +2380,7 @@
             <div class="w-24 h-[2px] rounded-full overflow-hidden" style="background:rgba(255,255,255,0.08);">
               <div class="flow-glide w-10 h-full rounded-full" style="background:${C.accent};"></div>
             </div>
-            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0-alpha.1</span>
+            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">Alpha 2 preview</span>
           </div>
         </div>`;
     }
@@ -3287,7 +3290,7 @@
           </div>
           `:''}
 
-          <div class="text-xs uppercase tracking-widest text-gray-400">Start timer</div>
+          <div class="text-xs uppercase tracking-widest text-gray-400">Start delay</div>
           ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">Starts in ${Math.ceil(state.prewarm.activeTimer.remainingSec/60)}m · Cancel timer</button>` :
             timerRuler([0,10,15,20,30,45,60], state.quickDelay||0, "delay")}
           <div class="grid grid-cols-4 gap-2.5 pt-1">
@@ -3569,7 +3572,7 @@
       const p = getPresetById(state.editPresetId) || state.presets[0];
       if (!p) return renderPresetsScreen();
       const canDelete = state.presets.length > 1;
-      const delayChoices = [0, 15, 30, 45, 60];
+      const delayChoices = Array.from({length:25}, (_,i)=>i*5);
       const ticks = [];
       for (let t = 62; t <= 82; t++) {
         const major = t % 5 === 0 || t === 62 || t === 82;
@@ -3664,20 +3667,6 @@
               <span class="text-xs font-semibold tnum" style="color:${p.delayMin > 0 ? C.accent : '#858B92'};">${p.delayMin > 0 ? `Starts in ${p.delayMin}m` : 'Immediate'}</span>
             </div>
             ${timerRuler(delayChoices, p.delayMin, "preset-delay")}
-            ${p.delayMin > 0 ? `
-              <div class="flex items-center justify-between pt-1" style="border-top:1px solid rgba(255,255,255,0.06);">
-                <span class="text-xs" style="color:#858B92;">Fine-tune delay</span>
-                <div class="flex items-center gap-2">
-                  <button data-pe-delay-step="-5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">−</button>
-                  <span class="text-xs font-semibold tnum w-11 text-center" style="color:${C.accent};">${p.delayMin}m</span>
-                  <button data-pe-delay-step="5" class="lux-pill pressable w-7 h-7 rounded-[6px] text-sm font-semibold inline-flex items-center justify-center" style="color:#F2F4F6;">+</button>
-                </div>
-              </div>` : ''}
-            <div class="text-[11px] leading-snug" style="color:#6B717A;">
-              ${p.delayMin > 0
-                ? `One tap arms a ${p.delayMin}-minute countdown timer before triggering climate.`
-                : 'One tap starts climate immediately with these settings.'}
-            </div>
           </div>
 
           <button data-nav="presets" class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
@@ -3856,7 +3845,7 @@
               <div class="text-xs mt-0.5 truncate" style="color:#858B92;">Version &amp; open-source repository</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-xs tnum" style="color:#858B92;">v0.9.0-alpha.1</span>
+              <span class="text-xs tnum" style="color:#858B92;">Alpha 2 preview</span>
               <span style="color:${C.accent};">${I.chevron}</span>
             </div>
           </button>
@@ -3881,7 +3870,7 @@
           <div class="lux-card rounded-[12px] px-4 py-5 flex flex-col items-center text-center gap-3.5">
             <div class="w-full px-3 flex justify-center">${renderWordmarkDualWeight(200)}</div>
             <img src="${grayGv70}" alt="GV70 stylized silhouette" class="w-full h-[98px] object-contain" />
-            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0-alpha.1</span>
+            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">Alpha 2 preview</span>
             <p class="text-xs leading-relaxed" style="color:#C2C7CD;">
               Open-source Android companion for US Genesis Connected Services. Communicates directly with your vehicle with on-device encrypted storage and no third-party servers.
             </p>
@@ -3890,7 +3879,7 @@
           <div class="lux-card rounded-[11px] divide-y" style="border-color:rgba(255,255,255,0.06);">
             <div class="px-4 py-3 flex items-center justify-between">
               <span class="text-xs" style="color:#858B92;">Version</span>
-              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0-alpha.1</span>
+              <span class="text-xs font-medium tnum" style="color:${C.accent};">Alpha 2 preview</span>
             </div>
             <div class="px-4 py-3 flex items-center justify-between" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-xs" style="color:#858B92;">License</span>
@@ -3925,7 +3914,7 @@
             return `
               <button data-about-update="check" ${isChecking ? 'disabled' : ''} class="lux-card ${isChecking ? '' : 'pressable'} w-full rounded-[11px] px-4 py-3 flex items-center justify-between text-left">
                 <div class="min-w-0 pr-2">
-                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0-alpha.1' : 'Check for Updates')}</div>
+                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · Alpha 2 preview' : 'Check for Updates')}</div>
                   <div class="text-[11px] mt-0.5" style="color:#858B92;">${isChecking ? 'api.github.com/repos/MentallyQuill/OpenGenesis' : (isUpToDate ? 'Tap again to preview update available state' : 'Checks GitHub Releases · Opens in browser')}</div>
                 </div>
                 <span style="color:${isUpToDate || isChecking ? C.accent : '#858B92'};display:inline-flex;">${isUpToDate ? I.check(15) : I.sync(isChecking)}</span>
@@ -4667,16 +4656,17 @@
     }
     function fleetIdForModelYear(make,name,year){
       const models=fleetModelsForMake(make).filter(m=>m.name===name);
-      return (models.find(m=>m.first&&year>=m.first&&year<=m.last)||models[0])?.id||null;
+      return (models.find(m=>m.first&&year>=m.first&&year<=m.last)||models.find(m=>!m.first))?.id||null;
     }
     function powertrainOptions(v){
       if(v.other)return Object.entries(driveLabels).filter(([code])=>code!=="UNKNOWN");
       const id=v.fleetId||fleetIdForModelYear(v.make,v.modelFamily,v.year);
-      const codes=FLEET_POWERTRAINS[`${id}|${v.year}`]||FLEET_POWERTRAINS[`${id}|0`]||["UNKNOWN"];
+      const codes=FLEET_POWERTRAINS[`${id}|${v.year}`]||FLEET_POWERTRAINS[`${id}|0`]||Object.keys(driveLabels).filter(code=>code!=="UNKNOWN");
       return codes.map(code=>[code,driveLabels[code]||"Unverified"]);
     }
     function syncPowertrain(v){
-      if(v.make==="Genesis"&&!v.other)return v;
+      if(!v.year){v.drive="";return v;}
+      if(v.make==="Genesis"&&!v.other){v.drive=carIsEv(v)?"EV":"GAS";return v;}
       const options=powertrainOptions(v);
       if(options.length===1)v.drive=options[0][0];
       else if(v.drive&&!options.some(([code])=>code===v.drive))v.drive="";
@@ -4694,7 +4684,7 @@
         ${make?`<div class="garage-pair">${v.other?`<label>Model<input class="og-input" data-other maxlength="36" value="${garageText(v.otherName)}" placeholder="Enter model"></label>`:
           garageSelect("Model","data-model",[["","Select model"],...models,["custom","Custom model"]],v.other?"custom":v.modelFamily)}
           ${garageSelect("Year","data-year "+(years.length?"":"disabled"),[["","Year"],...years.map(y=>[y,y])],v.year)}</div>
-          ${identity?`<small>Powertrain · ${driveLabels[v.drive]} · From selected variant</small>`:
+          ${!v.year?"":identity?`<small>Powertrain · ${driveLabels[v.drive]}</small>`:
           powertrains.length===1?`<small>Powertrain · ${driveLabels[v.drive]||"Unverified"}</small>`:
           garageSelect("Powertrain","data-drive",[["","Select powertrain"],...powertrains],v.drive)}
         </div>`:''}</div>`;
@@ -6157,12 +6147,6 @@
         };
       });
 
-      layer.querySelectorAll("[data-pe-delay-step]").forEach(el => {
-        el.onclick = () => {
-          const p = getPresetById(state.editPresetId);
-          if (p) { p.delayMin = Math.max(5, Math.min(120, (p.delayMin || 15) + parseInt(el.dataset.peDelayStep, 10))); rerenderCurrentScreenInPlace(); }
-        };
-      });
       layer.querySelectorAll("[data-pe-opt]").forEach(el => {
         el.onclick = () => {
           const p = getPresetById(state.editPresetId);
@@ -7247,6 +7231,8 @@
 
     // Boot
     initGarageScenario();
+    if (location.hash === "#garage") state.route = "garage_manage";
+    if (location.hash === "#climate") state.route = "climate";
     rerenderCurrentScreenInPlace();
     initStudioRenderer();
     initFleetRenderer();
@@ -7266,18 +7252,26 @@
       if (state.prewarm.activeTimer) {
         const t = state.prewarm.activeTimer;
         const prevMin = Math.ceil(t.remainingSec / 60);
-        t.remainingSec = Math.max(0, t.remainingSec - 1);
+        t.remainingSec = Math.max(0, Math.ceil((t.deadline-Date.now())/1000));
         if (t.remainingSec <= 0) {
           const p = t.snapshot || getPresetById(t.presetId);
           state.prewarm.activeTimer = null;
-          if (p && (!t.vehicle || t.vehicle===activeCar().id)) {
+          if (p && !activeCar().pending && activeCar().climate!=="Absent" && (!t.vehicle || t.vehicle===activeCar().id)) {
             activeCar().temp = p.temp;
-            if(t.snapshot)state.climateOpts={...t.snapshot};else state.activePresetId=p.id;
+            state.climateOpts = {
+              frontDefrost: !!p.frontDefrost, rearDefrost: !!p.rearDefrost,
+              steeringWheel: !!p.steeringWheel, extended: !!p.extended,
+              seats: [...(p.seats || [0,0,0,0])]
+            };
+            enforceEquipment(activeCar(),state.climateOpts);
+            state.activePresetId = t.presetId;
             state.climateState = p.extended ? "extended_queued" : "running";
             state.climateTotalSec = p.extended ? 1200 : 600;
-            state.climateRemainSec = state.climateTotalSec;
+            state.climateRemainSec = Math.max(0,state.climateTotalSec-Math.floor((Date.now()-t.deadline)/1000));
+            if (!state.climateRemainSec) state.climateState = "off";
           }
           rerenderCurrentScreenInPlace();
+          return;
         } else if (Math.ceil(t.remainingSec / 60) !== prevMin && (state.route === "climate" || state.route === "home" || state.route === "presets" || state.route === "prewarm")) {
           rerenderCurrentScreenInPlace();
         }

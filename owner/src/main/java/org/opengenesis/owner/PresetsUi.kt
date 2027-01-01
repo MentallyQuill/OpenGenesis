@@ -910,7 +910,7 @@ private fun HomePresetSlotCard(
 
 // --- EDIT PRESET SCREEN (WITH START DELAY TIMER & CAPABILITY GATING) ---
 
-internal val PRESET_DELAY_OPTIONS = listOf(0, 15, 30, 45, 60)
+internal val PRESET_DELAY_OPTIONS = (0..120 step 5).toList()
 
 @Composable
 internal fun EditPresetScreen(
@@ -1019,6 +1019,61 @@ internal fun EditPresetScreen(
             }
         }
 
+        // Defrost, Heated Mirrors & Wheel (gated by vehicle capabilities)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FlatControlTile(
+                label = "Front",
+                active = climate.defrost,
+                enabled = true,
+                accentActive = true,
+                onClick = { climate = climate.copy(defrost = !climate.defrost) },
+                modifier = Modifier.weight(1f).height(62.dp)
+            ) { tint -> FrontDefrostGlyph(color = tint, size = 19.dp) }
+
+            if (controls.rearMirror) FlatControlTile(
+                label = "Rear & Mirrors",
+                active = climate.rearMirrorDefrost && controls.rearMirror,
+                enabled = controls.rearMirror,
+                accentActive = true,
+                onClick = { climate = climate.copy(rearMirrorDefrost = !climate.rearMirrorDefrost) },
+                modifier = Modifier.weight(1f).height(62.dp)
+            ) { tint -> RearDefrostGlyph(color = tint, size = 19.dp) }
+
+            if (controls.steeringWheel) FlatControlTile(
+                label = "Wheel",
+                active = climate.steeringWheelHeat && controls.steeringWheel,
+                enabled = controls.steeringWheel,
+                accentActive = true,
+                onClick = { climate = climate.copy(steeringWheelHeat = !climate.steeringWheelHeat) },
+                modifier = Modifier.weight(1f).height(62.dp)
+            ) { tint -> SteeringWheelHeatGlyph(color = tint, size = 19.dp) }
+        }
+
+        DurationSegmentedSelector(
+            extended = climate.extended,
+            enabled = true,
+            onSelect = { ext -> climate = climate.copy(extended = ext) }
+        )
+
+        if (controls.heat.any { it.isNotEmpty() }) {
+            TopDownCabinSeats(
+                seats = climate.seats,
+                reported = List(4) { null },
+                available = controls.heat,
+                enabled = true,
+                onTapSeat = { idx ->
+                    val nextCode = nextSeatCode(climate.seats[idx], controls.heat[idx], isRear = idx >= 2)
+                    if (nextCode != climate.seats[idx]) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        climate = climate.seat(idx, nextCode)
+                    }
+                }
+            )
+        }
+
         // Start Delay Card (Timer-Combined Preset)
         Column(
             modifier = Modifier
@@ -1051,118 +1106,7 @@ internal fun EditPresetScreen(
                 options = PRESET_DELAY_OPTIONS,
                 selectedMinutes = delayMin,
                 enabled = true,
-                onSelect = { next ->
-                    if (next != delayMin) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        delayMin = next
-                    }
-                }
-            )
-            if (delayMin > 0) {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Fine-tune delay", color = Titanium, fontSize = 12.sp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
-                                .clickable(enabled = delayMin > 5) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    delayMin = (delayMin - 5).coerceAtLeast(5)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) { Text("−", color = if (delayMin > 5) Platinum else BrushedSteel, fontSize = 15.sp) }
-                        Text(
-                            "${delayMin}m",
-                            color = accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.width(42.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
-                                .clickable(enabled = delayMin < 120) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    delayMin = (delayMin + 5).coerceAtMost(120)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) { Text("+", color = if (delayMin < 120) Platinum else BrushedSteel, fontSize = 15.sp) }
-                    }
-                }
-            }
-            Text(
-                if (delayMin > 0) "One tap arms a $delayMin-minute countdown timer before triggering climate."
-                else "One tap starts climate immediately with these settings.",
-                color = MutedIcon,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-        }
-
-        // Defrost, Heated Mirrors & Wheel (gated by vehicle capabilities)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            FlatControlTile(
-                label = "Front",
-                active = climate.defrost,
-                enabled = true,
-                accentActive = true,
-                onClick = { climate = climate.copy(defrost = !climate.defrost) },
-                modifier = Modifier.weight(1f).height(62.dp)
-            ) { tint -> FrontDefrostGlyph(color = tint, size = 19.dp) }
-
-            FlatControlTile(
-                label = "Rear & Mirrors",
-                active = climate.rearMirrorDefrost && controls.rearMirror,
-                enabled = controls.rearMirror,
-                accentActive = true,
-                onClick = { climate = climate.copy(rearMirrorDefrost = !climate.rearMirrorDefrost) },
-                modifier = Modifier.weight(1f).height(62.dp)
-            ) { tint -> RearDefrostGlyph(color = tint, size = 19.dp) }
-
-            FlatControlTile(
-                label = "Wheel",
-                active = climate.steeringWheelHeat && controls.steeringWheel,
-                enabled = controls.steeringWheel,
-                accentActive = true,
-                onClick = { climate = climate.copy(steeringWheelHeat = !climate.steeringWheelHeat) },
-                modifier = Modifier.weight(1f).height(62.dp)
-            ) { tint -> SteeringWheelHeatGlyph(color = tint, size = 19.dp) }
-        }
-
-        DurationSegmentedSelector(
-            extended = climate.extended,
-            enabled = true,
-            onSelect = { ext -> climate = climate.copy(extended = ext) }
-        )
-
-        if (controls.heat.any { it.isNotEmpty() }) {
-            TopDownCabinSeats(
-                seats = climate.seats,
-                reported = List(4) { null },
-                available = controls.heat,
-                enabled = true,
-                onTapSeat = { idx ->
-                    val nextCode = nextSeatCode(climate.seats[idx], controls.heat[idx], isRear = idx >= 2)
-                    if (nextCode != climate.seats[idx]) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        climate = climate.seat(idx, nextCode)
-                    }
-                }
+                onSelect = { delayMin = it }
             )
         }
 

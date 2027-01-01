@@ -23,6 +23,9 @@ internal data class FleetModel(val id: String, val name: String, val first: Int,
     fun matchesYear(year: Int) = year in first..last || undated
 }
 
+internal fun resolvePowertrain(options: List<Drive>, choice: Drive): Drive =
+    options.singleOrNull() ?: choice.takeIf { it in options } ?: Drive.UNKNOWN
+
 internal data class FleetPaint(val name: String, val rgb: Int, val manufacturerListed: Boolean)
 
 internal class FleetCatalog(models: List<String>, colors: List<String>, powertrains: List<String> = emptyList()) {
@@ -49,8 +52,8 @@ internal class FleetCatalog(models: List<String>, colors: List<String>, powertra
     }.sortedBy { it.name }
 
     fun modelForNameYear(make: String, name: String, year: Int): FleetModel? =
-        profiles.firstOrNull { it.make.equals(make, true) && it.name == name && it.matchesYear(year) }
-            ?: profiles.firstOrNull { it.make.equals(make, true) && it.name == name }
+        profiles.filter { it.make.equals(make, true) && it.name == name && it.matchesYear(year) }
+            .minByOrNull { if (it.undated) 1 else 0 }
 
     fun powertrains(model: FleetModel?, year: Int): List<Drive> = model?.let {
         powertrainChoices[it.id to year] ?: powertrainChoices[it.id to 0].orEmpty()
