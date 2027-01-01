@@ -2380,7 +2380,7 @@
             <div class="w-24 h-[2px] rounded-full overflow-hidden" style="background:rgba(255,255,255,0.08);">
               <div class="flow-glide w-10 h-full rounded-full" style="background:${C.accent};"></div>
             </div>
-            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">Alpha 2 preview</span>
+            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0-alpha.2</span>
           </div>
         </div>`;
     }
@@ -3845,7 +3845,7 @@
               <div class="text-xs mt-0.5 truncate" style="color:#858B92;">Version &amp; open-source repository</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-xs tnum" style="color:#858B92;">Alpha 2 preview</span>
+              <span class="text-xs tnum" style="color:#858B92;">v0.9.0-alpha.2</span>
               <span style="color:${C.accent};">${I.chevron}</span>
             </div>
           </button>
@@ -3870,7 +3870,7 @@
           <div class="lux-card rounded-[12px] px-4 py-5 flex flex-col items-center text-center gap-3.5">
             <div class="w-full px-3 flex justify-center">${renderWordmarkDualWeight(200)}</div>
             <img src="${grayGv70}" alt="GV70 stylized silhouette" class="w-full h-[98px] object-contain" />
-            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">Alpha 2 preview</span>
+            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0-alpha.2</span>
             <p class="text-xs leading-relaxed" style="color:#C2C7CD;">
               Open-source Android companion for US Genesis Connected Services. Communicates directly with your vehicle with on-device encrypted storage and no third-party servers.
             </p>
@@ -3879,7 +3879,7 @@
           <div class="lux-card rounded-[11px] divide-y" style="border-color:rgba(255,255,255,0.06);">
             <div class="px-4 py-3 flex items-center justify-between">
               <span class="text-xs" style="color:#858B92;">Version</span>
-              <span class="text-xs font-medium tnum" style="color:${C.accent};">Alpha 2 preview</span>
+              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0-alpha.2</span>
             </div>
             <div class="px-4 py-3 flex items-center justify-between" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-xs" style="color:#858B92;">License</span>
@@ -3914,7 +3914,7 @@
             return `
               <button data-about-update="check" ${isChecking ? 'disabled' : ''} class="lux-card ${isChecking ? '' : 'pressable'} w-full rounded-[11px] px-4 py-3 flex items-center justify-between text-left">
                 <div class="min-w-0 pr-2">
-                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · Alpha 2 preview' : 'Check for Updates')}</div>
+                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0-alpha.2' : 'Check for Updates')}</div>
                   <div class="text-[11px] mt-0.5" style="color:#858B92;">${isChecking ? 'api.github.com/repos/MentallyQuill/OpenGenesis' : (isUpToDate ? 'Tap again to preview update available state' : 'Checks GitHub Releases · Opens in browser')}</div>
                 </div>
                 <span style="color:${isUpToDate || isChecking ? C.accent : '#858B92'};display:inline-flex;">${isUpToDate ? I.check(15) : I.sync(isChecking)}</span>
