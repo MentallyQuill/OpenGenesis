@@ -6,7 +6,7 @@ OpenGenesis lets you warm or cool your cabin before you get in, save favorite co
 
 ## Which climate controls appear for your vehicle
 
-OpenGenesis reads your vehicle's enrollment capabilities from Genesis Connected Services and only enables controls your car reports as supported:
+Your connected service and saved equipment determine which controls appear. If a row is missing, review **My Garage → Edit vehicle → Features & equipment**. Front and rear heating are separate choices. Setting a feature to **Equipped** cannot grant an unsupported command.
 
 - **Cabin temperature (`62°F–82°F` / `16.5°C–28°C`):** Available on all climate-capable vehicles.
 - **Front** (front windshield defrost): Available on all climate-capable vehicles.
@@ -20,8 +20,7 @@ OpenGenesis reads your vehicle's enrollment capabilities from Genesis Connected 
 
 ## Configuring and starting Cabin Climate
 
-![Save a temperature and run time for each preset.](../media/0.8.1/climate.jpg)
-*Save a temperature and run time for each preset. Sample data.*
+
 
 ### Quick temperature change from Home
 
@@ -39,9 +38,8 @@ On **Home**, use the **−** and **+** buttons in the temperature strip to step 
 4. Choose your runtime using the segmented bar:
    - **10 min** — Standard single remote climate run.
    - **20 min · Extended** — Runs 10 minutes, then automatically sends a continuation request for 10 more minutes *(requires a saved login via **Use Biometrics**)*.
-5. *(Supported Gen 3+ EVs and capable gas models only)* Tap seats in the top-down cabin diagram to set seat heating levels.
-6. Tap **Start · [Temp]** (or **Start · [Temp] · 20m**).
-7. Review the summary in the **Start climate** popup and tap **Confirm**.
+5. Tap supported seats to choose a heating level.
+6. For an immediate start, leave **Start delay** at **Now**. Tap **Start** and confirm when prompted. For a later start, use the instructions below.
 
 **How to tell it worked:** The **Start** button shows **`Starting…`** with a moving perimeter border while confirming. Once the vehicle confirms, the fan icon spins (when motion is Smooth), **Home** shows **`Climate [Temp] · 9m 59s`** with a depleting Champagne underline bar, and the cabin begins conditioning.
 
@@ -51,7 +49,23 @@ On **Home**, use the **−** and **+** buttons in the temperature strip to step 
 - **Diagnostic card (rejected):** Check that all doors, hood, and tailgate are closed, the vehicle is in Park with ignition off, and (for EVs) battery charge is not critically low.
 - **`Start climate unconfirmed. Sync live to verify.`** — The confirmation timed out. Run **Live sync** on **Home** to see whether climate actually started before retrying.
 
+
+### Start climate later
+
+Before arming a timer, make sure the vehicle can run safely at the scheduled time. Never schedule an engine start in an enclosed garage. Use a saved secure login and keep the phone online.
+
+![The start delay gauge with 20 minutes selected](../media/0.9.0/quick-delay.png)
+*Cabin Climate with a 20-minute delay. Sample data.*
+
+1. Open **Cabin Climate** and set temperature, runtime and comfort options.
+2. Tap or drag the diamond on **Start delay** to **10**, **15**, **20**, **30**, **45** or **60** minutes. Return to **Now** to clear an unarmed selection.
+3. Tap **Start in 20m** for a 20-minute delay. The button reflects your choice. The app saves a copy of these climate settings for this timer.
+4. Look for **Timer armed** and the remaining wait. To change the delay or settings, tap **Cancel timer** and arm a replacement. If the vehicle has already started, use **Stop**.
+
+For example, at 7:00 a 20-minute delay requests a start around 7:20. A 10-minute runtime then runs until about 7:30 if the service confirms promptly. Check vehicle status before relying on the cabin temperature.
+
 ---
+
 
 ## Stopping Cabin Climate
 
@@ -108,8 +122,7 @@ OpenGenesis includes three starter presets (automatically adjusted to your vehic
 - **Cool-Down** — `62°F`, 10 min.
 - **Defrost** — `78°F`, 10 min, Front defrost, Rear & Mirrors, Wheel.
 
-![Choose the temperature, run time and defrost options.](../media/0.8.1/presets.jpg)
-*Choose the temperature, run time and defrost options. Sample data.*
+
 
 ### Create a new preset
 
@@ -124,12 +137,12 @@ You can create a preset in two ways:
 
 1. Enter a name under **PRESET NAME** (up to 24 characters).
 2. Set the target temperature using **−** / **+** or the temperature ruler.
-3. Under **START DELAY**, choose when tapping this preset should start climate:
-   - **Now** — Starts climate immediately when tapped.
-   - **15m**, **30m**, **45m**, or **60m** — Arms a one-time countdown timer instead of starting right away *(requires a saved login via **Use Biometrics**)*.
-   - Once a delay above `Now` is selected, use **Fine-tune delay** **−** / **+** to adjust in 5-minute steps from **5m** up to **120m**.
-4. Toggle **Front**, **Rear & Mirrors**, **Wheel**, runtime (**10 min** or **20 min · Extended**), and supported seats.
-5. Tap **Save Preset**.
+3. Choose comfort options and a runtime. Scroll to **Start delay** just above **Save Preset**.
+4. Drag the diamond from **Now** to any five-minute step up to **120m**. Read the exact delay beside the heading. With a screen reader, use its slider adjustment gesture.
+5. Tap **Save Preset**. Saving does not arm a timer. Run the preset when you want the countdown to begin.
+
+![Preset editor showing the delay gauge](../media/0.9.0/preset-delay.png)
+*The preset is set to wait one hour before requesting climate. Sample data.*
 
 > **Important distinction — Start Delay vs. Runtime:** A preset with a **20m** start delay (`In 20m` with a clock icon) waits 20 minutes before **starting** the cabin climate. It does **not** mean the cabin will run for 20 minutes. Runtime (`10 min` vs `20 min · Extended`) is controlled separately.
 

@@ -22,7 +22,7 @@ Before setting up schedules, guards, or widgets, verify these requirements:
 
 ## Setting up Pre-Warm timers and weekly schedules
 
-**Pre-Warm** settings belong to the currently active vehicle. Check the vehicle name at the top-left of **Home** before adding a timer or schedule.
+Check the active vehicle on **Home** before opening **Pre-Warm**. Use [Cabin Climate](04-climate.md#start-climate-later) for a one-time start with the current comfort settings, a [delayed preset](04-climate.md#creating-editing-and-pinning-presets) for a reusable wait, or a schedule for specific days and times. Check for an existing timer before arming another for the same car.
 
 ![Choose a time and the days you want the schedule to run.](../media/0.8.1/schedule.jpg)
 *Choose a time and the days you want the schedule to run. Sample data.*
@@ -144,7 +144,7 @@ OpenGenesis provides three dark-surface Android home-screen widgets:
 
 ### Changing a widget's vehicle assignment later
 
-- **In OpenGenesis:** Go to **Settings → Manage Garage**, tap a vehicle, and tap **Pin widget #[N] to this vehicle** — or on the main **Manage garage** list, tap **Widget #[N] · Follow active vehicle**.
+- From **Home**, tap the vehicle name. Open **… → Assign widgets** on the desired car, choose the widget and select **Pin here** or **Follow active vehicle**.
 - **From your Android launcher:** Long-press the widget and tap its reconfigure / edit icon (on launchers that support reconfigurable widgets).
 
 ### Which preset does the widget Climate / Warm-up button use?

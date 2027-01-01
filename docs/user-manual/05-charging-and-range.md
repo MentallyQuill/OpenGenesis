@@ -46,7 +46,7 @@ Electric vehicles store **two separate charge targets**:
 - **AC LIMIT (upper half):** Used for home wall connectors, Level 1, and Level 2 public AC chargers.
 - **DC LIMIT (lower half):** Used for high-speed public DC fast chargers.
 
-Genesis accepts limits from **50% to 100% in 10% steps** (`50%`, `60%`, `70%`, `80%`, `90%`, `100%`). Both limits are saved directly on your vehicle and **persist** until you change them again (either in OpenGenesis, in the official Genesis app, or in **Settings in the car**).
+Genesis accepts limits from **50% to 100% in 10% steps** (`50%`, `60%`, `70%`, `80%`, `90%`, `100%`). Both limits are saved directly on your vehicle and **persist** until you change them again (either in OpenGenesis, in the official vehicle service app, or in **Settings in the car**).
 
 **Starting screen:** **Charging** (**Home** → tap range/battery bar).
 

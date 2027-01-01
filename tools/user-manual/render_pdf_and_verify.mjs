@@ -3,8 +3,8 @@
  * using Node.js 24 built-in WebSocket and fetch (zero external npm dependencies).
  *
  * Produces:
- *   - .tools/user-manual/dist/OpenGenesis-User-Manual-0.8.1.pdf (bookmarked, linked, page numbers)
- *   - .tools/user-manual/dist/OpenGenesis-Quick-Start-0.8.1.pdf (2-page standalone quick start)
+ *   - .tools/user-manual/dist/OpenGenesis-User-Manual-0.9.0.pdf (bookmarked, linked, page numbers)
+ *   - .tools/user-manual/dist/OpenGenesis-Quick-Start-0.9.0.pdf (2-page standalone quick start)
  *
  * Verifies:
  *   - Offline HTML edition at phone width (390x844) & desktop width (1280x800)
@@ -178,14 +178,14 @@ async function main() {
     console.error("[2/5] Rendering Full User Manual PDF...");
     const fullUrl = pathToFileURL(path.join(BUILD_DIR, "manual-print.html")).href;
     await navigate(cdp, fullUrl);
-    const fullPdfPath = path.join(DIST_DIR, "OpenGenesis-User-Manual-0.8.1.pdf");
+    const fullPdfPath = path.join(DIST_DIR, "OpenGenesis-User-Manual-0.9.0.pdf");
     await printToPdfFile(cdp, {
       printBackground: true,
       preferCSSPageSize: true,
       generateDocumentOutline: true,
       generateTaggedPDF: true,
       displayHeaderFooter: true,
-      headerTemplate: `<div style="width:100%;font-family:system-ui,sans-serif;font-size:7.5pt;color:#6E747E;padding:0 0.68in;display:flex;justify-content:space-between;"><span>OpenGenesis User Manual · v0.8.1 (Build 15)</span><span>Android</span></div>`,
+      headerTemplate: `<div style="width:100%;font-family:system-ui,sans-serif;font-size:7.5pt;color:#6E747E;padding:0 0.68in;display:flex;justify-content:space-between;"><span>OpenGenesis User Manual · v0.9.0 (Alpha 2 · Build 19)</span><span>Android</span></div>`,
       footerTemplate: `<div style="width:100%;font-family:system-ui,sans-serif;font-size:7.5pt;color:#6E747E;padding:0 0.68in;display:flex;justify-content:space-between;"><span>Independent Open-Source Guide (AGPL-3.0-only)</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
     }, fullPdfPath);
 
@@ -193,7 +193,7 @@ async function main() {
     console.error("[3/5] Rendering Quick Start PDF...");
     const qsUrl = pathToFileURL(path.join(BUILD_DIR, "quick-start-print.html")).href;
     await navigate(cdp, qsUrl);
-    const qsPdfPath = path.join(DIST_DIR, "OpenGenesis-Quick-Start-0.8.1.pdf");
+    const qsPdfPath = path.join(DIST_DIR, "OpenGenesis-Quick-Start-0.9.0.pdf");
     await printToPdfFile(cdp, {
       printBackground: true,
       preferCSSPageSize: true,

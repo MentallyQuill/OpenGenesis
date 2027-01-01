@@ -1,17 +1,15 @@
 # Chapter 2: First Sign-In
 
-This chapter walks you through signing in to your US Genesis Connected Services account, understanding the difference between **Save Login** and **Use Biometrics**, choosing optional Android permissions, selecting your vehicle, and completing your first refresh.
+Use the account that owns or shares the vehicle. You can connect multiple accounts and give each one a nickname.
 
 ---
 
 ## Before you sign in
 
-> **Security check:** Only enter your Genesis email, password, and 4-digit service PIN inside the verified **Open Genesis** app on a phone you own and control. Never share screenshots of your real account, VIN, or location online.
+Enter credentials only in the verified Android app. Keep passwords, PINs and verification codes private.
 
-Make sure you have:
-
-- The **Email** and **Password** you use for your US Genesis Owners / Genesis Connected Services account.
-- Your **4-digit PIN** for Genesis Connected Services remote commands.
+- Use the email and password for the selected US service.
+- For Genesis or Hyundai, have your four-digit service PIN ready.
 - A working mobile data or Wi-Fi connection.
 - *(Recommended, Android 11+)* A screen lock and strong biometric (fingerprint or Class 3 face unlock) set up in **Phone settings → Security & privacy → Device unlock**.
 
@@ -19,12 +17,12 @@ Make sure you have:
 
 ## Save Login versus Use Biometrics
 
-On the **Sign in** screen, you will see up to two checkboxes below the **4-digit PIN** field. They do very different things:
+On the **Sign in** screen, you will see up to two checkboxes below the login fields. They do very different things:
 
 | Checkbox | Default | What it actually saves | Features unlocked |
 | --- | --- | --- | --- |
-| **Save Login** | Checked | Saves **only your email address** so it is pre-filled next time. Does **not** save your password or PIN. | Faster email typing only. You must re-enter password and PIN every time you reopen or switch away from the app. |
-| **Use Biometrics** *(Android 11+ with screen lock only)* | Unchecked | Saves your **email, password, and 4-digit PIN encrypted in Android Keystore** on your phone. | Biometric/device-lock sign-in on return, **Pre-Warm** timers and weekly schedules, delayed presets, **+10m** / **20 min · Extended** climate, **Trip Boost · 100%**, **Walk-Away** & **Evening Plug-In** guards, and **home-screen widget commands**. |
+| **Save Login** | Checked | Saves **only your email address** so it is pre-filled next time. Does **not** save your password or PIN. | Faster email typing only. You must re-enter password and any required PIN every time you reopen or switch away from the app. |
+| **Use Biometrics** *(Android 11+ with screen lock only)* | Unchecked | Saves your **email, password and any required PIN encrypted in Android Keystore** on your phone. | Biometric/device-lock sign-in on return, **Pre-Warm** timers and weekly schedules, delayed presets, **+10m** / **20 min · Extended** climate, **Trip Boost · 100%**, **Walk-Away** & **Evening Plug-In** guards, and **home-screen widget commands**. |
 
 > **Important:** Leaving **Save Login** checked by itself does **not** save your full login or enable schedules, Trip Boost, climate extensions, or widgets. If you want those features and understand that enabled automation can run while your phone is locked, you must check **Use Biometrics**.
 
@@ -37,52 +35,37 @@ On the **Sign in** screen, you will see up to two checkboxes below the **4-digit
 
 ---
 
-## Sign in with your Genesis account
+## Sign in with your connected service
 
-**Starting screen:** The **Sign in** screen right after first launch.
+1. Choose **Genesis Connected Services**, **Hyundai Bluelink** or **Kia Connect**. To add an account from Home, tap the vehicle name, then **Accounts & Services**. Choose the service under **Connect a US account**.
+2. Enter **Email** and **Password**. Enter your **4-digit PIN** if the field appears.
+3. Choose **Save Login** for email convenience. Use **Use Biometrics** on a compatible phone if you want encrypted access for timers, schedules or widgets.
+4. Tap **Sign in**. If **Verify Kia Connect** opens, choose a delivery method and enter the one-time code. If verification fails, check the account in the manufacturer's app before retrying.
 
-![Use your account to sign in. App lock uses your phone’s security.](../media/0.8.1/login.jpg)
-*Use your account to sign in. App lock uses your phone’s security. Sample data.*
+Look for your enrolled vehicles in **My Garage**. A previously selected vehicle may open directly.
 
-1. Tap the **Email** field and enter your US Genesis Connected Services email address.
-2. Tap the **Password** field and enter your account password.
-3. Tap the **4-digit PIN** field and enter your 4-digit Genesis remote-services PIN.
-4. Check your sign-in options:
-   - Leave **Save Login** checked if you want your email pre-filled next time.
-   - Check **Use Biometrics** *(Android 11+ with a secure screen lock)* if you want encrypted saved access for biometric unlock, schedules, extensions, Trip Boost, guards, and widgets.
-5. Wait for the **Sign in** button to turn Champagne (it stays disabled until Email, Password, and all 4 PIN digits are filled), then tap **Sign in**.
-6. Wait while the screen shows **Signing in…**. You can tap **Cancel** if you need to stop before it finishes.
-
-**How to tell it worked:** Either the **Home** screen opens directly for your vehicle, or the **Select vehicle** screen lists your enrolled Genesis vehicles.
-
-**If sign-in did not work:** OpenGenesis stops immediately on error and displays **Connection stopped** with a plain explanation and a **Return** button. **Do not retry repeatedly** if you see an authentication or PIN refusal — repeated failed attempts can lock your Genesis account.
+**If sign-in did not work:** OpenGenesis stops immediately on error and displays **Connection stopped** with a plain explanation and a **Return** button. **Do not retry repeatedly** if you see an authentication or PIN refusal — repeated failed attempts can lock your service account.
 
 | Message on **Connection stopped** | What it means | What to do |
 | --- | --- | --- |
 | `Check the email format.` | The email address is missing `@` or has an invalid character (checked locally before contacting Genesis). | Tap **Return** and fix the email spelling. |
 | `Incomplete credentials.` | Password is empty or PIN is not 4 digits. | Tap **Return** and re-enter both fields. |
 | `Network unavailable. No automatic retry.` | Your phone could not reach the internet or the request timed out. | Check Wi-Fi or mobile signal, tap **Return**, and try once when connected. |
-| `Access refused. Do not retry.` or `Account verification stopped. Do not retry.` | Genesis refused your email, password, or PIN, or your PIN is locked. | **Stop trying in OpenGenesis.** Verify your login and PIN in the official Genesis app or website first. |
-| `Rate limited. Stop testing.` | Genesis temporarily limited requests from your account. | Wait several minutes before trying again. |
-| `No active vehicles found.` | Your account signed in, but Genesis returned no active enrolled vehicles. | Check your enrollment status in your US Genesis Connected Services account. |
+| `Access refused. Do not retry.` or `Account verification stopped. Do not retry.` | The service refused your email, password, or PIN, or your PIN is locked. | **Stop trying in OpenGenesis.** Verify your login and PIN in the official vehicle service app or website first. |
+| `Rate limited. Stop testing.` | The service temporarily limited requests from your account. | Wait several minutes before trying again. |
+| `No active vehicles found.` | Your account signed in, but the service returned no active enrolled vehicles. | Check your enrollment status in your connected service account. |
 
 ---
 
 ## Choosing your vehicle
 
-If your account has more than one enrolled vehicle — or if **Auto-select vehicle** is turned off in **App settings** — OpenGenesis shows the **Select vehicle** screen.
+Compare the last four digits of the vehicle identification number (VIN) against the car or its registration. Use the account name and mileage to distinguish entries. Do not guess based on the order of the list.
 
-![Choose a vehicle or refresh the list from your account.](../media/0.8.1/selection.jpg)
-*Choose a vehicle or refresh the list from your account. Sample data.*
+1. Under **Awaiting setup**, tap **Configure** for the matching VIN.
+2. Choose the make, model, year and powertrain. Review equipment and appearance, then tap **Save vehicle**. See [Set up a vehicle](08-garage-and-personalization.md#set-up-a-vehicle).
+3. Open the saved vehicle and check the name before refreshing or sending a command.
 
-1. Review the vehicle names listed on **Select vehicle**.
-2. Tap the vehicle you want to open.
-3. Wait while the screen displays **Reading vehicle…**.
-
-OpenGenesis automatically reads your vehicle's **cached** status from Genesis (this does not wake your car's 12V battery) and loads the capabilities reported by your enrollment.
-
-> **Tip:** Once you are on **Home**, you can set your primary vehicle as the default under **Settings → Manage Garage → [Your vehicle] → Use as default vehicle** so future sign-ins open it automatically while **Auto-select vehicle** is on.
-
+**Skip for now** leaves the VIN available for later. Choose **Open vehicle** if offered. To find a missing vehicle, use **Refresh enrolled vehicles** or **Accounts & Services → Refresh / reconnect**.
 ---
 
 ## Understanding Android permissions

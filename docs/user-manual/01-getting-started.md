@@ -6,7 +6,7 @@ Welcome to the **OpenGenesis User Manual**. This chapter explains what OpenGenes
 
 ## What OpenGenesis does
 
-OpenGenesis is a free, open-source Android app for Genesis drivers in the United States. It lets you check your car's status and send remote commands directly from your phone.
+OpenGenesis lets you check a vehicle and send supported commands from an Android phone. It connects to US Genesis Connected Services, Hyundai Bluelink or Kia Connect. Hyundai and Kia access is experimental.
 
 With OpenGenesis, you can:
 
@@ -21,13 +21,13 @@ With OpenGenesis, you can:
 
 OpenGenesis is an **independent open-source project**. It is not made, endorsed, or supported by Genesis Motor America or Hyundai Motor Group.
 
-Your phone connects directly to **US Genesis Connected Services**. OpenGenesis does not route your password, PIN, or vehicle status through an OpenGenesis login server.
+Your phone contacts the connected service for the account you choose. OpenGenesis has no separate login server.
 
 ### Connected app versus offline demo
 
 OpenGenesis has two separate Android builds:
 
-- **Connected app (`org.opengenesis.owner`)** — Covered by this manual. Appears on your phone as **Open Genesis** and connects to your real US Genesis Connected Services account.
+- **Connected app** (`org.opengenesis.owner`) appears as **Open Genesis**. This manual covers that app.
 - **Offline demo (`org.opengenesis.app`)** — A separate practice build with two simulated vehicles (`Silver` and `Black`) and no internet permission. Signing in to the offline demo cannot connect to a real car.
 
 ---
@@ -36,16 +36,15 @@ OpenGenesis has two separate Android builds:
 
 ### Account and region
 
-- A **US Genesis Connected Services** account (email, password, and 4-digit service PIN).
-- At least one enrolled Genesis vehicle with an active remote-services subscription.
+- A US account with an enrolled vehicle and active remote services. Use **Genesis Connected Services**, **Hyundai Bluelink** or **Kia Connect**.
+- Have your email and password ready. Genesis and Hyundai also ask for a four-digit service PIN. Kia may send a one-time verification code.
 - **Region:** Only **United States** accounts are supported. Accounts in Canada, Europe, Korea, or other regions are untested and unsupported.
 
 ### Supported vehicles
 
-OpenGenesis recognizes enrollment data for US **G70**, **G80**, **Electrified G80**, **G90**, **GV60**, **GV70**, **Electrified GV70**, **GV80**, and **GV80 Coupe** models. However, recognizing a model does **not** prove every feature works on that trim or model year.
+Check that you can see your vehicle in the manufacturer's app. A model in the artwork catalog does not guarantee remote access. Your account, subscription and vehicle determine which commands can run. The equipment you select in **My Garage** can hide controls you do not use.
 
-- **Verified by owner testing:** A US **2025 Electrified GV70** verified sign-in, vehicle reports, door lock and unlock, and remote cabin climate start and stop. Remote heated seats were rejected by Genesis on that vehicle.
-- **Other models and model years:** Untested and unverified. Your car's enrollment metadata and Genesis Connected Services determine which controls appear and succeed.
+If you only want to see the interface, choose **Explore vehicles** in the account area. Preview vehicles cannot send commands.
 - **Older 2017–2019 vehicles:** Some models lost connected services after the US 3G cellular shutdown and cannot be controlled remotely.
 
 ### Android phone requirements
@@ -56,7 +55,7 @@ OpenGenesis recognizes enrollment data for US **G70**, **G80**, **Electrified G8
 | Phone processor | **64-bit** (`ARM64` or `x86_64`) | Modern 64-bit Android phone |
 | Screen lock | Any | PIN, pattern, or password + **strong biometrics** (fingerprint or Class 3 face unlock) |
 
-> **Important limitations on Android 8, 9, and 10:** On phones running Android 10 or older — or on any phone without a secure screen lock — you must type your password and PIN every time you open the app. Remote door **Unlock**, **Location**, **Surround View**, **Pre-Warm** schedules, delayed presets, climate **+10m** extensions, **Trip Boost**, background reminders, and home-screen **widget commands** require **Android 11 or newer** with a secure screen lock (and **strong biometrics** for door unlock and widget commands).
+> **Important limitations on Android 8, 9, and 10:** On phones running Android 10 or older — or on any phone without a secure screen lock — you must type your password and any required PIN every time you open the app. Remote door **Unlock**, **Location**, **Surround View**, **Pre-Warm** schedules, delayed presets, climate **+10m** extensions, **Trip Boost**, background reminders, and home-screen **widget commands** require **Android 11 or newer** with a secure screen lock (and **strong biometrics** for door unlock and widget commands).
 
 ---
 
@@ -64,19 +63,17 @@ OpenGenesis recognizes enrollment data for US **G70**, **G80**, **Electrified G8
 
 An **APK** (Android Package) is an installer file for Android apps distributed outside the Google Play Store.
 
-[Download OpenGenesis 0.8.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.1). The SHA-256 for the published APK is
-
-`d0dfbbbd6ebcf280df35ba65886e3798882db49f719044b30e2e7c224ce65939`
+[Open the 0.9.0 Alpha 2 release](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2). This testing version installs over a compatible signed copy. Returning to an older version normally requires uninstalling and erases local data. Download the matching `.sha256` file along with the APK.
 
 **Starting point:** A computer or phone with a web browser.
 
 1. Open the official **OpenGenesis Releases** page at `https://github.com/MentallyQuill/OpenGenesis/releases`.
-2. Open the **v0.8.1** release and read the compatibility and upgrade notes.
-3. Download the connected APK asset (for example, `OpenGenesis-0.8.1.apk`). Do **not** download a GitHub "Source code" ZIP or TAR file — source archives are not installers.
+2. Open the **v0.9.0-alpha.2** release and read the compatibility and upgrade notes.
+3. Download the connected APK asset (for example, `OpenGenesis-0.9.0-alpha.2.apk`). Do **not** download a GitHub "Source code" ZIP or TAR file — source archives are not installers.
 4. Check the file's **SHA-256 checksum** (a unique digital fingerprint that confirms the file was not corrupted or altered) against the SHA-256 listed on the release page:
-   - **Windows (PowerShell):** run `Get-FileHash -Algorithm SHA256 .\OpenGenesis-0.8.1.apk`
-   - **macOS (Terminal):** run `shasum -a 256 OpenGenesis-0.8.1.apk`
-   - **Linux (Terminal):** run `sha256sum OpenGenesis-0.8.1.apk`
+   - **Windows (PowerShell):** run `Get-FileHash -Algorithm SHA256 .\OpenGenesis-0.9.0-alpha.2.apk`
+   - **macOS (Terminal):** run `shasum -a 256 OpenGenesis-0.9.0-alpha.2.apk`
+   - **Linux (Terminal):** run `sha256sum OpenGenesis-0.9.0-alpha.2.apk`
 5. Confirm every character of the SHA-256 matches the published release record. If even one character differs, delete the file and do not install it.
 
 **How to tell it worked:** Your downloaded file's SHA-256 matches the official release checksum exactly.
@@ -89,7 +86,7 @@ An **APK** (Android Package) is an installer file for Android apps distributed o
 
 > **Security reminder:** Keep Google Play Protect / Android security scanning enabled. Never turn off device protections permanently. Only allow installation from your file manager for this one install, then turn that permission back off.
 
-**Starting point:** The verified `OpenGenesis-0.8.1.apk` file is saved in your phone's **Downloads** folder (transferred by USB from your computer or downloaded directly).
+**Starting point:** The verified `OpenGenesis-0.9.0-alpha.2.apk` file is saved in your phone's **Downloads** folder (transferred by USB from your computer or downloaded directly).
 
 1. Open your phone's **Files** app (or **My Files** on Samsung devices).
 2. Open the **Downloads** folder and tap the verified **OpenGenesis** APK file.
@@ -111,9 +108,9 @@ An **APK** (Android Package) is an installer file for Android apps distributed o
 
 ## Upgrading from an earlier version
 
-Android only lets a new APK update an existing app in place if both builds were signed with the **same signing key** and the new build has a higher build number (`0.8.1` is build `15`).
+Android only lets a new APK update an existing app in place if both builds were signed with the **same signing key** and the new build has a higher build number (`0.9.0-alpha.2` is build `15`).
 
-- **Upgrading from official OpenGenesis 0.8.0:** Uses the permanent production signing key. Install the verified `0.8.1` APK over `0.8.0` without uninstalling the existing app. After updating, open the app, unlock it, and check that your schedules and widgets are still active.
+- **Official 0.8.1 or 0.9.0 Alpha 1** uses the same signing key. Install the newer APK over your existing copy to retain local data. Review vehicle profiles and schedules afterward.
 - **Upgrading from an earlier debug or preview build (0.7.3-owner or older) or a self-built APK:** These use a different signing key and **cannot** update in place. You must uninstall the old build first.
 
 > **Warning — Uninstalling erases all local app data:** Uninstalling deletes saved logins, garage nicknames and paint choices, climate presets, schedules, efficiency history, and widget links on this phone. It cannot cancel a command already sent to your car, and it stops scheduled automatic reverts (such as Trip Boost).
@@ -125,7 +122,7 @@ Before uninstalling an old build:
 3. Write down any custom climate presets and weekly schedule times you want to recreate (never write down passwords or PINs).
 4. Disable any active schedules.
 5. Open **Settings** inside OpenGenesis and tap **Sign out**, then confirm **Sign out of all vehicles?**.
-6. Uninstall the old app from Android, install the verified `0.8.1` APK, sign in again, and recreate your presets, schedules, and widgets.
+6. Uninstall the old app from Android, install the verified `0.9.0-alpha.2` APK, sign in again, and recreate your presets, schedules, and widgets.
 
 ---
 
@@ -134,10 +131,8 @@ Before uninstalling an old build:
 **Starting point:** Your Android home screen or app drawer.
 
 1. Tap **Open Genesis** in your app drawer.
-2. Wait a few seconds while the splash screen loads the on-device connection engine. You will see the **OpenGenesis** wordmark, a GV70 silhouette, a short progress bar, and the version label **`v0.8.1`** at the bottom.
-3. Once startup checks finish, the **Sign in** screen appears automatically.
-
-**How to tell it worked:** The app advances smoothly to the **Sign in** screen showing **Email**, **Password**, and **4-digit PIN** fields.
+2. Wait for startup to finish. Choose your connected service if prompted.
+3. Check the service name before entering your credentials. If you already saved access, you may see an unlock prompt or **My Garage** instead.
 
 **If you see "Client unavailable.":** The on-device connection module failed its startup self-check (for example, an incompatible processor or a damaged installation). Uninstall the app, verify your phone is 64-bit Android 8.0+, re-verify the APK checksum, and reinstall.
 

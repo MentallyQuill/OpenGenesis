@@ -1,6 +1,6 @@
 # Building the OpenGenesis User Manual
 
-Edit the numbered Markdown chapters and the task index in [the guide](../guide.md). The illustrations come from [the 0.8.1 gallery](../gallery.md). They show sample data. A screenshot of a control does not establish vehicle support.
+Edit the numbered Markdown chapters and the task index in [the guide](../guide.md). The 0.9.0 edition uses [garage and climate screens](../media/0.9.0) and earlier illustrations of shared controls from [the 0.8.1 gallery](../gallery.md). They show sample data. A screenshot of a control does not establish vehicle support.
 
 Run the following from the repository root on Windows with Python 3.11+, Node.js 22+ and Edge or Chrome installed. Set `OPENGENESIS_BROWSER` to the browser executable if it is installed elsewhere.
 

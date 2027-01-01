@@ -82,7 +82,7 @@ OpenGenesis protects your car's coordinates behind **device authentication** (fi
 
 ### Flash Lights and Horn & Lights from Vehicle Status
 
-Directly beneath the **Surround View** row in **Vehicle Status**, you always have quick access to **Flash Lights** (flashes silently immediately) and **Horn & Lights** (asks **`Sound horn & flash lights?`** → **Honk & Flash**) to help spot your car in a crowded lot — even if you did not pin them to **Home Controls**.
+On supported vehicles, **Vehicle Status** includes **Flash Lights** (flashes silently immediately) and **Horn & Lights** (asks **`Sound horn & flash lights?`** → **Honk & Flash**) to help spot your car in a crowded lot — even if you did not pin them to **Home Controls**.
 
 ---
 
@@ -90,7 +90,7 @@ Directly beneath the **Surround View** row in **Vehicle Status**, you always hav
 
 Where your Genesis is equipped with Surround View Monitor (SVM) and enrolled for remote camera capture, **Surround View** lets you request a fresh 360° exterior still image or view the last cached snapshot stored by Genesis.
 
-> **Availability & verification notice:** Surround View availability varies by model, trim, and Genesis Connected Services plan, and remains **unverified on a live vehicle** as of 0.8.1.
+> **Availability & verification notice:** Surround View availability varies by model, trim, and Genesis Connected Services plan, and remains **unverified on a live vehicle** as of 0.9.0-alpha.2.
 
 > **Privacy notice:** Camera images stay **in memory (RAM) only** and are automatically wiped when you leave the app or sign out. OpenGenesis never saves camera photos to your phone unless you explicitly tap **Save**. Keep people, license plates, driveways, and identifiable surroundings out of screenshots and public bug reports.
 

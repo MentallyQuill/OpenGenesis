@@ -8,63 +8,43 @@ OpenGenesis works smoothly with one vehicle or a multi-vehicle garage. This chap
 
 | Scope | Settings included |
 | --- | --- |
-| **Per vehicle** *(follows each individual car)* | Nickname, Genesis model silhouette & paint (or custom photo), **Home Controls** button row, **Climate Presets** and 4 pinned Home preset slots, **Pre-Warm** timers and weekly schedules, **Notifications & Guards** (Walk-Away, Bluetooth device, Evening Plug-In, 12V, TPMS, fluids/fob, widget confirmations), **Efficiency** history and usable battery / fuel tank capacity, and **Trip Boost** state. |
-| **App-wide** *(applies to every vehicle on your phone)* | **Appearance** (accent color, background, rim highlight, button fill, corner geometry), **Screen transitions** (`Smooth` / `Reduced` / `Off`), **Units & Region** (and updates all widgets), and **Auto-select vehicle**. |
+| **Per vehicle** *(follows each individual car)* | Nickname, vehicle identity, equipment & paint (or custom photo), **Home Controls** button row, **Climate Presets** and 4 pinned Home preset slots, **Pre-Warm** timers and weekly schedules, **Notifications & Guards** (Walk-Away, Bluetooth device, Evening Plug-In, 12V, TPMS, fluids/fob, widget confirmations), **Efficiency** history and usable battery / fuel tank capacity, and **Trip Boost** state. |
+| **App-wide** *(applies to every vehicle on your phone)* | **Appearance** (accent color, background, rim highlight, button fill, corner geometry), **Screen transitions** (`Smooth` / `Reduced` / `Off`), **Units & Region** (and updates all widgets), **Auto-select vehicle** and **Update notifications**. |
 
 ---
 
 ## Switching and managing vehicles in Garage
 
-![Set a nickname and choose a model and paint color for the illustration.](../media/0.8.1/garage.jpg)
-*Set a nickname and choose a model and paint color for the illustration. Sample data.*
+Tap the vehicle name at the top of **Home** to open **My Garage**. Check the account and last four VIN digits before switching cars. Select a configured vehicle under **My vehicles** to open it.
 
-### Check which vehicle is active and switch cars
+![Two configured vehicles and two VINs awaiting setup](../media/0.9.0/garage.png)
+*The lower entries still need a profile. The mileage and account help identify each one. Sample data.*
 
-Always check the vehicle name in the **top-left corner of Home** before sending a command.
+### Set up a vehicle
 
-**Starting screen:** **Home**.
+1. Find the VIN under **Awaiting setup** and choose **Configure**. If it is missing, tap **Refresh enrolled vehicles**. To connect another account, open **Accounts & Services**.
+2. In **Vehicle identity**, choose **Genesis**, **Hyundai** or **Kia**, then the model and model year. Use the vehicle's model year, which can differ from the registration year. When the catalog distinguishes generations, that year selects the matching body style.
+3. Check **Powertrain**. One available choice is filled in for you. If you see a list, choose the type listed on the vehicle paperwork. A hybrid and a plug-in hybrid are separate choices. If the model is missing, choose **Custom model**, enter its name and select the year and powertrain.
+4. Tap **Continue**. In **Features & equipment**, mark each feature **Equipped** or **Unequipped**. Choose automatic climate before setting seat heating, heated steering wheel or rear defrost. Electric and plug-in profiles can show remote charging and charge limits. Camera and location choices depend on the service.
+5. Tap **Continue** to open **Appearance**. Choose a paint swatch or **Custom**. You can add a nickname and use **Choose vehicle photo**. To remove the photo, select **Use vehicle artwork**.
+6. Tap **Save vehicle**. Find the vehicle under **My vehicles** and open it. Verify its identity and controls before sending a command.
 
-1. Tap your vehicle name and chevron (`⌄`) at the top-left to open the **MY GARAGE** dropdown.
-2. Each car shows its thumbnail, nickname, odometer (if reported), and last saved summary (range, `%`, and `Charging` / `Climate` / `Locked` / `Unlocked`). A checkmark (`✓`) marks your currently active car.
-3. Tap another vehicle in the list to switch to it.
-4. Wait while OpenGenesis shows **`Opening [Vehicle]…`**.
+If the powertrain conflicts with the connected service, check the VIN, year and powertrain again. Refresh the account if necessary. Do not choose a different powertrain just to enable a control.
 
-**How to tell it worked:** The **Home** header updates to the new vehicle's name, silhouette, range, and per-vehicle presets and controls.
+### Edit, reorder or hide a vehicle
 
-**If switching fails while offline:** If you have already opened that vehicle during this session, OpenGenesis can show its saved snapshot with the notice **`Offline · Showing saved report.`**. Otherwise, it keeps your previous vehicle active (`Could not switch. Previous vehicle retained.`).
+Open the vehicle's **…** menu in **My Garage**.
 
-### Add another vehicle or connect a second Genesis account
+- **Edit vehicle** opens a summary. Choose a section, make your edits, tap **Done**, then **Save vehicle**. Check the powertrain and paint again if you change the year. **Cancel** discards unsaved edits.
+- **Set as default** selects a preferred car for **Auto-select vehicle**. Drag the handle to change the list order. Screen reader users can choose **Move up** or **Move down**.
+- **Assign widgets** lets you pin an existing widget here or have it follow the active vehicle.
+- **Hide from Garage** removes an inactive vehicle from the visible list. Switch cars first if needed. Hiding keeps schedules and widget links active. To restore the entry, open **Hidden vehicles** and tap **Show** beside the VIN.
 
-1. Open **MY GARAGE** (tap top-left on **Home**) and tap **＋ Add Vehicle** (or go to **Settings → Manage Garage → ＋ Add vehicle**).
-2. Choose one of the options:
-   - **＋ Restore [Vehicle]:** Re-adds a vehicle you previously removed from Garage.
-   - **Refresh enrolled vehicles:** Re-checks Genesis Connected Services for newly enrolled vehicles on the current account.
-   - **Connect another account:** Returns to **Sign in** while linking the new account into the same Garage group (check **Use Biometrics** when signing in so both accounts stay available for quick switching).
+### Manage accounts
 
-### Customize nickname, model silhouette, paint, order, and default vehicle
+Open **Accounts & Services** to give an account a recognizable nickname or choose **Refresh / reconnect**. If the same VIN is shared by two accounts, schedules stay with the original account.
 
-**Starting screen:** **Settings → Manage Garage** (or **MY GARAGE → Manage**).
-
-1. Tap the vehicle you want to edit.
-2. Review its **ODOMETER** card and **VIN** card (masked by default; tap **Show** / **Hide** to reveal only the last 4 characters for identification).
-3. **Nickname:** Type a custom name (up to 32 characters) under **Nickname**, then tap **Save nickname**.
-4. **Model silhouette, year, and factory paint:**
-   - Choose from all **9 Genesis models** (`GV70 EV`, `GV60`, `G80 EV`, `GV70`, `GV80`, `GV80 Coupe`, `G70`, `G80`, `G90`), pick a model year, and tap any paint swatch (tap **All 22** / **Year colors** to browse all 22 factory Genesis colors).
-   - **Important:** Changing the silhouette or paint only changes the artwork — it **never** enables EV charging, heated seats, or other features your real car does not support.
-5. **Custom photo:** Tap **Choose vehicle image** to pick a local photo from your phone (or tap **Reset image** to go back to the painted Genesis silhouette).
-6. **Default vehicle & list order:**
-   - Tap **Use as default vehicle** so future sign-ins open this car automatically (when **Settings → Auto-select vehicle** is on).
-   - Tap **Move up** or **Move to top** to change the vehicle's order in **MY GARAGE**.
-7. **Reassign widgets:** If you already placed home-screen widgets, you can tap **Pin widget #[N] to this vehicle** here (or tap **Widget #[N] · Follow active vehicle** on the main **Manage garage** list).
-8. Tap **Done** when finished.
-
-### Remove a vehicle from Garage
-
-> **Warning:** Removing a vehicle deletes its local saved credentials, schedules, timers, efficiency history, and widget bindings on this phone (your actual Genesis Connected Services enrollment is untouched, and commands already sent to the car may still complete). If you remove the currently active vehicle, OpenGenesis returns you to the **Sign in** screen.
-
-1. Open **Settings → Manage Garage** and tap the vehicle.
-2. Scroll to the bottom and tap **Remove from Garage**.
-3. Read the confirmation popup (**`Remove vehicle?`**) and tap **Remove from Garage** to confirm.
+**Before disconnecting**, check Trip Boost, cancel unwanted timers and record any schedules you need. **Disconnect** removes the account's saved login, local vehicle profiles, schedules, history and widget links. Use **Hide from Garage** if you only want a shorter list. **Lock garage** keeps the account connected.
 
 ---
 
@@ -132,7 +112,7 @@ On the main **Settings** screen under **MOTION & INTERFACE → Screen transition
    - **Gas Fuel Economy:** `MPG (US)` or `L/100km`
 3. Check the 4 live preview pills (**Range**, **Cabin**, **Tires**, **Eff.**) right under the region bar, or tap **US** in the top-right header to reset to US defaults.
 
-> **Region reminder:** Changing display units to Canada or Europe only changes how numbers are displayed. The app still connects only to **US** Genesis Connected Services accounts.
+Changing units does not change which US connected services you can use.
 
 ---
 

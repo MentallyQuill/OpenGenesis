@@ -10,18 +10,16 @@ By default, OpenGenesis checks GitHub for official releases in the afternoon. A 
 
 - **Update notifications** is on by default. Android can show one silent notification per release between 2 PM and 5 PM in your phone's local time zone. Tap it to open the official release page. Dismissing it stops reminders for that version.
 - OpenGenesis defers the check while you use the app or run a vehicle command. If the afternoon window passes, it waits until the next afternoon. Android notification permissions and background restrictions can prevent delivery.
-- Turn off **Update notifications** to keep just the in-app indicator. Turn off **Automatic update checks** to check manually only. Both settings apply to all vehicles on this phone.
-
-![See the installed version and check GitHub for a newer release.](../media/0.8.1/about.jpg)
-*See the installed version and check GitHub for a newer release. Sample data.*
+- **Settings → Update notifications** controls both afternoon checks and quiet alerts for all vehicles. Turn it off to check manually. If Android blocks notifications, you can still check from About.
+- The update feed covers stable releases. To find an alpha, visit the [official releases page](https://github.com/MentallyQuill/OpenGenesis/releases) and look for the prerelease label. An update check never installs an APK for you.
 
 **Starting screen:** **Home → Settings → About OpenGenesis**.
 
-1. Check your installed version under **Version** (for this manual, **`v0.8.1`**) and license (**`Open Source · AGPLv3`**).
+1. Check your installed version under **Version** (for this manual, **`v0.9.0-alpha.2`**) and license (**`Open Source · AGPLv3`**).
 2. Tap **Check for Updates**.
 3. Wait a few seconds while OpenGenesis queries GitHub's official release feed (`api.github.com/repos/MentallyQuill/OpenGenesis/releases/latest`, 8-second timeout).
 4. Read the result:
-   - **`Up to date · v0.8.1`** — Either you already have the newest published stable release, **or** no public GitHub Release has been published yet (GitHub HTTP 404 is treated cleanly as up to date). Tap again anytime to recheck.
+   - **Up to date** means the check found no newer stable release. It does not tell you whether another alpha exists.
    - **`Update available`** (with tag badge, summary notes, **Download vX.Y.Z**, and **Recheck**) — A newer stable release is published. Tap **Download vX.Y.Z** to open the official GitHub download link in your browser, then verify the SHA-256 and install it as described in [Chapter 1](01-getting-started.md#downloading-and-verifying-the-apk).
    - **`Couldn't check for updates`**:
      - `Couldn't reach GitHub. Check signal and tap to retry.` — Your phone is offline or the connection timed out.
@@ -35,7 +33,7 @@ By default, OpenGenesis checks GitHub for official releases in the afternoon. A 
 
 ### Network traffic
 
-- **US Genesis Connected Services (`api.telematics.hyundaiusa.com`):** Receives your sign-in, vehicle status requests, and remote commands directly over verified HTTPS (TLS). OpenGenesis never uses an intermediate OpenGenesis server.
+- **Vehicle service** receives login details, status requests and commands for its own vehicles. Hyundai and Kia access is experimental.
 - **GitHub (`api.github.com` / `github.com`):** Used for automatic and manual release checks, release notes and downloads. Update checks include the installed version. They do not send vehicle data or account credentials.
 - **Your Maps app:** Receives your vehicle's exact latitude and longitude **only** after two authenticated taps on the **LOCATION** card in **Vehicle Status**.
 - **No analytics, ads, or crash trackers:** OpenGenesis has zero analytics SDKs and zero background tracking.
@@ -57,7 +55,8 @@ In **Settings**, two buttons sit side by side: **Lock app** and **Sign out**. Kn
 | --- | --- | --- | --- | --- |
 | **Lock app** (or switching away / locking phone) | **Yes** | **Yes** | **Yes** | **No** |
 | **Sign out** (**Sign out of all vehicles?**) | **No** (deletes all Keystore keys & credentials, cancels all alarms & notifications) | **No** (clears local garage, schedules, presets, widget links) | **Yes** *(Efficiency samples/capacity and Appearance stay on device until cleared explicitly)* | **No** |
-| **Remove from Garage** (single vehicle) | **No** (for that vehicle only) | **No** (for that vehicle only) | **No** for Efficiency (wiped for that vehicle); Appearance stays | **No** |
+| **Hide from Garage** | Yes | Yes | Yes | No |
+| **Disconnect** | Removed for this account | Local profiles removed | Account history removed, appearance kept | No |
 | **Phone settings → Clear storage / Uninstall** | **No** | **No** | **No** (erases everything locally) | **No** |
 
 > **Warning — Before signing out, switching phones, or uninstalling:**
@@ -75,7 +74,7 @@ In **Settings**, two buttons sit side by side: **Lock app** and **Sign out**. Kn
 ### Sign out of all vehicles
 
 1. Complete the warning checklist above (especially turning off **Trip Boost**).
-2. Open **Settings** and tap **Sign out** (or tap **Sign out** at the bottom of the Biometric lock screen or **Select vehicle** screen).
+2. Open **Settings** and tap **Sign out**.
 3. Read the confirmation popup (**`Sign out of all vehicles?`** — *"This removes saved logins, local vehicles, schedules and presets. Pending charge limit resets will stop. Check charge limits directly before continuing."*).
 4. Tap **Sign out**.
 
@@ -89,9 +88,9 @@ In **Settings**, two buttons sit side by side: **Lock app** and **Sign out**. Kn
 4. Remove any **Open Genesis** widgets from your old phone's home screen.
 5. Open **Phone settings → Apps → Open Genesis → Storage & cache → Clear storage**, then **Uninstall** the app.
 6. Also delete any saved Surround View photos in **`Pictures/OpenGenesis`** if you do not want them on the old phone.
-7. On your **new phone**, install the verified `0.8.1` APK ([Chapter 1](01-getting-started.md)), sign in ([Chapter 2](02-first-sign-in.md)), verify your vehicle's live status and charge limits, and recreate your presets, schedules, guards, and widgets.
+7. On your **new phone**, install the verified `0.9.0-alpha.2` APK ([Chapter 1](01-getting-started.md)), sign in ([Chapter 2](02-first-sign-in.md)), verify your vehicle's live status and charge limits, and recreate your presets, schedules, guards, and widgets.
 
-> **Note:** Signing out or uninstalling OpenGenesis does **not** delete your Genesis Connected Services account, vehicle enrollment, or Maps app location history. Manage those services separately.
+> **Note:** Signing out or uninstalling OpenGenesis does **not** delete your connected service account, vehicle enrollment, or Maps app location history. Manage those services separately.
 
 ---
 

@@ -141,7 +141,7 @@ If a single leg looks skewed (for example, after a short untracked top-off or an
 
 **How to tell it worked:** The chart resets to **`Living curve collecting baseline`** and the button changes to **`Efficiency history empty`**.
 
-> **Privacy note on Sign out vs. Remove from Garage:** Signing out from **Settings → Sign out** leaves your local Efficiency history on the phone so you do not lose months of driving logs when re-authenticating. Removing a vehicle via **Manage Garage → Remove from Garage**, tapping **Clear efficiency history**, or clearing app storage in **Phone settings** deletes it permanently.
+> **Keeping your records**. Signing out or hiding a vehicle keeps its local Efficiency history. Disconnecting its account deletes that account’s history. Use **Clear efficiency history** to delete readings for one car.
 
 ---
 

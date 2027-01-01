@@ -20,6 +20,8 @@ Use this chapter when something does not look or behave as expected. Problems ar
 
 ### Unavailable, hidden, or disabled controls
 
+If you see only a VIN, open **My Garage → Configure**. If you cannot continue after choosing the year, check for a powertrain list. To restore a hidden control, review **Edit vehicle → Features & equipment** and save. If the service does not support the command, the control stays unavailable.
+
 | What you see | Likely cause | What to try |
 | --- | --- | --- |
 | Heated seats do not appear in **Cabin Climate** | Your vehicle is a Gen 2 EV (such as a 2025 Electrified GV70) or its enrollment does not advertise remote seat heating | This is intentional — Genesis rejects remote seat-heat commands on those vehicles. Changing silhouette or paint will not enable it. |
@@ -44,7 +46,7 @@ Use this chapter when something does not look or behave as expected. Problems ar
 | --- | --- | --- |
 | `Pre-Warm skipped — Scheduled start window expired.` | Android Doze/battery optimization delayed the alarm by more than 15 minutes | Open **Phone settings → Apps → Open Genesis → App battery usage** and set to **Unrestricted**. |
 | Walk-Away reminders never fire when leaving the car | Missing Bluetooth permission, wrong car Bluetooth selected, 12V Auto-pause active, or no saved login | Open **Settings → Notifications & Guards**, verify **Paired car Bluetooth** matches your car, grant **Nearby devices** permission, and check 12V battery `%`. |
-| Widget shows `Assign vehicle` | Vehicle was removed from Garage or you signed out | Sign in to OpenGenesis, then rebind the widget under **Settings → Manage Garage** (or remove and re-add the widget). |
+| Widget shows `Assign vehicle` | Vehicle was removed from Garage or you signed out | Sign in to OpenGenesis, then rebind the widget under **My Garage → … → Assign widgets** (or remove and re-add the widget). |
 | Widget button does nothing or shows toast about Android 11 / strong biometric | Phone is locked, lacks strong biometric, or is Android 8–10 | Unlock your phone and enroll a strong biometric in **Phone settings** (Android 11+ required). |
 | Widget numbers look outdated | Widgets do not poll in the background (`updatePeriodMillis="0"`) | Open OpenGenesis and tap **Live sync** on **Home**; widgets update immediately afterward. |
 
@@ -102,16 +104,16 @@ Use this chapter when something does not look or behave as expected. Problems ar
 The gallery shows sample vehicles. Your account, model and service plan determine which controls appear.
 
 **Does OpenGenesis use a server or collect my data?**
-No. The connected app runs its community adapter directly on your phone and talks straight to US Genesis Connected Services over HTTPS. There is no OpenGenesis cloud account, login broker, or analytics tracker.
+No. The connected app runs its community adapter directly on your phone and talks directly to the selected US vehicle service over HTTPS. There is no OpenGenesis cloud account, login broker, or analytics tracker.
 
 **Will OpenGenesis drain my car's 12V battery?**
 Cached checks (initial open, Walk-Away guards, Evening Plug-In Guard, and **Telemetry → Cached refresh**) read Genesis cloud data and wake the car **zero times**. Only **Live sync**, remote commands, explicit **Locate**, and **Capture New 360°** wake the vehicle. The built-in **12V Auxiliary Battery Guard** can also auto-pause background guards if your 12V battery drops below your chosen threshold (default `65%`).
 
 **Can I use OpenGenesis outside the United States?**
-Not currently. Only US Genesis Connected Services accounts are supported, even though **Units & Region** lets you display metric units (`km`, `°C`, `kPa`/`bar`, `kWh/100km`, `L/100km`).
+Use a US account with Genesis Connected Services, Hyundai Bluelink or Kia Connect. Hyundai and Kia access is experimental. Changing units does not change regions.
 
 **Does Sign out delete my Efficiency chart history?**
-No — **Sign out** clears saved logins, garage entries, schedules, and presets, while preserving local Efficiency history. To erase Efficiency history, tap **Clear efficiency history** inside **Efficiency**, remove the vehicle in **Manage Garage**, or clear app storage in **Phone settings**.
+No — **Sign out** clears saved logins, garage entries, schedules, and presets, while preserving local Efficiency history. To erase Efficiency history, tap **Clear efficiency history** inside **Efficiency**, or clear app storage in **Phone settings**.
 
 ---
 
@@ -122,7 +124,7 @@ No — **Sign out** clears saved logins, garage entries, schedules, and presets,
 ### Safe public bug-report example (using fictional details)
 
 ```text
-App version: OpenGenesis 0.8.1 (build 15)
+App version: OpenGenesis 0.9.0-alpha.2 (build 19)
 Phone & Android: Pixel 6, Android 15
 Vehicle: US 2025 Electrified GV70 (EV, Gen 2) — fictional example
 Region: United States

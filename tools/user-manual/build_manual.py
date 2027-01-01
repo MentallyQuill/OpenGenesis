@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Reproducible builder for the OpenGenesis User Manual (v0.8.1, build 15).
+Reproducible builder for the OpenGenesis User Manual (v0.9.0, build 19).
 
 Reads the single maintained Markdown source under docs/guide.md and
 docs/user-manual/01-*.md .. 11-*.md (excluding internal coverage.md and BUILD.md)
 and produces:
   1. Searchable offline HTML edition -> .tools/user-manual/dist/html/index.html
-  2. Full bookmarked PDF             -> .tools/user-manual/dist/OpenGenesis-User-Manual-0.8.1.pdf
-  3. Two-page Quick Start PDF        -> .tools/user-manual/dist/OpenGenesis-Quick-Start-0.8.1.pdf
+  2. Full bookmarked PDF             -> .tools/user-manual/dist/OpenGenesis-User-Manual-0.9.0.pdf
+  3. Two-page Quick Start PDF        -> .tools/user-manual/dist/OpenGenesis-Quick-Start-0.9.0.pdf
 
 Zero external network requests, zero third-party fonts, zero analytics.
 """
@@ -36,8 +36,8 @@ HTML_DIR = DIST_DIR / "html"
 HTML_ASSETS_DIR = HTML_DIR / "assets"
 
 MANUAL_TITLE = "OpenGenesis User Manual"
-VERSION = "0.8.1"
-BUILD_NUMBER = "15"
+VERSION = "0.9.0"
+BUILD_NUMBER = "19"
 EDITION_STATUS = "Connected Android app"
 
 CHAPTER_FILES = [
@@ -402,6 +402,8 @@ def copy_local_assets(dest_assets: Path) -> None:
         if src.is_file():
             shutil.copy2(src, dest_assets / fname)
     # Copy all reviewed manual screenshots from docs/user-manual/images/
+    for img in (DOCS_DIR / "media" / VERSION).glob("*.png"):
+        shutil.copy2(img, dest_assets / img.name)
     if IMAGES_DIR.is_dir():
         for img in IMAGES_DIR.iterdir():
             if img.is_file() and img.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
@@ -906,7 +908,7 @@ def build_offline_html(chapters: list[dict], tasks: list[tuple[str, str, str]]) 
       <div class="hero-inner">
         <img class="hero-wordmark" src="assets/wordmark.svg" alt="OpenGenesis">
         <h1>{MANUAL_TITLE}</h1>
-        <p class="hero-sub">Connected Android App · Version {VERSION} (Build {BUILD_NUMBER}) · Everyday owner guide for US Genesis Connected Services.</p>
+        <p class="hero-sub">Connected Android App · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER}) · US Genesis, Hyundai and Kia accounts.</p>
         <span class="edition-pill">{EDITION_STATUS}</span>
       </div>
     </section>
@@ -921,7 +923,7 @@ def build_offline_html(chapters: list[dict], tasks: list[tuple[str, str, str]]) 
     </section>
     {"".join(chapter_articles)}
     <footer class="footer-note">
-      {MANUAL_TITLE} · Version {VERSION} (Build {BUILD_NUMBER}) · Independent open-source project (AGPL-3.0-only). Unaffiliated with Genesis Motor America or Hyundai Motor Group.
+      {MANUAL_TITLE} · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER}) · Independent open-source project (AGPL-3.0-only). Unaffiliated with Genesis Motor America or Hyundai Motor Group.
     </footer>
   </main>
 </div>
@@ -1369,18 +1371,18 @@ th, td {{ padding: 4.5px 6px; }}
     <div>
       <img src="assets/wordmark.svg" alt="OpenGenesis">
       <div class="qs-banner-title">{MANUAL_TITLE} — Quick Start</div>
-      <div class="qs-banner-sub">Connected Android App · Version {VERSION} (Build {BUILD_NUMBER})</div>
+      <div class="qs-banner-sub">Connected Android App · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER})</div>
     </div>
-    <div class="qs-badge">US GENESIS ACCOUNTS<br>ANDROID 8.0+ (11+ REC.)</div>
+    <div class="qs-badge">US ACCOUNTS · ALPHA 2<br>ANDROID 8.0+ (11+ REC.)</div>
   </div>
 
   <div class="qs-grid-2">
     <div class="qs-box">
       <h2>1. Requirements &amp; Trusted Install</h2>
-      <p><strong>You need:</strong> A US Genesis Connected Services account (email, password, 4-digit PIN), an enrolled vehicle, and a <strong>64-bit</strong> Android 8.0+ phone (<strong>Android 11+</strong> with screen lock &amp; strong biometrics recommended).</p>
-      <div class="qs-note"><a href="https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.1">github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.1</a></div>
+      <p><strong>You need:</strong> A US Genesis, Hyundai or Kia account (Hyundai and Kia are experimental), an enrolled vehicle, and a <strong>64-bit</strong> Android 8.0+ phone (<strong>Android 11+</strong> with screen lock &amp; strong biometrics recommended).</p>
+      <div class="qs-note"><a href="https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2">github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2</a></div>
       <ol class="step-list">
-        <li>Download the official <code>OpenGenesis-{VERSION}.apk</code> (not a source ZIP) and compare its full <strong>SHA-256</strong> with the release record.</li>
+        <li>Download the official <code>OpenGenesis-{VERSION}-alpha.2.apk</code> (not a source ZIP) and compare its full <strong>SHA-256</strong> with the release record.</li>
         <li>Open the APK in Android <strong>Files</strong>, allow install for this install only, and tap <strong>Install</strong>.</li>
         <li>Turn <strong>Allow from this source</strong> back <strong>off</strong> in <strong>Phone settings → Apps → Special app access → Install unknown apps</strong>.</li>
       </ol>
@@ -1389,13 +1391,13 @@ th, td {{ padding: 4.5px 6px; }}
 
     <div class="qs-box">
       <h2>2. First Sign-In &amp; Saved Access</h2>
-      <p>Open <strong>Open Genesis</strong> from your app drawer. Wait for the splash screen (<code>v{VERSION}</code>) to advance to <strong>Sign in</strong>.</p>
+      <p>Open <strong>Open Genesis</strong> from your app drawer. Wait for the splash screen (<code>v{VERSION}-alpha.2</code>) to advance to <strong>Sign in</strong>.</p>
       <ol class="step-list">
-        <li>Enter your Genesis <strong>Email</strong>, <strong>Password</strong>, and <strong>4-digit PIN</strong>.</li>
+        <li>Choose your service. Enter email, password and PIN if shown. Verify Kia by code if asked.</li>
         <li><strong>Save Login</strong> saves <em>only your email</em>. Check <strong>Use Biometrics</strong> <em>(Android 11+ with screen lock)</em> to store encrypted credentials in Android Keystore for biometric unlock, schedules, <code>+10m</code> extensions, Trip Boost, guards, and widgets.</li>
-        <li>Tap <strong>Sign in</strong>. If prompted, choose your car on <strong>Select vehicle</strong>.</li>
+        <li>Tap <strong>Sign in</strong>. Match the VIN in <strong>My Garage</strong>. Tap <strong>Configure</strong>, choose model, year and powertrain, review equipment and save.</li>
       </ol>
-      <div class="qs-warn"><strong>Stop on auth refusal:</strong> If you see <code>Access refused</code> or <code>Account verification stopped</code>, stop retrying in OpenGenesis and check your login/PIN in the official Genesis app first.</div>
+      <div class="qs-warn"><strong>Stop on auth refusal:</strong> If you see <code>Access refused</code> or <code>Account verification stopped</code>, stop retrying in OpenGenesis and check your login/PIN in the official service app first.</div>
     </div>
   </div>
 
@@ -1418,7 +1420,7 @@ th, td {{ padding: 4.5px 6px; }}
   <div class="qs-grid-2">
     <div class="qs-box">
       <h2>3. First Refresh &amp; Reading Home</h2>
-      <p><strong>Home</strong> opens with Genesis's last <strong>Cached</strong> report (0 car wakes). Always check the subtitle under your vehicle name (e.g., <code>2h · Cached</code>) before trusting lock or range status.</p>
+      <p><strong>Home</strong> opens with the service’s last <strong>Cached</strong> report (0 car wakes). Always check the subtitle under your vehicle name (e.g., <code>2h · Cached</code>) before trusting lock or range status.</p>
       <ol class="step-list">
         <li>Verify your car's name at top-left (tap it to open <strong>MY GARAGE</strong> if you have more than one vehicle).</li>
         <li>Tap the <strong>Live sync</strong> circular arrows icon in the top-right corner of <strong>Home</strong>.</li>
@@ -1438,7 +1440,7 @@ th, td {{ padding: 4.5px 6px; }}
       <h3>Start Cabin Climate</h3>
       <ol class="step-list">
         <li>Adjust temperature with <code>−</code>/<code>+</code> on <strong>Home</strong> (or tap the number for <strong>Cabin Climate</strong>, defrost, wheel, and <code>10 min</code> / <code>20 min · Extended</code>).</li>
-        <li>Tap <strong>Climate</strong> (or a preset's play button) → <strong>Confirm</strong>. Watch the countdown start <em>after</em> confirmation.</li>
+        <li>Set runtime and <strong>Start delay</strong>. Choose <strong>Now</strong> or a delay up to 60 minutes, then tap <strong>Start</strong>. A saved login is required for timers.</li>
       </ol>
       <h3>EV Charging &amp; Trip Boost</h3>
       <p>Tap the range bar → drag the upper <strong>AC LIMIT</strong> or lower <strong>DC LIMIT</strong> diamond (<code>50%–100%</code>) → <strong>Accept</strong>. Tap <strong>Trip Boost · 100%</strong> for a one-time 100% AC charge that schedules a 6:00 AM revert.</p>
@@ -1463,11 +1465,11 @@ th, td {{ padding: 4.5px 6px; }}
     <h2>6. Where to Get Help &amp; Safe Reporting</h2>
     <div class="qs-grid-2" style="margin-bottom: 0;">
       <div>
-        <p><strong>Check for updates manually:</strong> Open <strong>Settings → About OpenGenesis → Check for Updates</strong> (opens official GitHub Releases in your browser; never auto-downloads).</p>
+        <p><strong>Updates</strong> · Settings → Update notifications controls quiet afternoon checks. For a manual check, open About OpenGenesis → Check for Updates. Alphas are listed on GitHub.</p>
         <p><strong>Full documentation:</strong> Open the complete <strong>OpenGenesis User Manual</strong> (<code>docs/guide.md</code>, offline HTML, or full PDF) for Efficiency math, Surround View, Appearance, Pre-Warm schedules, Guards, and Android widgets.</p>
       </div>
       <div>
-        <p><strong>Filing an issue safely:</strong> Report bugs at <code>github.com/MentallyQuill/OpenGenesis/issues</code> with app version (<code>0.8.1</code>), Android version, model/year, and steps. <strong>Never</strong> share emails, PINs, VINs, coordinates, Surround View photos, or real account screenshots. Report security flaws privately via GitHub Security Advisories.</p>
+        <p><strong>Filing an issue safely:</strong> Report bugs at <code>github.com/MentallyQuill/OpenGenesis/issues</code> with app version (<code>0.9.0-alpha.2</code>), Android version, model/year, and steps. <strong>Never</strong> share emails, PINs, VINs, coordinates, Surround View photos, or real account screenshots. Report security flaws privately via GitHub Security Advisories.</p>
       </div>
     </div>
   </div>

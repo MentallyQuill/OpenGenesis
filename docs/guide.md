@@ -1,12 +1,12 @@
 # OpenGenesis User Manual
 
-**Connected Android app · 0.8.1 · Build 15**
+**Connected Android app · 0.9.0 · Alpha 2 · Build 19**
 
-[Quick start PDF](user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Full PDF](user-manual/OpenGenesis-User-Manual-0.8.1.pdf) · [Offline manual ZIP](user-manual/OpenGenesis-Manual-0.8.1.zip) · [Full-size screens](gallery.md)
+[Quick start PDF](user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Full PDF](user-manual/OpenGenesis-User-Manual-0.9.0.pdf) · [Offline manual ZIP](user-manual/OpenGenesis-Manual-0.9.0.zip) · [Earlier screen gallery](gallery.md)
 
 For offline use, extract the ZIP and open `index.html` in your browser. The illustrations use sample data.
 
-OpenGenesis is an independent, open-source Android companion for **US Genesis Connected Services**. It connects directly from your phone to Genesis with on-device encrypted storage and no OpenGenesis login server.
+Use this guide with US Genesis Connected Services, Hyundai Bluelink or Kia Connect. Hyundai and Kia access is experimental. Some illustrations show earlier versions of shared controls.
 
 ---
 
@@ -16,6 +16,9 @@ Jump straight to step-by-step instructions for common tasks:
 
 | What you want to do | Go straight to |
 | --- | --- |
+| Set up a VIN, choose the model year and review equipment | [Set up a vehicle](user-manual/08-garage-and-personalization.md#set-up-a-vehicle) |
+| Set a one-time climate delay or cancel it | [Start climate later](user-manual/04-climate.md#start-climate-later) |
+| Connect a second account or remove access | [Manage accounts](user-manual/08-garage-and-personalization.md#manage-accounts) |
 | Check if your car and Android phone are supported | [Account, vehicle & Android requirements](user-manual/01-getting-started.md#what-you-need-before-installing) |
 | Download, verify, install, or upgrade the APK | [Downloading, installing & upgrading](user-manual/01-getting-started.md#downloading-and-verifying-the-apk) |
 | Sign in for the first time & enable saved biometric access | [First sign-in & Save Login vs. Use Biometrics](user-manual/02-first-sign-in.md#save-login-versus-use-biometrics) |
@@ -56,6 +59,8 @@ Jump straight to step-by-step instructions for common tasks:
 - **Check Trip Boost before signing out or uninstalling:** **Lock app** keeps saved logins and schedules intact. **Sign out** clears saved access, garage entries, schedules, and presets across all vehicles — and stops Trip Boost's 6:00 AM AC limit restore.
 
 ## Other editions & build guide
+
+- **0.8.1** · [Full manual](user-manual/OpenGenesis-User-Manual-0.8.1.pdf) · [Quick start](user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Offline ZIP](user-manual/OpenGenesis-Manual-0.8.1.zip)
 
 - [Build the manual from source](user-manual/BUILD.md)
 - **Related repository docs:** [Installation](install.md) · [Compatibility](compatibility.md) · [Privacy](privacy.md) · [FAQ](faq.md) · [Security](../SECURITY.md) · [Third-party notices](../THIRD_PARTY.md)
