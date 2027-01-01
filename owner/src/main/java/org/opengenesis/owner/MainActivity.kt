@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshNotificationAccess()
         openDestination()
     }
     private var linkingGroup: String? = null
@@ -524,7 +525,7 @@ class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val notifyPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* graceful */ }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshNotificationAccess() }
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -539,7 +540,6 @@ class MainActivity : ComponentActivity() {
         instances.add(this)
         ReleaseUpdates.schedule(this)
         if (savedInstanceState == null) destination = intent.garageDestination()
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -583,8 +583,13 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val allowPreview = page !is Page.Connect && verification == null
+                SideEffect { setRecentsScreenshotEnabled(allowPreview) }
+            }
             CompositionLocalProvider(
                 LocalAppearance provides appearance,
+                LocalNotificationAccess provides notificationAccess,
                 LocalUnits provides appPrefs.units
             ) {
                 MaterialTheme(colorScheme = openGenesisColorScheme(appearance.accent)) {
@@ -599,13 +604,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private var notificationAccess by mutableStateOf(NotificationAccess())
+    private val notificationPrefs by lazy { getSharedPreferences("notification_onboarding", MODE_PRIVATE) }
+
+    private fun refreshNotificationAccess() {
+        val allowed = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val missing = Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED
+        val canAsk = !allowed && missing && (!notificationPrefs.getBoolean("requested", false) ||
+            shouldShowRequestPermissionRationale(permission))
+        if (allowed) dismissNotificationIntro()
+        notificationAccess = NotificationAccess(
+            allowed = allowed,
+            updatesAllowed = ReleaseUpdates.notificationsAllowed(this),
+            introduced = notificationPrefs.getBoolean("introduced", false),
+            canAsk = canAsk,
+            dismiss = ::dismissNotificationIntro,
+            enable = {
+                dismissNotificationIntro()
+                if (canAsk) {
+                    notificationPrefs.edit().putBoolean("requested", true).apply()
+                    notifyPermissionLauncher.launch(permission)
+                } else {
+                    startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            }
+        )
+    }
+
+    private fun dismissNotificationIntro() {
+        if (!notificationPrefs.getBoolean("introduced", false)) {
+            notificationPrefs.edit().putBoolean("introduced", true).apply()
         }
+        notificationAccess = notificationAccess.copy(introduced = true)
     }
 
     private fun requestLocationPermissionIfNeeded() {
@@ -796,10 +829,9 @@ class MainActivity : ComponentActivity() {
                         page = Page.Accounts
                         if (openDestination()) return
                         val cars = savedCars()
-                        val active = cars.singleOrNull { it.id == book.prefs.getString("default", null) }
-                            ?: cars.singleOrNull()
+                        val active = book.startupVehicle(cars, appPrefs.autoSelectVehicle)
                         if (cars.isEmpty()) login(creds, true, true)
-                        else if (appPrefs.autoSelectVehicle && active != null && !showAccountsOnUnlock) {
+                        else if (active != null && !showAccountsOnUnlock) {
                             page = Page.Accounts
                             openSaved(active)
                         }
@@ -994,12 +1026,9 @@ class MainActivity : ComponentActivity() {
                 return@work Page.Error("Vehicle no longer enrolled. The garage has been refreshed.")
             val visible = vehicles.filterNot { book.hidden(it.id) }
             val selectable = visible.filterNot { book.shelved(it.id) }
-            val autoMatch = if (targetId != null) vehicles.single { it.id == targetId } else if (appPrefs.autoSelectVehicle) {
-                selectable.singleOrNull { it.id == book.prefs.getString("default", null) }
-                    ?: selectable.singleOrNull { it.id == book.prefs.getString("active", null) }
-                    ?: selectable.singleOrNull()
-                    ?: savedVin.takeIf { it.length == 4 }?.let { suffix -> selectable.singleOrNull { it.name.endsWith(suffix) } }
-            } else null
+            val autoMatch = if (targetId != null) vehicles.single { it.id == targetId } else {
+                book.startupVehicle(selectable, appPrefs.autoSelectVehicle)
+            }
 
             if (autoMatch != null && (targetId != null || book.appearance(autoMatch.id).complete || book.prefs.getBoolean("skipSetup${autoMatch.id}", false))) {
                 openVehicle(session, reads, autoMatch)
@@ -1221,7 +1250,6 @@ class MainActivity : ComponentActivity() {
                 }
                 return
             }
-            requestNotificationPermissionIfNeeded()
             val next = CountdownTimer(
                 targetEpochMs = System.currentTimeMillis() + preset.delayMinutes * 60_000L,
                 durationMinutes = preset.delayMinutes,
@@ -1254,7 +1282,6 @@ class MainActivity : ComponentActivity() {
             page = Page.Result(d.copy(notice = "Remote climate limit reached. Start vehicle to reset."))
             return
         }
-        requestNotificationPermissionIfNeeded()
         val nowMs = System.currentTimeMillis()
         val anchorMs = existing?.confirmedAtMs ?: run {
             val obs = d.report.observed?.toEpochMilli()
@@ -1359,7 +1386,7 @@ class MainActivity : ComponentActivity() {
                             notice = "Limits saved · AC $acLimit% · DC $dcLimit%"
                         ))
                     }
-                    "ERROR" -> setDashboard(id, current.copy(busy = null, notice = "Vehicle rejected charge limits."))
+                    "ERROR" -> setDashboard(id, current.copy(busy = null, diagnostic = failedRemote("Charge limit")))
                     else -> setDashboard(id, current.copy(busy = null,
                         notice = "Limits unconfirmed. $VERIFY"))
                 }
@@ -1387,7 +1414,6 @@ class MainActivity : ComponentActivity() {
             val cleared = TripBoostState(active = false)
             setChargeLimits(d, revertAc, dc, cleared)
         } else {
-            requestNotificationPermissionIfNeeded()
             val prevAc = (d.report.acChargeLimit ?: 80).coerceAtMost(90)
             val nextMorning = ZonedDateTime.now().plusDays(1).with(LocalTime.of(6, 0)).toInstant().toEpochMilli()
             val armed = TripBoostState(active = true, revertAcLimit = prevAc, revertDcLimit = dc, revertAtMs = nextMorning)
@@ -1442,6 +1468,8 @@ class MainActivity : ComponentActivity() {
                         requestLocationPermissionIfNeeded()
                     }
                     "HALTED", "EXPIRED" -> end(Page.Error(obj.optString("message", "Session stopped.")))
+                    "REJECTED" -> setDashboard(id, d.copy(busy = null, locating = false, notice = null,
+                        diagnostic = parseRejection("Vehicle location", raw)))
                     else -> {
                         val msg = obj.optString("plain").ifBlank { obj.optString("message", "Vehicle GPS unavailable.") }
                         setDashboard(id, d.copy(busy = null, locating = false, notice = msg))
@@ -1660,7 +1688,7 @@ class MainActivity : ComponentActivity() {
                                 svm = latestCur.svm.copy(
                                     busyLabel = null,
                                     lastStatus = if (sub == "HT_533") "Previous capture still pending (HT_533)" else "Capture rejected",
-                                    diagnostic = DiagnosticMessage(header, msg, plain, isError = true)
+                                    diagnostic = DiagnosticMessage(header, msg, plain, isError = true, checkSupport = reviewRemoteSupport(http, code, sub))
                                 )
                             )
                         )
@@ -1776,9 +1804,9 @@ class MainActivity : ComponentActivity() {
                 append("$prefix · HTTP $http · Code $code")
                 if (sub.isNotBlank()) append(" ($sub)")
             }
-            DiagnosticMessage(header, msg, plain, isError = true)
+            DiagnosticMessage(header, msg, plain, isError = true, checkSupport = reviewRemoteSupport(http, code, sub))
         } catch (_: Exception) {
-            DiagnosticMessage("$prefix · Rejected", jsonText.take(120), "Vehicle service rejected this request. Your session is still active.", isError = true)
+            DiagnosticMessage("$prefix · Rejected", "", "Vehicle service rejected this request. Your session is still active.", isError = true)
         }
     }
 
@@ -1824,7 +1852,7 @@ class MainActivity : ComponentActivity() {
                 if (epoch != id) return@launch
                 when {
                     outcome.startsWith("REJECTED:") -> {
-                        val diag = parseRejection(action.title, outcome.removePrefix("REJECTED:"))
+                        val diag = parseRejection(action.title, outcome.removePrefix("REJECTED:")).forRequest(action, safeClimate)
                         setDashboard(id, d.copy(busy = null, pendingAction = null, diagnostic = diag))
                         return@launch
                     }
@@ -1882,7 +1910,7 @@ class MainActivity : ComponentActivity() {
                 working = working.copy(history = updatedHistory)
 
                 if (finalDelivery == Delivery.ERROR) {
-                    setDashboard(id, working.copy(busy = null, pendingAction = null, notice = "${action.title} failed."))
+                    setDashboard(id, working.copy(busy = null, pendingAction = null, diagnostic = failedRemote(action.title).forRequest(action, safeClimate)))
                     return@launch
                 }
 
@@ -1930,7 +1958,6 @@ class MainActivity : ComponentActivity() {
                     val nextReport = (fresh ?: working.report).copy(vehicleId = targetId)
                     val nextClimateSession = when (action) {
                         Remote.START -> {
-                            requestNotificationPermissionIfNeeded()
                             val anchor = confirmedAt
                             val s = ClimateSessionState(
                                 confirmedAtMs = anchor,
@@ -2031,7 +2058,7 @@ class MainActivity : ComponentActivity() {
             if (state is Page.Result) {
                 when {
                     subScreen == SubScreen.EDIT_PRESET -> subScreen = SubScreen.PRESETS
-                    subScreen == SubScreen.EDIT_SCHEDULE -> subScreen = SubScreen.PREWARM
+                    subScreen == SubScreen.EDIT_SCHEDULE -> subScreen = SubScreen.SCHEDULES
                     subScreen == SubScreen.SURROUND_VIEW -> subScreen = SubScreen.HEALTH
                     subScreen == SubScreen.EFFICIENCY -> subScreen = state.dashboard.controls.efficiencyParent()
                     subScreen == SubScreen.NOTIFICATIONS || subScreen == SubScreen.APPEARANCE || subScreen == SubScreen.HOME_CONTROLS || subScreen == SubScreen.ACTIVITY || subScreen == SubScreen.TELEMETRY || subScreen == SubScreen.ABOUT || subScreen == SubScreen.UNITS -> subScreen = SubScreen.SETTINGS
@@ -2134,7 +2161,7 @@ class MainActivity : ComponentActivity() {
                         val current = currentDashboard() ?: return@navigate
                         if (it == SubScreen.SURROUND_VIEW && !current.controls.camera) {
                             page = Page.Result(current.copy(notice = "Surround View is marked absent in this vehicle profile."))
-                        } else if (it == SubScreen.PREWARM && !hasSavedCreds) {
+                        } else if ((it == SubScreen.SCHEDULES || it == SubScreen.EDIT_SCHEDULE) && !hasSavedCreds) {
                             page = Page.Result(current.copy(notice = "Schedules require a saved login."))
                         } else {
                             if (it != SubScreen.HEALTH && current.locationUntilMs != 0L) page = Page.Result(current.copy(locationUntilMs = 0L))
@@ -2175,24 +2202,11 @@ class MainActivity : ComponentActivity() {
                     onSaveSchedules = save@{ next ->
                         if (currentDashboard()?.car?.id != state.dashboard.car.id || state.dashboard.car.id != carContext.carKey) return@save
                         if (next.any { it.enabled } && !canSchedule(state.dashboard)) return@save
-                        requestNotificationPermissionIfNeeded()
                         schedules = next
                         store.saveSchedules(next)
                     },
-                    onStartTimer = start@{ mins, presetId ->
-                        if (!canSchedule(state.dashboard)) return@start
-                        requestNotificationPermissionIfNeeded()
-                        val next = CountdownTimer(
-                            targetEpochMs = System.currentTimeMillis() + mins * 60_000L,
-                            durationMinutes = mins,
-                            presetId = presetId
-                        )
-                        timer = next
-                        store.saveTimer(next)
-                    },
                     onStartClimateTimer = start@{ mins, climate ->
                         if (currentDashboard() !== state.dashboard || !canSchedule(state.dashboard)) return@start
-                        requestNotificationPermissionIfNeeded()
                         val next = CountdownTimer(
                             targetEpochMs = System.currentTimeMillis() + mins * 60_000L,
                             durationMinutes = mins,
@@ -2232,7 +2246,6 @@ class MainActivity : ComponentActivity() {
                     onSvmReadCached = { d -> authorize(d, "Surround View") { readSvmCached(d, it) } },
                     onSvmTriggerCapture = { d -> authorize(d, "Capture Surround View") { captureSvmSnapshot(d, it) } },
                     onCancelWork = ::cancelActiveWork,
-                    onSignOut = { end() },
                     onClearVault = { confirmSignOut = true }
                 ) }
                 is Page.Error -> ErrorScreen(
@@ -2438,17 +2451,17 @@ private fun LoginScreen(
                     saveLogin = !saveLogin
                 }
                 if (canBiometric) {
-                    CompactCheck("Save securely", useBiometrics) {
+                    CompactCheck("Use biometrics", useBiometrics) {
                         useBiometrics = !useBiometrics
                     }
                 }
             }
         }
 
-        Text(if (initiallySaved && !useBiometrics)
-            "Session only removes this account’s saved login, disables schedules and cancels pending charge resets. Check your charge limits first."
-        else "Save securely enables biometric access and background schedules. Otherwise access lasts for this session.",
-            color = Titanium, fontSize = 12.sp)
+        if (initiallySaved && !useBiometrics) {
+            Text("Signing in without biometrics removes the saved login, disables schedules and cancels pending charge resets. Check your charge limits first.",
+                color = Titanium, fontSize = 12.sp)
+        }
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = {

@@ -10,8 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.opengenesis.core.*
 import java.time.Instant
 
@@ -160,9 +158,9 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
     fun back() {
         if (screen == SubScreen.HOME) exit() else screen = SubScreen.HOME
     }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    GarageDialog(onDismissRequest = ::back) {
         CompositionLocalProvider(LocalPreviewProfile provides profile, LocalAppearance provides appearance, LocalUnits provides prefs.units) {
-            Column(Modifier.fillMaxSize().appBackdrop(appearance).safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().appBackdrop(appearance)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("VEHICLE PROFILE\nNo live commands", color = appearance.accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = exit) { Text("Exit preview", color = Platinum) }
@@ -181,7 +179,6 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
                         onNavigate = { if (it == SubScreen.ABOUT) unavailable() else screen = it },
                         updateDashboard = { dashboard = it }, onSavePresets = { presets = it },
                         onSaveHomePresetSlots = { slots = it }, onSaveSchedules = { schedules = it },
-                        onStartTimer = { minutes, id -> timer = CountdownTimer(System.currentTimeMillis() + minutes * 60000L, minutes, id) },
                         onStartClimateTimer = { minutes, climate ->
                             timer = CountdownTimer(
                                 System.currentTimeMillis() + minutes * 60000L,
@@ -196,7 +193,7 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
                         onRunPreset = { _, _ -> unavailable() }, onExtendClimate = { unavailable() },
                         onSetChargeLimits = { _, _, _ -> unavailable() }, onToggleTripBoost = { unavailable() },
                         onLocateAndOpenMaps = { unavailable() }, onSvmReadCached = { unavailable() },
-                        onSvmTriggerCapture = { unavailable() }, onCancelWork = {}, onSignOut = ::unavailable, onClearVault = ::unavailable
+                        onSvmTriggerCapture = { unavailable() }, onCancelWork = {}, onClearVault = ::unavailable
                     )
                 }
             }

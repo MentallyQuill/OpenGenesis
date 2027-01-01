@@ -172,3 +172,11 @@ internal fun Intent.garageDestination(): GarageDestination? {
     if (uri.scheme != "opengenesis" || uri.host != "garage" || uri.pathSegments.size != 2) return null
     return GarageDestination(uri.pathSegments[0], uri.pathSegments[1])
 }
+
+internal fun GarageBook.startupVehicle(cars: List<Vehicle>, autoSelect: Boolean): Vehicle? {
+    val mode = prefs.getString("startupVehicle", if (autoSelect) "default" else "ask")
+    if (mode == "ask") return null
+    fun match(key: String) = cars.singleOrNull { it.id == prefs.getString(key, null) }
+    return (if (mode == "active") match("active") else null)
+        ?: match("default") ?: match("active") ?: cars.singleOrNull()
+}

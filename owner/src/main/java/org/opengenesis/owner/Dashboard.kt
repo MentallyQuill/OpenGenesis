@@ -24,6 +24,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +72,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.opengenesis.core.*
 import java.time.Instant
-import java.time.ZonedDateTime
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -103,7 +103,7 @@ internal enum class SubScreen(val depth: Int, val order: Int) {
     HEALTH(1, 2),
     CLIMATE(1, 3),
     PRESETS(1, 4),
-    PREWARM(1, 5),
+    SCHEDULES(1, 5),
     SETTINGS(1, 6),
     SURROUND_VIEW(2, 7),
     EDIT_PRESET(2, 8),
@@ -137,8 +137,29 @@ internal data class DiagnosticMessage(
     val header: String,
     val rawMessage: String,
     val plainExplanation: String,
-    val isError: Boolean
+    val isError: Boolean,
+    val options: List<String> = emptyList(),
+    val checkSupport: Boolean = true
 )
+
+internal fun reviewRemoteSupport(http: Int, code: String, sub: String) =
+    http < 500 && http !in listOf(401, 403, 429) && sub != "HT_533" &&
+        code !in listOf("5091", "5001", "5002")
+
+internal fun failedRemote(title: String) = DiagnosticMessage(
+    title, "", "$title failed. Connected Services gave no specific reason.", true
+)
+
+internal fun DiagnosticMessage.forRequest(action: Remote, climate: Climate): DiagnosticMessage {
+    if (action != Remote.START) return this
+    return copy(options = buildList {
+        if (climate.defrost) add("Windshield defrost")
+        if (climate.rearMirrorDefrost) add("Rear defrost & mirrors")
+        if (climate.steeringWheelHeat) add("Steering wheel heat")
+        if (climate.seats.take(2).any { it != 2 }) add("Front seat heating")
+        if (climate.seats.drop(2).any { it != 2 }) add("Rear seat heating")
+    })
+}
 
 internal data class Dashboard(
     val car: Vehicle,
@@ -342,7 +363,6 @@ internal fun VehicleApp(
     onSavePresets: (List<ClimatePreset>) -> Unit,
     onSaveHomePresetSlots: (List<String?>) -> Unit,
     onSaveSchedules: (List<WeeklySchedule>) -> Unit,
-    onStartTimer: (Int, String) -> Unit,
     onStartClimateTimer: (Int, Climate) -> Unit,
     onCancelTimer: () -> Unit,
     onUpdatePrefs: (AppPrefs) -> Unit,
@@ -358,7 +378,6 @@ internal fun VehicleApp(
     onSvmReadCached: (Dashboard) -> Unit,
     onSvmTriggerCapture: (Dashboard) -> Unit,
     onCancelWork: () -> Unit,
-    onSignOut: () -> Unit,
     onClearVault: () -> Unit
 ) {
     val garageContext = androidx.compose.ui.platform.LocalContext.current
@@ -373,9 +392,45 @@ internal fun VehicleApp(
         val setup = !book.appearance(d.car.id).complete && !book.prefs.getBoolean("skipSetup${d.car.id}", false)
         mutableStateOf(if (setup) "Set up garage" else null)
     }
+    val access = LocalNotificationAccess.current
+    if (!preview && visible && subScreen == SubScreen.HOME && garageMode == null &&
+        d.busy == null && access.showIntro) {
+        AlertDialog(
+            onDismissRequest = access.dismiss,
+            containerColor = Color(0xFF131519),
+            shape = PanelRadius,
+            title = { Text("Stay informed about your vehicle", color = Platinum) },
+            text = { Text("Allow notifications for unlocked doors, open windows, battery warnings, climate updates and scheduled activity. You can choose which alerts to receive in Notifications & Guards.", color = Silver) },
+            confirmButton = {
+                TextButton(onClick = access.enable) {
+                    Text("Enable notifications", color = LocalAppearance.current.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = access.dismiss) { Text("Maybe later", color = Titanium) } }
+        )
+    }
     var editingPresetId by remember { mutableStateOf<String?>(null) }
+    var presetOrigin by remember { mutableStateOf(SubScreen.PRESETS) }
+    val scheduleState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var draftKey by remember { mutableIntStateOf(0) }
+    fun startDraft() {
+        scheduleState.removeState(draftKey)
+        draftKey++
+    }
     var editingScheduleId by remember { mutableStateOf<String?>(null) }
+    var scheduleOrigin by remember { mutableStateOf(SubScreen.SCHEDULES) }
+    androidx.activity.compose.BackHandler(enabled = subScreen == SubScreen.EDIT_SCHEDULE) {
+        onNavigate(scheduleOrigin)
+    }
+    val newSchedule = {
+        startDraft()
+        scheduleOrigin = subScreen
+        editingScheduleId = null
+        onNavigate(SubScreen.EDIT_SCHEDULE)
+    }
     var homeControlsOrigin by remember { mutableStateOf(SubScreen.SETTINGS) }
+    androidx.activity.compose.BackHandler(enabled = subScreen == SubScreen.EDIT_PRESET) { onNavigate(presetOrigin) }
+    androidx.activity.compose.BackHandler(enabled = subScreen == SubScreen.HOME_CONTROLS) { onNavigate(homeControlsOrigin) }
     var dialogAction by remember { mutableStateOf<Remote?>(null) }
     // Polling changes the busy label. Only a new tap should restart the timeout.
     var attempts by remember(d.car.id, d.busy != null, subScreen) { mutableIntStateOf(0) }
@@ -405,6 +460,18 @@ internal fun VehicleApp(
             now = Instant.now()
             kotlinx.coroutines.delay(1000)
         }
+    }
+
+    if (subScreen != SubScreen.HOME && d.diagnostic != null) {
+        val clear = { updateDashboard(d.copy(diagnostic = null)) }
+        AlertDialog(
+            onDismissRequest = clear,
+            containerColor = Color(0xFF131519),
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                DiagnosticCard(d.diagnostic, clear)
+            } },
+            confirmButton = {}
+        )
     }
 
     val recent = d.completedAt?.let { now.isBefore(it.plusSeconds(5)) } == true
@@ -505,6 +572,7 @@ internal fun VehicleApp(
                     onOpenClimate = { onNavigate(SubScreen.CLIMATE) },
                     onOpenPresets = { onNavigate(SubScreen.PRESETS) },
                     onEditPreset = { id ->
+                        presetOrigin = SubScreen.HOME
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
@@ -517,7 +585,8 @@ internal fun VehicleApp(
                             if (active) dialogAction = Remote.STOP else onRunPreset(d, preset)
                         }
                     },
-                    onOpenPreWarm = { onNavigate(SubScreen.PREWARM) },
+                    onNewSchedule = newSchedule,
+                    onOpenSchedules = { onNavigate(SubScreen.SCHEDULES) },
                     onClearDiagnostic = {
                         if (d.notice?.endsWith(VERIFY) == true) {
                             if (!occupied()) onRefresh(d, true)
@@ -602,6 +671,7 @@ internal fun VehicleApp(
                         val id = "p_" + UUID.randomUUID().toString().take(8)
                         val next = presets + ClimatePreset(id, "Custom", d.climate)
                         onSavePresets(next)
+                        presetOrigin = SubScreen.CLIMATE
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
@@ -624,10 +694,12 @@ internal fun VehicleApp(
                     onNewPreset = {
                         val id = "p_" + UUID.randomUUID().toString().take(8)
                         onSavePresets(presets + ClimatePreset(id, "Custom", Climate()))
+                        presetOrigin = SubScreen.PRESETS
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
                     onEditPreset = { id ->
+                        presetOrigin = SubScreen.PRESETS
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
@@ -650,32 +722,28 @@ internal fun VehicleApp(
                     EditPresetScreen(
                         preset = target,
                         controls = d.controls,
-                        canDelete = presets.size > 1,
-                        onBack = { onNavigate(SubScreen.PRESETS) },
+                        canDelete = presets.size > 1 && presetOrigin != SubScreen.EDIT_SCHEDULE,
+                        onBack = { onNavigate(presetOrigin) },
                         onSave = { updated ->
                             onSavePresets(presets.map { if (it.id == updated.id) updated else it })
-                            onNavigate(SubScreen.PRESETS)
+                            onNavigate(presetOrigin)
                         },
                         onDelete = {
                             onSavePresets(presets.filterNot { it.id == target.id })
-                            onNavigate(SubScreen.PRESETS)
+                            onNavigate(presetOrigin)
                         }
                     )
                 }
 
-                SubScreen.PREWARM -> PreWarmScreen(
+                SubScreen.SCHEDULES -> SchedulesScreen(
                     presets = presets,
                     schedules = schedules,
-                    timer = timer,
                     now = now,
                     onBack = { onNavigate(SubScreen.HOME) },
-                    onStartTimer = onStartTimer,
-                    onCancelTimer = onCancelTimer,
-                    onNewSchedule = {
-                        editingScheduleId = null
-                        onNavigate(SubScreen.EDIT_SCHEDULE)
-                    },
+                    onNewSchedule = newSchedule,
                     onEditSchedule = { id ->
+                        startDraft()
+                        scheduleOrigin = SubScreen.SCHEDULES
                         editingScheduleId = id
                         onNavigate(SubScreen.EDIT_SCHEDULE)
                     },
@@ -686,30 +754,38 @@ internal fun VehicleApp(
 
                 SubScreen.EDIT_SCHEDULE -> {
                     val existing = schedules.firstOrNull { it.id == editingScheduleId }
-                    EditScheduleScreen(
-                        existing = existing,
-                        presets = presets,
-                        onBack = { onNavigate(SubScreen.PREWARM) },
-                        onSave = { sched ->
-                            val next = if (existing == null) schedules + sched
-                            else schedules.map { if (it.id == sched.id) sched else it }
-                            onSaveSchedules(next)
-                            onNavigate(SubScreen.PREWARM)
-                        },
-                        onDelete = existing?.let { target ->
-                            {
-                                onSaveSchedules(schedules.filterNot { it.id == target.id })
-                                onNavigate(SubScreen.PREWARM)
+                    scheduleState.SaveableStateProvider(draftKey) {
+                        EditScheduleScreen(
+                            d = d,
+                            homePresetSlots = homePresetSlots,
+                            existing = existing,
+                            presets = presets,
+                            onEditPreset = { id ->
+                                presetOrigin = SubScreen.EDIT_SCHEDULE
+                                editingPresetId = id
+                                onNavigate(SubScreen.EDIT_PRESET)
+                            },
+                            onBack = { onNavigate(scheduleOrigin) },
+                            onSave = { sched ->
+                                val next = if (existing == null) schedules + sched
+                                else schedules.map { if (it.id == sched.id) sched else it }
+                                onSaveSchedules(next)
+                                onNavigate(scheduleOrigin)
+                            },
+                            onDelete = existing?.let { target ->
+                                {
+                                    onSaveSchedules(schedules.filterNot { it.id == target.id })
+                                    onNavigate(scheduleOrigin)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
 
                 SubScreen.SETTINGS -> SettingsScreen(
                     d = d,
                     prefs = prefs,
                     appearance = appearance,
-                    onUpdateAppearance = onUpdateAppearance,
                     onOpenAppearance = { onNavigate(SubScreen.APPEARANCE) },
                     onOpenHomeControls = {
                         homeControlsOrigin = SubScreen.SETTINGS
@@ -719,12 +795,10 @@ internal fun VehicleApp(
                     onOpenUnits = { onNavigate(SubScreen.UNITS) },
                     hasLocationPermission = liveLocation.value.hasPermission,
                     onBack = { onNavigate(SubScreen.HOME) },
-                    onUpdatePrefs = onUpdatePrefs,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onOpenActivity = { onNavigate(SubScreen.ACTIVITY) },
                     onOpenTelemetry = { onNavigate(SubScreen.TELEMETRY) },
                     onOpenAbout = { onNavigate(SubScreen.ABOUT) },
-                    onSignOut = onSignOut,
                     onClearVault = onClearVault
                 )
 
@@ -885,7 +959,8 @@ private fun HomeScreen(
     onOpenPresets: () -> Unit,
     onEditPreset: (String) -> Unit,
     onRunPreset: (ClimatePreset) -> Unit,
-    onOpenPreWarm: () -> Unit,
+    onNewSchedule: () -> Unit,
+    onOpenSchedules: () -> Unit,
     onClearDiagnostic: () -> Unit,
     onCancelWork: () -> Unit
 ) {
@@ -912,28 +987,6 @@ private fun HomeScreen(
     val tone = remember(r, d.controls, accent) { energyEscalation(r, d.controls.ev, accent, d.controls.drive) }
     val energyFlow = r.energyFlowDirection(now, climateActiveOverride = climateActive)
     val cautions = remember(r, units) { buildHealthCautions(r, units) }
-
-    val nextScheduleText = remember(timer, schedules, presets, now) {
-        if (timer != null && timer.isActiveAt(now)) {
-            val mins = timer.remainingMinutes(now).coerceAtLeast(1)
-            val pName = if (timer.climate != null) "Current climate"
-            else presets.firstOrNull { it.id == timer.presetId }?.name ?: "Climate"
-            "Timer · In ${mins}m · $pName"
-        } else {
-            val zonedNow = ZonedDateTime.now()
-            val upcoming = schedules
-                .mapNotNull { s -> s.nextTrigger(zonedNow)?.let { t -> s to t } }
-                .minByOrNull { it.second }
-            if (upcoming == null) {
-                "Pre-Warm · Off"
-            } else {
-                val (s, _) = upcoming
-                val pName = presets.firstOrNull { it.id == s.presetId }?.name ?: "Climate"
-                val dayTag = s.formattedDays().substringBefore(" · ")
-                "$dayTag ${s.formattedTime()} · $pName"
-            }
-        }
-    }
 
     // Confirmed climate countdown (never ticks before vehicle confirmation!)
     val session = d.climateSession
@@ -1222,7 +1275,7 @@ private fun HomeScreen(
             }
 
             // Quiet single-line feedback / health entry cue (always tappable into Vehicle Health!)
-            if (d.diagnostic != null && feedback == null) {
+            if (d.diagnostic != null) {
                 DiagnosticCard(d.diagnostic, onClear = onClearDiagnostic)
             } else if (feedback != null && (
                 d.notice != null || d.pendingAction == null || cautions.isNotEmpty() || session?.maxedOut == true
@@ -1428,35 +1481,33 @@ private fun HomeScreen(
             )
         }
 
-        // Full-Width Pre-Warm Row
         if (d.controls.climate) {
-            val hasUpcoming = nextScheduleText != "Pre-Warm · Off"
+            val upcoming = scheduleOverview(schedules, presets, now)
+            val preset = upcoming.preset
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .luxCardSurface(appearance)
-                    .tactileClickable(onClick = onOpenPreWarm)
+                modifier = Modifier.fillMaxWidth().luxCardSurface(appearance)
+                    .tactileClickable(pressedScale = 0.985f, onClick = if (schedules.isEmpty()) onNewSchedule else onOpenSchedules)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    ClockGlyph(color = if (hasUpcoming) accent else Silver, size = 15.dp)
+                ScheduleGlyph(if (preset != null) accent else Silver)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Schedules", color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        nextScheduleText,
-                        color = Platinum,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        upcoming.summary,
+                        color = if (preset != null) accent else Silver, fontSize = 13.sp
                     )
+                    if (preset != null) {
+                        Text(
+                            "${preset.name} · ${units.formatTemp(preset.climate.temperature)}",
+                            color = Silver, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                ChevronGlyph(color = Titanium, size = 13.dp)
+                HeaderIconButton(enabled = true, onClick = onNewSchedule, label = "New schedule") {
+                    PlusGlyph(color = accent)
+                }
             }
         }
     }
@@ -3336,293 +3387,195 @@ internal fun DurationSegmentedSelector(
 
 // --- 5. PRESETS & EDIT PRESET (implemented in PresetsUi.kt) ---
 
-// --- 6. PRE-WARM (TIMER | SCHEDULE) ---
+// --- 6. SCHEDULES ---
 
 @Composable
-private fun PreWarmScreen(
+private fun ScheduleGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 19.dp) {
+    Canvas(Modifier.size(size)) {
+        val u = this.size.width / 20f
+        drawRoundRect(tint, Offset(2*u, 4*u), Size(16*u, 14*u), CornerRadius(3*u), style = Stroke(1.4f*u))
+        drawLine(tint, Offset(2*u, 8*u), Offset(18*u, 8*u), 1.4f*u)
+        for (x in listOf(6f, 14f)) {
+            drawLine(tint, Offset(x*u, 2*u), Offset(x*u, 6*u), 1.5f*u, StrokeCap.Round)
+        }
+        drawCircle(tint, 1.5f*u, Offset(7*u, 13*u))
+    }
+}
+
+internal data class ScheduleOverview(
+    val ordered: List<WeeklySchedule>,
+    val summary: String,
+    val preset: ClimatePreset?
+)
+
+internal fun scheduleOverview(
+    schedules: List<WeeklySchedule>,
+    presets: List<ClimatePreset>,
+    now: Instant
+): ScheduleOverview {
+    if (schedules.isEmpty()) return ScheduleOverview(emptyList(), "Tap to create a schedule", null)
+    val local = now.atZone(java.time.ZoneId.systemDefault())
+    val byId = presets.associateBy { it.id }
+    val ordered = schedules.map { schedule ->
+        schedule to if (schedule.presetId in byId) schedule.nextTrigger(local) else null
+    }.sortedBy { it.second?.toInstant() ?: Instant.MAX }
+    val next = ordered.firstOrNull { it.second != null }
+    val trigger = next?.second
+    val summary = if (trigger != null) {
+        val day = when (trigger.toLocalDate()) {
+            local.toLocalDate() -> "Today"
+            local.toLocalDate().plusDays(1) -> "Tomorrow"
+            else -> trigger.format(java.time.format.DateTimeFormatter.ofPattern("EEEE"))
+        }
+        "Next · $day at ${trigger.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))}"
+    } else if (schedules.any { it.enabled }) {
+        "Choose a preset"
+    } else if (schedules.size == 1) {
+        "1 schedule · Paused"
+    } else {
+        "${schedules.size} schedules · All paused"
+    }
+    return ScheduleOverview(ordered.map { it.first }, summary, next?.let { byId[it.first.presetId] })
+}
+
+@Composable
+private fun SchedulesScreen(
     presets: List<ClimatePreset>,
     schedules: List<WeeklySchedule>,
-    timer: CountdownTimer?,
     now: Instant,
     onBack: () -> Unit,
-    onStartTimer: (Int, String) -> Unit,
-    onCancelTimer: () -> Unit,
     onNewSchedule: () -> Unit,
     onEditSchedule: (String) -> Unit,
     onToggleSchedule: (String) -> Unit
 ) {
     val appearance = LocalAppearance.current
     val accent = appearance.accent
-    val units = LocalUnits.current
-    var tab by remember { mutableIntStateOf(if (timer != null && timer.isActiveAt(now)) 0 else 1) }
-    var selectedMins by remember { mutableIntStateOf(timer?.durationMinutes ?: 45) }
-    var selectedPresetId by remember(presets, timer?.presetId) {
-        mutableStateOf(
-            presets.firstOrNull { it.id == timer?.presetId }?.id
-                ?: presets.firstOrNull()?.id
-                ?: "warmup"
-        )
-    }
-    val timerActive = timer != null && timer.isActiveAt(now)
-
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            ScreenHeader(
-                title = "Pre-Warm",
-                onBack = onBack,
-                trailing = {
-                    if (tab == 1) {
-                        HeaderIconButton(enabled = true, onClick = onNewSchedule, label = "New schedule") {
-                            PlusGlyph(color = accent)
-                        }
-                    } else Spacer(Modifier.size(36.dp))
-                }
-            )
-
-            LuxSegmentedControl(
-                items = listOf(0 to "Timer", 1 to "Schedule"),
-                selected = tab,
-                onSelect = { tab = it },
-                modifier = Modifier.fillMaxWidth(),
-                height = 34.dp
-            )
-
-            if (tab == 0) {
-                val displayMins = if (timerActive) timer!!.remainingMinutes(now) else selectedMins
-                val targetInstant = if (timerActive) Instant.ofEpochMilli(timer!!.targetEpochMs)
-                else now.plusSeconds(selectedMins * 60L)
-
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            "$displayMins",
-                            color = Platinum,
-                            fontSize = 52.sp,
-                            lineHeight = 54.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Text("m", color = Titanium, fontSize = 22.sp, modifier = Modifier.padding(bottom = 7.dp))
-                    }
-                    Text(
-                        clockTime.format(targetInstant),
-                        color = if (timerActive) accent else Silver,
-                        fontSize = 13.sp,
-                        fontWeight = if (timerActive) FontWeight.Medium else FontWeight.Normal,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(listOf(10, 15, 20), listOf(30, 45, 60)).forEach { rowMins ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowMins.forEach { m ->
-                                val on = selectedMins == m
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .then(
-                                            if (on) Modifier.clip(appearance.buttonRadius).background(accent)
-                                            else Modifier.luxButtonSurface(appearance, active = false)
-                                        )
-                                        .tactileClickable(enabled = !timerActive) { selectedMins = m },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "${m}m",
-                                        color = if (on) appearance.accentForeground else Silver,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val adHocClimate = timer?.takeIf { timerActive }?.climate
-                if (adHocClimate != null) {
-                    Row(
-                        Modifier.fillMaxWidth().luxCardSurface(appearance).padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ClockGlyph(color = accent, size = 18.dp)
-                        Column {
-                            Text("Current climate", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                units.formatTempWithUnit(adHocClimate.temperature),
-                                color = Titanium,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                } else {
-                    PresetChipGrid(
-                        presets = presets,
-                        selectedId = selectedPresetId,
-                        enabled = !timerActive,
-                        onSelect = { selectedPresetId = it }
-                    )
-                }
-            } else {
-                if (schedules.isEmpty()) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .luxCardSurface(appearance)
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Tap + to add a schedule", color = Titanium, fontSize = 13.sp)
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        schedules.forEach { sched ->
-                            val preset = presets.firstOrNull { it.id == sched.presetId }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .luxCardSurface(appearance, accentBorder = sched.enabled)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onEditSchedule(sched.id) },
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.Bottom,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            sched.formattedTime(),
-                                            color = if (sched.enabled) Platinum else MutedIcon,
-                                            fontSize = 20.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
-                                        Text(
-                                            if (preset == null) "Choose a preset"
-                                            else "${preset.name} · ${units.formatTemp(preset.climate.temperature)}",
-                                            color = if (sched.enabled) Silver else Color(0xFF555B63),
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        dayLetters.forEachIndexed { idx, letter ->
-                                            val active = idx in sched.days
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .background(
-                                                        when {
-                                                            active && sched.enabled -> accent.copy(alpha = 0.16f)
-                                                            active -> Color.White.copy(alpha = 0.06f)
-                                                            else -> Color.Transparent
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    letter,
-                                                    color = when {
-                                                        active && sched.enabled -> accent
-                                                        active -> MutedIcon
-                                                        else -> BrushedSteel
-                                                    },
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (active && sched.enabled) FontWeight.SemiBold else FontWeight.Medium
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                LuxToggleSwitch(
-                                    checked = sched.enabled && preset != null,
-                                    enabled = preset != null,
-                                    onCheckedChange = { onToggleSchedule(sched.id) }
-                                )
-                            }
-                        }
-                    }
+        ScreenHeader(
+            title = "Schedules",
+            onBack = onBack,
+            trailing = {
+                HeaderIconButton(enabled = true, onClick = onNewSchedule, label = "New schedule") {
+                    PlusGlyph(color = accent)
                 }
             }
-        }
-
-        if (tab == 0) {
-            if (timerActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .luxButtonSurface(appearance, active = false)
-                        .tactileClickable(onClick = onCancelTimer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Cancel timer", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Button(
-                    onClick = { onStartTimer(selectedMins, selectedPresetId) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = appearance.buttonRadius,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = appearance.accentForeground
-                    )
-                ) {
-                    Text("Start · ${selectedMins}m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
+        )
+        if (schedules.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().luxCardSurface(appearance)
+                    .tactileClickable(onClick = onNewSchedule).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ScheduleGlyph(accent, 26.dp)
+                Text("No schedules yet", color = Platinum, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Schedule your cabin climate before you leave.", color = Silver, fontSize = 13.sp)
+                Text("+ Create schedule", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         } else {
-            Spacer(Modifier.height(4.dp))
+            val overview = scheduleOverview(schedules, presets, now)
+            Text(overview.summary, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            overview.ordered.forEachIndexed { index, sched ->
+                key(sched.id) {
+                    ScheduleRow(sched, presets.firstOrNull { it.id == sched.presetId },
+                        isNext = index == 0 && overview.preset != null,
+                        onEdit = { onEditSchedule(sched.id) }, onToggle = { onToggleSchedule(sched.id) })
+                }
+            }
+            Button(
+                onClick = onNewSchedule,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = appearance.buttonRadius,
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = appearance.accentForeground)
+            ) {
+                Text("+ Add schedule", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
 
 @Composable
+private fun ScheduleRow(
+    schedule: WeeklySchedule,
+    preset: ClimatePreset?,
+    isNext: Boolean,
+    onEdit: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val active = schedule.enabled && preset != null
+    val time = schedule.formattedTime()
+    val repeat = schedule.formattedDays()
+    Row(
+        Modifier.fillMaxWidth().luxCardSurface(appearance, accentBorder = isNext)
+            .tactileClickable(pressedScale = 0.985f, onClick = onEdit)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(time, color = if (active) Platinum else Silver, fontSize = 21.sp,
+                fontWeight = FontWeight.Medium, style = TextStyle(fontFeatureSettings = "tnum"))
+            Text(repeat, color = if (isNext) appearance.accent else Silver, fontSize = 13.sp)
+            Text(
+                if (preset == null) "Choose a preset"
+                else "${preset.name} � ${LocalUnits.current.formatTempWithUnit(preset.climate.temperature)}",
+                color = if (active) Silver else Titanium, fontSize = 13.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+        }
+        LuxToggleSwitch(
+            checked = active, enabled = preset != null, onCheckedChange = onToggle,
+            modifier = Modifier.semantics {
+                contentDescription = "$time, $repeat, ${preset?.name ?: "No preset"}"
+                stateDescription = if (active) "Enabled" else "Paused"
+            }
+        )
+    }
+}
+
+@Composable
 private fun EditScheduleScreen(
+    d: Dashboard,
+    homePresetSlots: List<String?>,
     existing: WeeklySchedule?,
     presets: List<ClimatePreset>,
     onBack: () -> Unit,
+    onEditPreset: (String) -> Unit,
     onSave: (WeeklySchedule) -> Unit,
     onDelete: (() -> Unit)?
 ) {
     val appearance = LocalAppearance.current
     val accent = appearance.accent
-    var totalMinutes by remember(existing?.id) {
+    var totalMinutes by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
         mutableIntStateOf((existing?.hour24 ?: 9) * 60 + (existing?.minute ?: 0))
     }
-    var days by remember(existing?.id) {
-        mutableStateOf(existing?.days ?: setOf(2))
+    var days by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
+        mutableStateOf(existing?.days ?: emptySet())
     }
-    var presetId by remember(existing?.id) {
+    var presetId by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
         mutableStateOf(existing?.presetId ?: presets.firstOrNull()?.id ?: "warmup")
+    }
+
+    var confirmDelete by remember(existing?.id) { mutableStateOf(false) }
+    if (confirmDelete && onDelete != null && existing != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = Color(0xFF131519), shape = PanelRadius,
+            title = { Text("Delete schedule?", color = Platinum) },
+            text = { Text("${existing.formattedTime()} \u00B7 ${existing.formattedDays()}", color = Silver) },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = accent) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Silver) } }
+        )
     }
 
     val hour24 = (totalMinutes / 60) % 24
     val minute = totalMinutes % 60
-    val h12 = when (val m = hour24 % 12) { 0 -> 12; else -> m }
-    val amPm = if (hour24 >= 12) "PM" else "AM"
 
     Column(
         modifier = Modifier
@@ -3632,102 +3585,103 @@ private fun EditScheduleScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             ScreenHeader(
-                title = "Schedule",
+                title = if (existing == null) "New schedule" else "Edit schedule",
                 onBack = onBack,
                 trailing = {
                     if (onDelete != null) {
-                        HeaderIconButton(enabled = true, onClick = onDelete, label = "Delete schedule") {
+                        HeaderIconButton(enabled = true, onClick = { confirmDelete = true }, label = "Delete schedule") {
                             TrashGlyph(color = Titanium)
                         }
                     } else Spacer(Modifier.size(36.dp))
                 }
             )
 
-            Column(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    FlatStepButton("−", size = 44.dp, enabled = true) {
-                        totalMinutes = (totalMinutes - 15 + 1440) % 1440
-                    }
-                    Row(
-                        modifier = Modifier
-                            .luxCardSurface(appearance)
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            "$h12:${minute.toString().padStart(2, '0')}",
-                            color = Platinum,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Text(
-                            amPm,
-                            color = accent,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                    FlatStepButton("+", size = 44.dp, enabled = true) {
-                        totalMinutes = (totalMinutes + 15) % 1440
-                    }
+            ScheduleClock(hour24, minute) { totalMinutes = it }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Repeat", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Once" to emptySet(), "Weekdays" to (1..5).toSet(), "Daily" to (0..6).toSet())
+                        .forEach { (label, selection) ->
+                            val selected = days == selection
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 44.dp)
+                                    .luxButtonSurface(appearance, active = selected)
+                                    .tactileClickable { days = selection }.padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (selected) accent else Silver, fontSize = 13.sp)
+                            }
+                        }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(-5 to "−5m", 5 to "+5m", 720 to "AM/PM").forEach { (delta, label) ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    dayLetters.forEachIndexed { idx, letter ->
+                        val on = idx in days
                         Box(
                             modifier = Modifier
-                                .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
-                                .tactileClickable { totalMinutes = (totalMinutes + delta + 1440) % 1440 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .weight(1f)
+                                .height(48.dp)
+                                .semantics {
+                                    contentDescription = java.time.DayOfWeek.of((idx + 6) % 7 + 1)
+                                        .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)
+                                    stateDescription = if (on) "Selected" else "Not selected"
+                                }
+                                .then(
+                                    if (on) Modifier.clip(appearance.buttonRadius).background(accent)
+                                    else Modifier.luxButtonSurface(appearance, active = false)
+                                )
+                                .tactileClickable { days = if (on) days - idx else days + idx },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(label, color = Silver, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                letter,
+                                color = if (on) appearance.accentForeground else Titanium,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
+
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                dayLetters.forEachIndexed { idx, letter ->
-                    val on = idx in days
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .then(
-                                if (on) Modifier.clip(appearance.buttonRadius).background(accent)
-                                else Modifier.luxButtonSurface(appearance, active = false)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Climate preset", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                if (presets.isEmpty()) {
+                    Text("Create a preset in Presets before scheduling climate.", color = Silver, fontSize = 13.sp)
+                }
+                presets.forEach { preset ->
+                    val selected = presetId == preset.id
+                    PresetCard(
+                        preset = preset,
+                        d = d,
+                        pinnedIdx = homePresetSlots.indexOf(preset.id),
+                        modifier = Modifier.fillMaxWidth()
+                            .luxCardSurface(appearance, radiusDp = 11.dp)
+                            .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                presetId = preset.id
+                            },
+                        leading = {
+                            androidx.compose.material3.RadioButton(
+                                selected = selected,
+                                onClick = null,
+                                modifier = Modifier.size(28.dp),
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                                    selectedColor = accent, unselectedColor = Titanium
+                                )
                             )
-                            .tactileClickable { days = if (on) days - idx else days + idx },
-                        contentAlignment = Alignment.Center
+                        },
+                        actionModifier = Modifier.semantics { contentDescription = "Edit ${preset.name}" },
+                        onAction = { onEditPreset(preset.id) }
                     ) {
-                        Text(
-                            letter,
-                            color = if (on) appearance.accentForeground else Titanium,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        EditPencilGlyph(color = accent, size = 16.dp)
                     }
                 }
             }
-
-            PresetChipGrid(
-                presets = presets,
-                selectedId = presetId,
-                enabled = true,
-                onSelect = { presetId = it }
-            )
+            Spacer(Modifier.height(2.dp))
         }
 
         Button(
@@ -3751,7 +3705,7 @@ private fun EditScheduleScreen(
                 contentColor = appearance.accentForeground
             )
         ) {
-            Text("Save", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (existing == null) "Create schedule" else "Save changes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -3763,19 +3717,16 @@ private fun SettingsScreen(
     d: Dashboard,
     prefs: AppPrefs,
     appearance: AppearanceSettings,
-    onUpdateAppearance: (AppearanceSettings) -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenHomeControls: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenUnits: () -> Unit,
     hasLocationPermission: Boolean,
     onBack: () -> Unit,
-    onUpdatePrefs: (AppPrefs) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onOpenActivity: () -> Unit,
     onOpenTelemetry: () -> Unit,
     onOpenAbout: () -> Unit,
-    onSignOut: () -> Unit,
     onClearVault: () -> Unit
 ) {
     val accent = appearance.accent
@@ -3854,7 +3805,9 @@ private fun SettingsScreen(
             ) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Notifications & Guards", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(
+                    if (LocalPreviewProfile.current == null && !LocalNotificationAccess.current.allowed) {
+                        Text("Permission required", color = Color(0xFFFFBE65), fontSize = 12.sp)
+                    } else Text(
                         notificationsSummaryText(prefs, d.controls.charging),
                         color = Titanium,
                         fontSize = 12.sp,
@@ -3887,126 +3840,71 @@ private fun SettingsScreen(
             }
         }
 
-        // Motion & Interface
-        Text("MOTION & INTERFACE", color = Titanium, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Medium)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .luxCardSurface(appearance)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Screen transitions", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    when (appearance.motionMode) {
-                        MotionMode.SMOOTH -> "Subtle slide & crossfade · Interruptible"
-                        MotionMode.REDUCED -> "Gentle crossfade · Pauses ambient loops"
-                        MotionMode.OFF -> "Instant screen cuts · Zero motion"
-                    },
-                    color = Titanium,
-                    fontSize = 12.sp
-                )
+        var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().luxCardSurface(appearance)) {
+            Row(Modifier.fillMaxWidth().tactileClickable { expanded = !expanded }.padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Location & vehicle data", color = Platinum, fontSize = 14.sp)
+                Text(if (expanded) "Hide" else "Show", color = accent, fontSize = 13.sp)
             }
-            LuxSegmentedControl(
-                items = MotionMode.entries.map { it to it.label },
-                selected = appearance.motionMode,
-                onSelect = { onUpdateAppearance(appearance.copy(motionMode = it)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .luxCardSurface(appearance)
-        ) {
-            SettingsToggleRow(
-                title = "Auto-select vehicle",
-                subtitle = d.car.name,
-                checked = prefs.autoSelectVehicle,
-                enabled = true,
-                onToggle = { onUpdatePrefs(prefs.copy(autoSelectVehicle = !prefs.autoSelectVehicle)) }
-            )
-            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !hasLocationPermission, onClick = onRequestLocationPermission)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Live GPS Compass", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (expanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !hasLocationPermission, onClick = onRequestLocationPermission)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Live GPS Compass", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (hasLocationPermission) "Permission granted" else "Tap to enable phone GPS & compass",
+                            color = Titanium,
+                            fontSize = 12.sp
+                        )
+                    }
                     Text(
-                        if (hasLocationPermission) "Permission granted" else "Tap to enable phone GPS & compass",
-                        color = Titanium,
-                        fontSize = 12.sp
+                        if (hasLocationPermission) "On" else "Enable",
+                        color = if (hasLocationPermission) accent else Silver,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-                Text(
-                    if (hasLocationPermission) "On" else "Enable",
-                    color = if (hasLocationPermission) accent else Silver,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenActivity)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Activity", color = Platinum, fontSize = 14.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${d.history.size}", color = Titanium, fontSize = 13.sp)
-                    ChevronGlyph(color = Titanium)
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenActivity)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Activity", color = Platinum, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${d.history.size}", color = Titanium, fontSize = 13.sp)
+                        ChevronGlyph(color = Titanium)
+                    }
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenTelemetry)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Telemetry", color = Platinum, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Gen ${d.controls.generation}", color = Titanium, fontSize = 13.sp)
+                        ChevronGlyph(color = Titanium)
+                    }
                 }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenTelemetry)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Telemetry", color = Platinum, fontSize = 14.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Gen ${d.controls.generation}", color = Titanium, fontSize = 13.sp)
-                    ChevronGlyph(color = Titanium)
-                }
-            }
+
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .luxButtonSurface(appearance, active = false)
-                    .tactileClickable(onClick = onSignOut),
-                contentAlignment = Alignment.Center
-            ) { Text("Lock app", color = Silver, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .luxButtonSurface(appearance, active = true)
-                    .tactileClickable(onClick = onClearVault),
-                contentAlignment = Alignment.Center
-            ) { Text("Sign out", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-        }
-
-        if (LocalPreviewProfile.current == null) UpdatePreferences()
         val update = availableRelease()
         Row(
             modifier = Modifier
@@ -4034,6 +3932,9 @@ private fun SettingsScreen(
                 )
                 ChevronGlyph(color = accent)
             }
+        }
+        TextButton(onClick = onClearVault, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Sign out", color = accent)
         }
 
         Box(
@@ -4456,7 +4357,7 @@ private fun TelemetryScreen(
 // --- SHARED FLAT MATTE BUILDING BLOCKS ---
 
 @Composable
-private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
+internal fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     var details by remember(diag) { mutableStateOf(false) }
@@ -4486,9 +4387,22 @@ private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
                 modifier = Modifier.clickable(onClick = onClear).padding(start = 8.dp)
             )
         }
-        Text(if (details) "Hide details" else "Show details", color = Platinum, fontSize = 12.sp,
+        val toggle = when {
+            details -> "Hide details"
+            diag.checkSupport -> "Troubleshoot"
+            else -> "Show details"
+        }
+        Text(toggle, color = Platinum, fontSize = 12.sp,
             modifier = Modifier.clickable { details = !details }.padding(vertical = 6.dp))
         if (details) {
+            if (diag.checkSupport) {
+                Text("Check whether the official Genesis app offers this remote action for your vehicle and subscription. Review Remote features in Edit vehicle.", color = Silver, fontSize = 13.sp)
+                if (diag.options.isNotEmpty()) {
+                    Text("Requested options: " + diag.options.joinToString(), color = Platinum, fontSize = 13.sp)
+                    Text("Try temperature alone. If that works, add one option at a time to isolate the problem.", color = Silver, fontSize = 13.sp)
+                }
+            }
+            Text("Technical details", color = Platinum, fontSize = 12.sp)
             Text(listOf(diag.header, diag.rawMessage).filter { it.isNotBlank() }.joinToString("\n"),
                 color = Silver, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
@@ -4825,10 +4739,9 @@ internal fun TimerRuler(
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     var widthPx by remember { mutableFloatStateOf(1f) }
-    var dragValue by remember(enabled, options) { mutableStateOf<Int?>(null) }
     val savedState by rememberUpdatedState(selectedMinutes)
     val callback by rememberUpdatedState(onSelect)
-    val displayValue = dragValue ?: selectedMinutes
+
 
     fun valueForX(x: Float): Int {
         val pad = widthPx * (16f / 330f)
@@ -4842,8 +4755,8 @@ internal fun TimerRuler(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics {
                 contentDescription = "Start delay"
-                stateDescription = if (displayValue == 0) "Now" else "$displayValue minutes"
-                val index = timerIndexForValue(options, displayValue)
+                stateDescription = if (selectedMinutes == 0) "Now" else "$selectedMinutes minutes"
+                val index = timerIndexForValue(options, selectedMinutes)
                 progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..options.lastIndex.toFloat(),
                     (options.size - 2).coerceAtLeast(0))
                 if (!enabled) disabled() else setProgress { position ->
@@ -4869,23 +4782,26 @@ internal fun TimerRuler(
                 }
                 .pointerInput(enabled, options) {
                     if (!enabled) return@pointerInput
+                    var original = savedState
+                    var last = original
+                    fun selectAt(x: Float) {
+                        val next = valueForX(x)
+                        if (next != last) {
+                            last = next
+                            callback(next)
+                        }
+                    }
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
-                            dragValue = valueForX(offset.x)
+                            original = savedState
+                            last = original
+                            selectAt(offset.x)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
-                            val next = valueForX(change.position.x)
-                            if (next != dragValue) {
-                                dragValue = next
-                            }
+                            selectAt(change.position.x)
                         },
-                        onDragEnd = {
-                            val finalValue = dragValue
-                            dragValue = null
-                            if (finalValue != null && finalValue != savedState) callback(finalValue)
-                        },
-                        onDragCancel = { dragValue = null }
+                        onDragCancel = { if (last != original) callback(original) }
                     )
                 }
         ) {
@@ -4897,7 +4813,7 @@ internal fun TimerRuler(
                 val pad = 16f * sx
                 val usable = (size.width - pad * 2f).coerceAtLeast(1f)
                 val denominator = (options.size - 1).coerceAtLeast(1)
-                val activeIndex = timerIndexForValue(options, displayValue).coerceIn(0, options.lastIndex)
+                val activeIndex = timerIndexForValue(options, selectedMinutes).coerceIn(0, options.lastIndex)
                 val activeX = pad + usable * activeIndex.toFloat() / denominator
 
                 fun makePaint(color: Color, sizeSp: Float, bold: Boolean, align: android.graphics.Paint.Align) =
@@ -4913,10 +4829,12 @@ internal fun TimerRuler(
                     }
 
                 drawLine(Color(0xFF2C3036), Offset(pad, 44f * sy), Offset(size.width - pad, 44f * sy), strokeWidth = 2f * sx)
+                drawLine(accent.copy(alpha = 0.55f), Offset(pad, 44f * sy), Offset(activeX, 44f * sy), strokeWidth = 2f * sx)
                 options.forEachIndexed { index, minutes ->
                     val x = pad + usable * index.toFloat() / denominator
                     val active = index == activeIndex
                     val major = options.size <= 7 || minutes % 30 == 0
+                    if (!major && !active) return@forEachIndexed
                     drawLine(
                         color = if (active) accent else Color(0xFF5C626B),
                         start = Offset(x, (if (major) 31f else 38f) * sy),
@@ -5070,19 +4988,12 @@ private fun availableRelease(): org.opengenesis.core.ReleaseInfo? {
 }
 
 @Composable
-private fun UpdatePreferences() {
+internal fun UpdatePreferences() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appearance = LocalAppearance.current
     val automatic = remember(ReleaseUpdates.revision) { ReleaseUpdates.automatic(context) }
     val alerts = remember(ReleaseUpdates.revision) { ReleaseUpdates.alerts(context) }
-    var allowed by remember { mutableStateOf(ReleaseUpdates.notificationsAllowed(context)) }
-    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { allowed = ReleaseUpdates.notificationsAllowed(context) }
-    val settings = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { allowed = ReleaseUpdates.notificationsAllowed(context) }
-
+    val access = LocalNotificationAccess.current
     Column(Modifier.fillMaxWidth().luxCardSurface(appearance)) {
         SettingsToggleRow(
             title = "Update notifications",
@@ -5092,16 +5003,14 @@ private fun UpdatePreferences() {
         ) {
             val enable = !updateNotificationsEnabled(automatic, alerts)
             ReleaseUpdates.configure(context, enable)
-            if (enable && !allowed && android.os.Build.VERSION.SDK_INT >= 33) {
-                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
         }
-        if (automatic && alerts && !allowed) {
+        if (automatic && alerts && access.updateChannelBlocked) {
             TextButton(onClick = {
-                settings.launch(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, ReleaseUpdates.CHANNEL))
             }) {
-                Text("Notifications blocked · Open Android settings", color = appearance.accent)
+                Text("Update notifications blocked � Open Android settings", color = appearance.accent)
             }
         }
     }

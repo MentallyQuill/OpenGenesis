@@ -1136,7 +1136,7 @@ internal fun EfficiencyScreen(
 }
 
 @Composable
-private fun EditPencilGlyph(color: Color, size: Dp = 14.dp) {
+internal fun EditPencilGlyph(color: Color, size: Dp = 14.dp) {
     Canvas(Modifier.size(size)) {
         val s = this.size.width / 24f
         val stroke = Stroke(width = 2.0f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)

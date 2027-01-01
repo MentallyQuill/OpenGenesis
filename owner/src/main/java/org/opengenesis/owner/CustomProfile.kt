@@ -44,9 +44,9 @@ internal data class CustomProfile(
 }
 
 internal fun equipmentLabel(value: String) =
-    if (value == "Absent" || value == "Unequipped") "Unequipped" else "Equipped"
+    if (value == "Absent" || value == "Unequipped") "Unsupported" else "Supported"
 
-internal fun equipmentValue(label: String) = if (label == "Unequipped") "Absent" else "Installed"
+internal fun equipmentValue(label: String) = if (label == "Unsupported" || label == "Unequipped") "Absent" else "Installed"
 
 internal fun CustomProfile.normalizedEquipment() = copy(
     seats = equipmentValue(equipmentLabel(seats)),

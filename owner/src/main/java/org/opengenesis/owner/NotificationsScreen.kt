@@ -118,6 +118,21 @@ internal fun NotificationsScreen(
             }
         )
 
+        if (LocalPreviewProfile.current == null) {
+            val access = LocalNotificationAccess.current
+            if (!access.allowed) {
+                Column(Modifier.fillMaxWidth().luxCardSurface(LocalAppearance.current).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Notifications blocked for this app", color = Color(0xFFFFBE65), fontWeight = FontWeight.Medium)
+                    Text("Allow notifications to receive vehicle alerts, reminders and app updates. Automatic guards still work. You can turn off update notifications separately.", color = Silver, fontSize = 13.sp)
+                    androidx.compose.material3.TextButton(onClick = access.enable) {
+                        Text(if (access.canAsk) "Allow notifications" else "Open Android settings", color = accent)
+                    }
+                }
+            }
+            UpdatePreferences()
+        }
+
         // 1. Security & Walk-Away (Cached · Zero wakes)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -666,3 +681,17 @@ private fun OpeningFilterTile(
         }
     }
 }
+
+internal data class NotificationAccess(
+    val allowed: Boolean = true,
+    val updatesAllowed: Boolean = true,
+    val introduced: Boolean = false,
+    val canAsk: Boolean = false,
+    val dismiss: () -> Unit = {},
+    val enable: () -> Unit = {}
+) {
+    val showIntro get() = !allowed && canAsk && !introduced
+    val updateChannelBlocked get() = allowed && !updatesAllowed
+}
+
+internal val LocalNotificationAccess = androidx.compose.runtime.compositionLocalOf { NotificationAccess() }

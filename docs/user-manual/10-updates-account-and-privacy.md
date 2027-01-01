@@ -43,7 +43,7 @@ By default, OpenGenesis checks GitHub for official releases in the afternoon. A 
 - **Encrypted credentials (`owner_credentials_v2` + Android Keystore AES-256-GCM):** Stored **only** if you check **Use Biometrics** when signing in. Never written in plaintext.
 - **Local app data:** Garage nicknames, silhouettes, paint choices, custom image links, Home Controls, climate presets, Pre-Warm schedules/timers, Notification & Guard preferences, last widget snapshot, Appearance theme, Units, and per-vehicle Efficiency samples/overrides/capacity.
 - **Surround View photos:** Kept in **RAM only** and wiped when leaving the app or signing out, unless you explicitly tap **Save** (which writes a JPEG to `Pictures/OpenGenesis`).
-- **Android protections:** Cloud backup (`allowBackup="false"`) and unencrypted HTTP (`usesCleartextTraffic="false"`) are disabled. On Android 13+, recent-app switcher previews are disabled (`setRecentsScreenshotEnabled(false)`).
+- **Android protections:** Cloud backup (`allowBackup="false"`) and unencrypted HTTP (`usesCleartextTraffic="false"`) are disabled. Android’s recent apps view can show vehicle details from your last screen. On Android 13 and later, Open Genesis hides the preview during account sign-in and verification.
 
 ---
 

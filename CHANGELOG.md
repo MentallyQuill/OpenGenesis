@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0-rc.2](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-rc.2) — Android release candidate
+
+- See the next climate start at a glance. Schedules are sorted by next run, with paused entries last. Set the time with hour, minute and AM/PM wheels.
+- Choose Smooth, Reduced or Off for screen transitions in Appearance.
+- Review what vehicle alerts cover before granting notification access. Update checks alone no longer trigger the permission prompt.
+- Get clearer explanations when Connected Services declines a command, including scheduled climate starts and quick actions.
+- Improved garage dialog positioning and vehicle profile editing.
+- Android’s recent apps preview can now show vehicle details. On Android 13 and later, the preview is hidden during sign-in and verification.
+
 ## [0.9.0-rc.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-rc.1) — Android release candidate
 
 - Navigate while a remote command runs. A second command shows the active operation and is never queued. After 15 seconds the dashboard indicates that it is waiting for the vehicle.

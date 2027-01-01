@@ -517,6 +517,34 @@ internal fun AppearanceScreen(
                 }
             }
         }
+        // Motion & Interface
+        Text("MOTION & INTERFACE", color = Titanium, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Medium)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .luxCardSurface(appearance)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Screen transitions", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    when (appearance.motionMode) {
+                        MotionMode.SMOOTH -> "Subtle slide & crossfade · Interruptible"
+                        MotionMode.REDUCED -> "Gentle crossfade · Pauses ambient loops"
+                        MotionMode.OFF -> "Instant screen cuts · Zero motion"
+                    },
+                    color = Titanium,
+                    fontSize = 12.sp
+                )
+            }
+            LuxSegmentedControl(
+                items = MotionMode.entries.map { it to it.label },
+                selected = appearance.motionMode,
+                onSelect = { onUpdate(appearance.copy(motionMode = it)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Spacer(Modifier.height(8.dp))
     }
 

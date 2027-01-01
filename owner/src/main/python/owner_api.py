@@ -78,15 +78,17 @@ def explain_error(http_status, code, message=""):
         return "Access or PIN was refused by Genesis. Session stopped immediately to protect your account."
     if http_status == 429:
         return "Genesis rate-limited requests temporarily. Wait a few minutes before trying again."
+    if re.search(r"\b(?:feature|service|function|command|option|vehicle|model)\b.{0,50}\b(?:unsupported|not supported)\b|\bunsupported (?:feature|service|command|option|vehicle|model)\b", msg_l):
+        return "Connected Services reports that one or more requested features are unsupported."
     if http_status == 400 or "invalid" in msg_l or "param" in msg_l or code_s in ("4000", "5031"):
         return "Genesis rejected one of the settings for this vehicle model or enrollment."
     if http_status == 404 or "not found" in msg_l:
-        return "This remote feature is not enabled for your vehicle."
-    if http_status in (502, 504) or "timeout" in msg_l or "vehicle" in msg_l or code_s in ("5091", "5001", "5002"):
+        return "Connected Services couldn’t find what you requested."
+    if http_status in (502, 504) or "timeout" in msg_l or "vehicle unreachable" in msg_l or code_s in ("5091", "5001", "5002"):
         return "The vehicle did not respond in time or rejected the request. Check its doors, ignition, and cellular signal."
     if http_status >= 500:
         return "Genesis telematics returned a temporary server error. Your session is still active."
-    return "Genesis rejected this command. Your session is still active."
+    return "Connected Services declined the request without a specific reason."
 
 
 def _is_supported_model(model_code):
@@ -858,6 +860,8 @@ class Garage:
         except CommandRejected as err:
             return json.dumps({
                 "status": "REJECTED",
+                "http": err.http_status,
+                "subCode": err.sub_code,
                 "code": err.code,
                 "message": err.message,
                 "plain": explain_error(err.http_status, err.code, err.message),
@@ -1104,6 +1108,13 @@ def _vehicle_key(email, vin, provider="GENESIS"):
     return hashlib.sha256((email.strip().lower() + ":" + vin.upper()).encode()).hexdigest()
 
 
+def _background_failure(outcome, title):
+    if outcome.startswith("REJECTED:"):
+        rejection = json.loads(outcome.partition(":")[2])
+        return rejection.get("plain") or f"{title} was declined by Connected Services."
+    return f"{title} returned {outcome}."
+
+
 def _connect_background(garage, email, password, pin, vehicle_key, live=False):
     enrolled_text = garage.sign_in(email, password, pin)
     if not enrolled_text.startswith("{"):
@@ -1178,7 +1189,7 @@ def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defros
             bool(steering_wheel) and bool(caps.get("steering_wheel", True)),
         )
         if outcome != "SUBMITTED":
-            return json.dumps({"status": "FAILED", "message": f"Climate request returned {outcome}."})
+            return json.dumps({"status": "FAILED", "message": _background_failure(outcome, "Climate request")})
         for wait_s in (8, 10, 10, 12, 12):
             if _job_stopped_during_wait(stopped, wait_s):
                 break
@@ -1192,7 +1203,7 @@ def run_scheduled_climate(email, password, pin, vehicle_key, temperature, defros
                     "vehicleStatus": vs,
                 })
             if prog == "ERROR":
-                return json.dumps({"status": "ERROR", "message": "Vehicle rejected climate request."})
+                return json.dumps({"status": "ERROR", "message": "Climate request failed. Review the preset and try one option at a time."})
             if prog in ("UNKNOWN", "HALTED"):
                 break
         return json.dumps({
@@ -1280,7 +1291,7 @@ def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_
             return json.dumps({"status": "BLOCKED", "message": "Unsupported background action."})
 
         if outcome != "SUBMITTED":
-            return json.dumps({"status": "FAILED", "message": f"Action returned {outcome}."})
+            return json.dumps({"status": "FAILED", "message": _background_failure(outcome, "Action")})
         for wait_s in (8, 10, 10, 12, 12):
             if _job_stopped_during_wait(stopped, wait_s):
                 break
@@ -1292,7 +1303,7 @@ def run_quick_action(email, password, pin, vehicle_key, action, ac_limit=80, dc_
                     "vehicleStatus": vs,
                 })
             if prog == "ERROR":
-                return json.dumps({"status": "ERROR", "message": "Vehicle rejected command."})
+                return json.dumps({"status": "ERROR", "message": "The command failed. Connected Services gave no specific reason."})
             if prog in ("UNKNOWN", "HALTED"):
                 break
         return json.dumps({"status": "SUBMITTED", "message": "Command sent.", "vehicleStatus": vs})

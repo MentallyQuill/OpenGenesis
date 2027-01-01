@@ -6,6 +6,18 @@ import org.opengenesis.core.vehicleKey
 import java.time.Instant
 
 class UnifiedGarageTest {
+    @Test fun remoteTroubleshootingUsesOnlyRequestedOptions() {
+        val climate = org.opengenesis.core.Climate(seats = listOf(6, 2, 2, 2), steeringWheelHeat = true)
+        val failure = failedRemote("Start climate")
+        assertEquals(listOf("Steering wheel heat", "Front seat heating"),
+            failure.forRequest(org.opengenesis.core.Remote.START, climate).options)
+        assertTrue(failure.forRequest(org.opengenesis.core.Remote.LOCK, climate).options.isEmpty())
+        assertFalse(reviewRemoteSupport(429, "", ""))
+        assertFalse(reviewRemoteSupport(400, "", "HT_533"))
+        assertFalse(reviewRemoteSupport(503, "", ""))
+        assertTrue(reviewRemoteSupport(400, "5031", ""))
+    }
+
     @Test fun existingGenesisKeysSurviveAndProvidersAreDistinct() {
         val email = "Test@example.invalid"
         val vin = "DEMO0000000001234"
@@ -125,12 +137,12 @@ class UnifiedGarageTest {
     }
 
     @Test fun equipmentChoicesHaveTwoLabelsAndNormalizeLegacyValues() {
-        assertEquals("Equipped", equipmentLabel("Unknown"))
-        assertEquals("Equipped", equipmentLabel("Installed"))
-        assertEquals("Unequipped", equipmentLabel("Absent"))
-        assertEquals("Unequipped", equipmentLabel("Unequipped"))
-        assertEquals("Installed", equipmentValue("Equipped"))
-        assertEquals("Absent", equipmentValue("Unequipped"))
+        assertEquals("Supported", equipmentLabel("Unknown"))
+        assertEquals("Supported", equipmentLabel("Installed"))
+        assertEquals("Unsupported", equipmentLabel("Absent"))
+        assertEquals("Unsupported", equipmentLabel("Unequipped"))
+        assertEquals("Installed", equipmentValue("Supported"))
+        assertEquals("Absent", equipmentValue("Unsupported"))
         val legacy = sample.copy(seats = "Unknown", climate = "Unknown", rearSeats = "Unknown",
             steering = "Unknown", mirrors = "Unknown", charging = "Unknown", limits = "Unknown",
             locks = "Unknown", camera = "Unknown", location = "Unknown")

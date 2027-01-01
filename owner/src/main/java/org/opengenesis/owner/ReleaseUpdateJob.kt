@@ -30,7 +30,7 @@ internal object ReleaseUpdates {
         private set
     private const val JOB = 18450
     private const val ALERT = 18450
-    private const val CHANNEL = "release_updates"
+    const val CHANNEL = "release_updates"
     private fun prefs(c: Context) = c.getSharedPreferences("release_updates", Context.MODE_PRIVATE)
     fun automatic(c: Context) = prefs(c).getBoolean("automatic", true)
     fun alerts(c: Context) = prefs(c).getBoolean("alerts", true)

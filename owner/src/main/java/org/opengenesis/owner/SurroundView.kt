@@ -237,7 +237,7 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
                         append("SVM · HTTP $http · Code $code")
                         if (sub.isNotBlank()) append(" ($sub)")
                     }
-                    SvmParseOutcome.Rejected(DiagnosticMessage(header, msg, plain, isError = true))
+                    SvmParseOutcome.Rejected(DiagnosticMessage(header, msg, plain, isError = true, checkSupport = reviewRemoteSupport(http, code, sub)))
                 }
                 "HALTED", "EXPIRED" -> SvmParseOutcome.Halted(obj.optString("message", "Session stopped."))
                 else -> SvmParseOutcome.Unavailable(obj.optString("message", "Surround View unavailable."))
@@ -494,40 +494,7 @@ internal fun SurroundViewScreen(
         }
 
         // Diagnostic Rejection / Error Card if any
-        svm.diagnostic?.let { diag ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .luxCardSurface(appearance, accentBorder = true)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        diag.header,
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "Clear",
-                        color = Titanium,
-                        fontSize = 11.sp,
-                        modifier = Modifier.clickable(onClick = onClearDiagnostic).padding(start = 8.dp)
-                    )
-                }
-                if (diag.rawMessage.isNotBlank()) {
-                    Text(diag.rawMessage, color = Silver, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                }
-                Text(diag.plainExplanation, color = Titanium, fontSize = 12.sp, lineHeight = 16.sp)
-            }
-        }
+        svm.diagnostic?.let { DiagnosticCard(it, onClearDiagnostic) }
 
         if (snap == null) {
             // CALM READY-TO-CAPTURE ENTRY STATE (does NOT auto-load stale cached image)

@@ -12,8 +12,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
@@ -189,8 +187,8 @@ internal fun GarageMenu(
         if (setup) prefs.edit().putBoolean("skipSetup${active.id}", true).apply()
         close()
     }
-    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().appBackdrop(appearance).safeDrawingPadding().verticalScroll(rememberScrollState())
+    GarageDialog(onDismissRequest = ::dismiss) {
+        Column(Modifier.fillMaxSize().appBackdrop(appearance).verticalScroll(rememberScrollState())
             .padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("My Garage", color = Platinum, fontSize = 24.sp)
@@ -232,6 +230,15 @@ internal fun GarageRows(
         order.forEachIndexed { index, item -> editor.putInt("order${item.id}", index) }
         editor.apply()
         refresh()
+    }
+    if (ready.size > 1) {
+        Text("Open on startup", color = Platinum, fontSize = 14.sp)
+        LuxSegmentedControl(
+            items = listOf("default" to "Default", "active" to "Last used", "ask" to "Ask me"),
+            selected = prefs.getString("startupVehicle", if (Vault(context).loadPrefs().autoSelectVehicle) "default" else "ask") ?: "default",
+            onSelect = { prefs.edit().putString("startupVehicle", it).apply(); refresh() },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
     if (ready.isNotEmpty()) Text("MY VEHICLES", color = Titanium, fontSize = 12.sp)
     ready.forEachIndexed { index, car ->

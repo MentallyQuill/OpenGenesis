@@ -489,7 +489,13 @@ internal fun PresetsScreen(
                         val isBeingDragged = activeDrag?.fromSlot == null && activeDrag?.preset?.id == preset.id
                         var cardOrigin by remember { mutableStateOf(Offset.Zero) }
 
-                        Row(
+                        PresetCard(
+                            preset = preset,
+                            d = d,
+                            pinnedIdx = pinnedIdx,
+                            highlighted = highlighted,
+                            detailsModifier = Modifier.clickable { onEditPreset(preset.id) },
+                            onAction = { onRunPreset(preset) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .alpha(if (isBeingDragged) 0.35f else 1f)
@@ -520,135 +526,51 @@ internal fun PresetsScreen(
                                             hoveredUnpin = false
                                         }
                                     )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Dedicated grip handle supports instant drag without long-press delay
-                            var gripOrigin by remember { mutableStateOf(Offset.Zero) }
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .onGloballyPositioned {
-                                        val b = it.boundsInRoot()
-                                        gripOrigin = Offset(b.left, b.top)
-                                    }
-                                    .pointerInput(preset.id) {
-                                        detectDragGestures(
-                                            onDragStart = { localOffset ->
-                                                val rootPt = gripOrigin + localOffset
-                                                activeDrag = ActivePresetDrag(preset, null, rootPt)
-                                                updateHover(rootPt, null)
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                activeDrag?.let { cur ->
-                                                    val nextPt = cur.pointerRoot + dragAmount
-                                                    activeDrag = cur.copy(pointerRoot = nextPt)
-                                                    updateHover(nextPt, null)
-                                                }
-                                            },
-                                            onDragEnd = ::finishDrop,
-                                            onDragCancel = {
-                                                activeDrag = null
-                                                hoveredSlot = null
-                                                hoveredUnpin = false
-                                            }
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                GripGlyph(color = Color(0xFF5C626B), size = 14.dp)
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onEditPreset(preset.id) },
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        preset.name,
-                                        color = Platinum,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (pinnedIdx >= 0) {
-                                        Text(
-                                            "Home #${pinnedIdx + 1}",
-                                            color = accent,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            style = TextStyle(fontFeatureSettings = "tnum"),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(accent.copy(alpha = 0.14f))
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        units.formatTemp(preset.climate.temperature),
-                                        color = Color(0xFFE5E8EC),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
-                                    )
-                                    Text("·", color = Color(0xFF454B53), fontSize = 12.sp)
-                                    if (isDelayed) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            ClockGlyph(color = accent, size = 11.dp)
-                                            Text(
-                                                "In ${preset.delayMinutes}m",
-                                                color = accent,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                style = TextStyle(fontFeatureSettings = "tnum")
-                                            )
+                                },
+                            leading = {
+                                // Dedicated grip handle supports instant drag without long-press delay
+                                var gripOrigin by remember { mutableStateOf(Offset.Zero) }
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .onGloballyPositioned {
+                                            val b = it.boundsInRoot()
+                                            gripOrigin = Offset(b.left, b.top)
                                         }
-                                    } else {
-                                        Text("Now", color = Titanium, fontSize = 12.sp)
-                                    }
-                                    if (preset.climate.extended) {
-                                        Text("·", color = Color(0xFF454B53), fontSize = 12.sp)
-                                        Text("20m", color = Titanium, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                                    }
-                                    Spacer(Modifier.width(2.dp))
-                                    ClimateMicroBadges(preset.climate, d.controls, showDuration = false)
+                                        .pointerInput(preset.id) {
+                                            detectDragGestures(
+                                                onDragStart = { localOffset ->
+                                                    val rootPt = gripOrigin + localOffset
+                                                    activeDrag = ActivePresetDrag(preset, null, rootPt)
+                                                    updateHover(rootPt, null)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    activeDrag?.let { cur ->
+                                                        val nextPt = cur.pointerRoot + dragAmount
+                                                        activeDrag = cur.copy(pointerRoot = nextPt)
+                                                        updateHover(nextPt, null)
+                                                    }
+                                                },
+                                                onDragEnd = ::finishDrop,
+                                                onDragCancel = {
+                                                    activeDrag = null
+                                                    hoveredSlot = null
+                                                    hoveredUnpin = false
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    GripGlyph(color = Color(0xFF5C626B), size = 14.dp)
                                 }
                             }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .then(
-                                        if (highlighted) Modifier.clip(RoundedCornerShape(7.dp)).background(accent)
-                                        else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
-                                    )
-                                    .tactileClickable { onRunPreset(preset) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    isRunning -> StopGlyph(color = appearance.accentForeground, size = 10.dp)
-                                    isArmed -> CloseGlyph(color = appearance.accentForeground, size = 12.dp)
-                                    isDelayed -> ClockGlyph(color = accent, size = 13.dp)
-                                    else -> PlayGlyph(color = if (isWarm) accent else Platinum, size = 11.dp)
-                                }
+                        ) {
+                            when {
+                                isRunning -> StopGlyph(color = appearance.accentForeground, size = 10.dp)
+                                isArmed -> CloseGlyph(color = appearance.accentForeground, size = 12.dp)
+                                isDelayed -> ClockGlyph(color = accent, size = 13.dp)
+                                else -> PlayGlyph(color = if (isWarm) accent else Platinum, size = 11.dp)
                             }
                         }
                     }
@@ -697,6 +619,114 @@ internal fun PresetsScreen(
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun PresetCard(
+    preset: ClimatePreset,
+    d: Dashboard,
+    pinnedIdx: Int,
+    modifier: Modifier,
+    onAction: () -> Unit,
+    leading: @Composable () -> Unit,
+    detailsModifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    actionModifier: Modifier = Modifier,
+    actionIcon: @Composable () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val accent = appearance.accent
+    val units = LocalUnits.current
+    val isDelayed = preset.delayMinutes > 0
+    Row(
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        leading()
+        Column(
+            modifier = Modifier.weight(1f).then(detailsModifier),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    preset.name,
+                    color = Platinum,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (pinnedIdx >= 0) {
+                    Text(
+                        "Home #${pinnedIdx + 1}",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    units.formatTemp(preset.climate.temperature),
+                    color = Color(0xFFE5E8EC),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Text("·", color = Color(0xFF454B53), fontSize = 12.sp)
+                if (isDelayed) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        ClockGlyph(color = accent, size = 11.dp)
+                        Text(
+                            "In ${preset.delayMinutes}m",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                } else {
+                    Text("Now", color = Titanium, fontSize = 12.sp)
+                }
+                if (preset.climate.extended) {
+                    Text("·", color = Color(0xFF454B53), fontSize = 12.sp)
+                    Text("20m", color = Titanium, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                }
+                Spacer(Modifier.width(2.dp))
+                ClimateMicroBadges(preset.climate, d.controls, showDuration = false)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .then(
+                    if (highlighted) Modifier.clip(RoundedCornerShape(7.dp)).background(accent)
+                    else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
+                )
+                .then(actionModifier)
+                .tactileClickable { onAction() },
+            contentAlignment = Alignment.Center
+        ) {
+            actionIcon()
         }
     }
 }

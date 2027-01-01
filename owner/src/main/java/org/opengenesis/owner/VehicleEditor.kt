@@ -15,13 +15,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.opengenesis.core.Vehicle
 import java.time.Year
 
 private enum class ProfileStep(val title: String) {
-    SUMMARY("Edit vehicle"), IDENTITY("Vehicle identity"), FEATURES("Features & equipment"), PAINT("Appearance")
+    SUMMARY("Edit vehicle"), IDENTITY("Vehicle identity"), FEATURES("Remote features"), PAINT("Appearance")
 }
 
 internal fun blankProfile(make: String = "", equipmentState: String = "Absent") =
@@ -127,8 +125,8 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
         saved()
     }
     if (preview) { VehiclePreview(draft) { preview = false }; return }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().appBackdrop(LocalAppearance.current).safeDrawingPadding().imePadding().padding(18.dp)) {
+    GarageDialog(onDismissRequest = ::back) {
+        Column(Modifier.fillMaxSize().appBackdrop(LocalAppearance.current).padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::back) { Text("‹ Back", color = accent) }
                 Text(if (setup) "${step.ordinal} of 3" else "Edit vehicle", color = Platinum)
@@ -140,14 +138,19 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Vehicle profile · No live commands", color = Silver, fontSize = 13.sp)
                     Text(step.title, color = Platinum, fontSize = 23.sp)
-                    if (valid && step != ProfileStep.FEATURES) {
-                        if (sil != null || catalog.model(p) != null) {
-                            val painter = if (sil == null) fleetPainter(p, 640) else remember(sil, paint) {
+                    if (step != ProfileStep.FEATURES && p.model.isNotBlank()) {
+                        val previewProfile = if (p.year != 0 || sil != null || custom) p else {
+                            val latest = catalog.profiles.filter { it.make == p.make && it.name == p.model && !it.undated }
+                                .maxOfOrNull { it.last }
+                            p.copy(year = latest ?: 0)
+                        }
+                        if (sil != null || (!custom && catalog.model(previewProfile) != null)) {
+                            val painter = if (sil == null) fleetPainter(previewProfile, 640) else remember(sil, paint) {
                                 renderPaintedSilhouette(context.applicationContext, sil, paint ?: neutral)
                             }
                             Image(painter, null, Modifier.fillMaxWidth().height(116.dp))
                         }
-                        Text(p.label, color = Platinum, fontSize = 17.sp)
+                        if (valid) Text(p.label, color = Platinum, fontSize = 17.sp)
                     }
                     @Composable fun field(label: String, value: String, change: (String) -> Unit) {
                         OutlinedTextField(value, { change(it.take(36)) }, label = { Text(label) }, singleLine = true,
@@ -210,9 +213,9 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                             }
                         }
                         ProfileStep.FEATURES -> {
-                            Text("Choose Equipped or Unequipped. Equipment cannot enable unsupported commands.", color = Silver)
+                            Text("Select Supported only if Connected Services can control the feature remotely. Your vehicle may have the hardware even if your model or model year doesn’t support remote use.", color = Silver)
                             @Composable fun feature(label: String, value: String, change: (String) -> CustomProfile) {
-                                ProfileChoice(label, equipmentLabel(value), listOf("Equipped", "Unequipped")) {
+                                ProfileChoice(label, equipmentLabel(value), listOf("Supported", "Unsupported")) {
                                     profile = change(equipmentValue(it))
                                 }
                             }
@@ -232,7 +235,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                                 feature("Surround view", p.camera) { p.copy(camera = it) }
                                 feature("Vehicle location", p.location) { p.copy(location = it) }
                             }
-                            Text("Absent features are excluded from remote starts. Review saved schedules after changes.", color = Titanium, fontSize = 13.sp)
+                            Text("Unsupported options are excluded from remote starts. Review saved schedules after changes.", color = Titanium, fontSize = 13.sp)
                         }
                         ProfileStep.PAINT -> {
                             val colors = sil?.paintsForYear(p.year)?.map { it.name to it.swatchColor }
@@ -269,7 +272,7 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
             if (conflict) Text("Powertrain differs from the connected service. Review vehicle identity.", color = accent)
             val next = setup && step != ProfileStep.PAINT
             val done = !setup && step != ProfileStep.SUMMARY
-            Button(enabled = valid && (!conflict || done), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            Button(enabled = valid && (!conflict || done), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 48.dp),
                 onClick = {
                     when {
                         next -> step = ProfileStep.entries[step.ordinal + 1]
