@@ -4,8 +4,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const root = path.resolve(__dirname, '..')
-const inputs = path.resolve(process.argv[2] || 'docs/media/0.8.1/screens')
-const out = path.resolve(process.argv[3] || '.tools/campaign-081')
+const inputs = path.resolve(process.argv[2] || 'docs/media/0.9.0/screens')
+const out = path.resolve(process.argv[3] || '.tools/campaign-090')
 const asset = file => pathToFileURL(path.join(root, 'docs/media', file)).href
 const screen = name => pathToFileURL(path.join(inputs, name + '.png')).href
 const layouts = [[1920,1080],[1280,640],[1024,500],[1080,1350],[1080,1920]]
@@ -23,8 +23,8 @@ const stories = [
   ['activity','CONFIRM','ACTIVITY','header','Unlock and<br>Activity','Check the vehicle before you confirm.<br>Activity lists recent requests.'],
   ['cameras','SURROUND_VIEW','HEALTH','reports','Location and<br>cameras','Vehicle Status includes location.<br>Camera access depends on the vehicle.'],
   ['presets','EDIT_PRESET','PRESETS','fold','Edit a preset','Choose the temperature, run time<br>and defrost options.'],
-  ['schedule','PREWARM','EDIT_SCHEDULE','rise','Pre-Warm<br>schedule','Choose a time and the days<br>you want the schedule to run.'],
-  ['timer','TIMER','NOTIFICATIONS','header','Timer and<br>alerts','Set a one-time delay for climate.<br>Choose which alerts appear.'],
+  ['schedule','SCHEDULES','EDIT_SCHEDULE','rise','Climate<br>schedules','Choose a time and the days<br>you want the schedule to run.'],
+  ['timer','DELAY','NOTIFICATIONS','header','Delay and<br>alerts','Set a one-time delay for climate.<br>Choose which alerts appear.'],
   ['boost','BOOST','CHARGING','reports','Trip Boost','Trip Boost sets the AC limit to 100%<br>until 6 AM.'],
   ['widgets','WIDGET_SETUP','WIDGETS','fold','Android<br>widgets','Choose a vehicle for each widget<br>or follow the active vehicle.'],
   ['about','ABOUT','SETTINGS','rise','About and<br>updates','See the installed version and check<br>GitHub for a newer release.']
@@ -58,7 +58,7 @@ function layout([id,front,back,bg,title,copy],w,h){
   figure{padding:.7vw;border-radius:3.5vw}figure img{border-radius:3vw;outline-width:.4vw}`:''}
   </style><main><img class="brand" alt="OpenGenesis" src="${asset('wordmark.svg')}">
   <article><h1>${title}</h1><p>${copy}</p></article>
-  <footer>APP 0.8.1 &nbsp; / &nbsp; SAMPLE DATA</footer>
+  <footer>APP 0.9.0 &nbsp; / &nbsp; SAMPLE DATA</footer>
   <figure class="back"><img src="${screen(back)}"></figure>
   <figure class="front"><img src="${screen(front)}"></figure></main>`
 }
@@ -70,7 +70,7 @@ async function render(){
     const page=await browser.newPage()
     for(const item of stories){
       if(process.env.STORY && item[0]!==process.env.STORY) continue
-      for(const [width,height] of layouts){
+      for(const [width,height] of (process.env.GALLERY_ONLY ? layouts.slice(0,1) : layouts)){
         const base=path.join(out,item[0]+'-'+width+'x'+height)
         fs.writeFileSync(base+'.html',layout(item,width,height))
         await page.setViewportSize({width,height})

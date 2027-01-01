@@ -2,7 +2,7 @@
 
 **Connected Android app · 0.9.0 · Stable · Build 22**
 
-[Quick start PDF](user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Full PDF](user-manual/OpenGenesis-User-Manual-0.9.0.pdf) · [Offline manual ZIP](user-manual/OpenGenesis-Manual-0.9.0.zip) · [Earlier screen gallery](gallery.md)
+[Quick start PDF](user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Full PDF](user-manual/OpenGenesis-User-Manual-0.9.0.pdf) · [Offline manual ZIP](user-manual/OpenGenesis-Manual-0.9.0.zip) · [0.9.0 screen gallery](gallery.md)
 
 For offline use, extract the ZIP and open `index.html` in your browser. The illustrations use sample data.
 

@@ -1,3 +1,5 @@
+[![OpenGenesis 0.9.0 Home and Efficiency with sample data](docs/media/0.9.0/hero.jpg)](docs/gallery.md)
+
 # OpenGenesis
 
 OpenGenesis is an open-source Android companion for Genesis vehicles. Check range and lock status, warm the cabin, or adjust charging limits from your phone. The connected app talks directly to Genesis Connected Services without a Home Assistant server.
@@ -53,11 +55,17 @@ Available controls depend on your vehicle, enrollment, and phone. [Walk through 
 
 ## Interface preview
 
-| [My Garage](docs/user-manual/08-garage-and-personalization.md) | [Delayed climate start](docs/user-manual/04-climate.md) | [Preset timer](docs/user-manual/04-climate.md) |
-| --- | --- | --- |
-| ![Vehicle profiles](docs/media/0.9.0/garage.png) | ![Choose a delay](docs/media/0.9.0/quick-delay.png) | ![Save a preset delay](docs/media/0.9.0/preset-delay.png) |
+[Browse the full screen gallery](docs/gallery.md) · [Try the interactive demo](https://mentallyquill.github.io/OpenGenesis/)
 
-These 0.9.0 screens use sample data. Available controls depend on your vehicle and account.
+| [Climate presets](docs/gallery.md#climate-presets) | [Charging limits](docs/gallery.md#charging-limits) |
+| --- | --- |
+| [![Cabin climate and saved presets](docs/media/0.9.0/climate.jpg)](docs/gallery.md#climate-presets) | [![AC and DC limits and the confirmation screen](docs/media/0.9.0/charging.jpg)](docs/gallery.md#charging-limits) |
+| [My Garage](docs/gallery.md#manage-garage) | [Climate schedules](docs/gallery.md#climate-schedules) |
+| [![Garage and vehicle customization](docs/media/0.9.0/garage.jpg)](docs/gallery.md#manage-garage) | [![Next climate start and weekly calendar](docs/media/0.9.0/schedule.jpg)](docs/gallery.md#climate-schedules) |
+| [Efficiency history](docs/gallery.md#efficiency-history) | [Android widgets](docs/gallery.md#android-widgets) |
+| [![Efficiency chart and reading editor](docs/media/0.9.0/efficiency.jpg)](docs/gallery.md#efficiency-history) | [![Vehicle selection and three widget sizes](docs/media/0.9.0/widgets.jpg)](docs/gallery.md#android-widgets) |
+
+These Android screens use sample data. Available controls depend on your vehicle and account.
 
 ## Building from source
 
