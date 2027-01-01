@@ -1,0 +1,42 @@
+.sc,.sc-panel,.sc-empty {display:flex;flex-direction:column;gap:14px;font-size:14px;color:#f2f4f6;font-variant-numeric:tabular-nums}
+.sc {padding-bottom:24px}
+.sc b,.sc-row b {font-size:15px;font-weight:600}
+.sc strong {font-size:23px;font-weight:500}
+.sc small,.sc-row small {display:block;color:#a1a7ae;font-size:13px;white-space:pre-line;line-height:1.5}
+.sc-empty {padding:24px;align-items:center}
+.sc-row,.sc-main,.sc-line,.sc-clock {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sc-row {padding:0 14px;min-height:56px;border-radius:12px}
+.sc-main {flex:1;justify-content:flex-start;text-align:left;padding:13px 0;min-width:0;overflow-wrap:anywhere}
+.sc-main svg {flex-shrink:0}
+.sc-accent {color:var(--accent)!important}
+.sc button:disabled {opacity:.32}
+.sc-line {min-height:42px;text-align:left}
+.sc-line button,.sc-overlay button {min-height:40px;padding:0 8px}
+.sc-line button[aria-label$=month] {font-size:26px;min-width:40px}
+.sc-clock {font-size:32px;padding:0 10px;border-radius:12px;gap:4px}
+.sc-wheel {flex:1;touch-action:none;cursor:ns-resize}
+.sc-wheel button {display:block;height:60px;width:100%;font-size:30px;color:#858b92;cursor:ns-resize}
+.sc-wheel button:nth-child(2) {color:#f2f4f6;border-block:1px solid #858b92;font-size:30px}
+.sc-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px 0;padding-block:4px;align-items:center;touch-action:none;text-align:center}
+.sc-rows {grid-template-columns:30px repeat(7,minmax(0,1fr))}
+.sc-grid button[aria-pressed=true] {background:var(--accent);color:var(--accent-fg,#0a0b0c);font-weight:600}
+.sc-grid .sc-skip {text-decoration:line-through;border-color:var(--accent)}
+.sc-overlay {position:absolute;inset:0;z-index:100;display:grid;place-items:center;background:#0009;padding:20px}
+.sc-overlay>div {width:100%;max-width:330px;background:#1b1e22;border-radius:22px;padding:22px;text-align:right}
+.sc-overlay p,.sc-overlay b {display:block;text-align:left;margin-bottom:14px}
+.sc-panel {padding:0;gap:6px}
+.sc-panel .og-seg {touch-action:pan-y;border-radius:16px;padding:3px}
+.sc-panel .og-seg-btn {font-size:13px;min-height:46px;border-radius:13px}
+.sc-panel .og-seg-btn.is-active {color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:none}
+.sc-grid button {height:40px;border-radius:20px;background:transparent;border:none;color:#f2f4f6}
+.sc-grid button.sc-today {outline:1px solid var(--accent)}
+.sc-grid button[aria-pressed=true]:has(+button[aria-pressed=true]):not(:nth-child(7n)) {border-top-right-radius:0;border-bottom-right-radius:0}
+.sc-grid button[aria-pressed=true]:not(:nth-child(7n))+button[aria-pressed=true] {border-top-left-radius:0;border-bottom-left-radius:0}
+.sc-grid.sc-rows button[aria-pressed=true]:has(+button[aria-pressed=true]) {border-top-right-radius:0;border-bottom-right-radius:0}
+.sc-grid.sc-rows button[aria-pressed=true]+button[aria-pressed=true] {border-top-left-radius:0;border-bottom-left-radius:0}
+.demo-dialog {margin:auto;padding:22px;max-width:min(86vw,340px);border-radius:18px;background:#131519;color:#f2f4f6;font-size:14px}
+.demo-dialog::backdrop {background:#0009}
+.demo-dialog h2 {font-size:20px;font-weight:500}
+.demo-dialog p {margin:14px 0;color:#c2c7cd}
+.demo-dialog form {display:flex;justify-content:flex-end;gap:18px}
+.demo-dialog button {min-height:44px}

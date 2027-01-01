@@ -772,6 +772,8 @@
     </div>
   </div>
 
+  <link rel="stylesheet" href="schedules.css">
+  <script src="schedules.js"></script>
   <script>
     // Approved GV70 profile and illumination mask
     const STUDIO_ASSETS = {
@@ -1036,7 +1038,7 @@
       { id: "efficiency", label: "Efficiency" },
       { id: "health", label: "Status" },
       { id: "climate", label: "Climate" },
-      { id: "prewarm", label: "Pre-Warm" },
+      { id: "prewarm", label: "Schedules" },
       { id: "settings", label: "Settings ⚙" },
       { id: "units", label: "Units" },
       { id: "notifications", label: "Notifications" },
@@ -1056,7 +1058,8 @@
       climate:       { title: "Cabin Climate", depth: 1, order: 3, parent: "home" },
       presets:       { title: "Presets", depth: 1, order: 3.5, parent: "home" },
       preset_edit:   { title: "Edit Preset", depth: 2, order: 3.8, parent: "presets" },
-      prewarm:       { title: "Pre-Warm", depth: 1, order: 4, parent: "home" },
+      schedule_edit: { title: "New schedule", depth: 2, order: 4.1, parent: "prewarm" },
+      prewarm:       { title: "Schedules", depth: 1, order: 4, parent: "home" },
       surround:      { title: "Surround View", depth: 2, order: 5, parent: "health" },
       settings:      { title: "Settings", depth: 1, order: 6, parent: "home" },
       notifications: { title: "Notifications & Guards", depth: 2, order: 6.5, parent: "settings" },
@@ -1571,10 +1574,7 @@
         set activeTimer(timer) {
           activeCar().startTimer = timer && {...timer, deadline: Date.now()+timer.totalSec*1000};
         },
-        schedules: [
-          { id: "s1", time: "7:10 AM", days: "Weekdays", preset: "Heat-Up · 82°", enabled: true },
-          { id: "s2", time: "5:25 PM", days: "Mon · Wed · Fri", preset: "Cool-Down · 62°", enabled: false }
-        ]
+        get schedules() { return activeCar().schedules ??= []; }
       },
       homePresetSlots: ["heat_up", "cool_down", null, null], // Slots 1-2 = Row 1; filling Slot 3 or 4 adds Row 2 automatically
       activePresetId: null,
@@ -1873,11 +1873,11 @@
 
     function tempNum(tempF) {
       const f = Number(tempF) || 72;
-      if (state.settings.unitTemp === "C") return ((f - 32) * 5 / 9).toFixed(1).replace(/\.0$/, "");
+      if (state.settings.unitTemp === "C") return String(Math.round((f - 32) * 10 / 9) / 2);
       return String(Math.round(f));
     }
-    function fmtTemp(tempF) { return `${tempNum(tempF)}°`; }
-    function fmtTempUnit(tempF) { return `${tempNum(tempF)}°${state.settings.unitTemp}`; }
+    function fmtTemp(tempF) { return tempF===62?"LO":tempF===82?"HI":`${tempNum(tempF)}°`; }
+    function fmtTempUnit(tempF) { return tempF===62||tempF===82?fmtTemp(tempF):fmtTemp(tempF)+state.settings.unitTemp; }
 
     function fmtPressure(psi) {
       const p = Number(psi) || 36;
@@ -2382,7 +2382,7 @@
             <div class="w-24 h-[2px] rounded-full overflow-hidden" style="background:rgba(255,255,255,0.08);">
               <div class="flow-glide w-10 h-full rounded-full" style="background:${C.accent};"></div>
             </div>
-            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0-rc.1</span>
+            <span class="text-[11px] tnum tracking-[0.06em]" style="color:#858B92;">v0.9.0</span>
           </div>
         </div>`;
     }
@@ -2398,9 +2398,9 @@
             <img src="${grayGv70}" alt="GV70 stylized silhouette" class="w-full h-[126px] object-contain" />
 
             <div class="w-full space-y-2.5 pt-1">
-              <input type="email" value="${saveOn ? 'owner@example.com' : ''}" class="og-input" placeholder="Email" />
-              <input type="password" value="" class="og-input" placeholder="Password" />
-              <input type="password" value="" maxlength="4" class="og-input tnum" placeholder="4-digit PIN" />
+              <input readonly autocomplete="off" type="email" value="${saveOn ? 'owner@example.com' : ''}" class="og-input" placeholder="Email" />
+              <input readonly autocomplete="off" type="password" value="0000" class="og-input" placeholder="Password" />
+              <input readonly autocomplete="off" type="password" value="0000" maxlength="4" class="og-input tnum" placeholder="4-digit PIN" />
             </div>
 
             <div class="w-full flex items-center justify-between gap-3 px-0.5 pt-1">
@@ -2420,7 +2420,8 @@
             </div>
           </div>
 
-          <button data-nav="home" class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
+          <small class="text-center text-gray-400">Sample account · No credentials needed</small>
+          <button data-demo-login class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
             Sign in
           </button>
         </div>`;
@@ -2520,14 +2521,6 @@
       const on = isClimateOn();
       const cTint = on ? climateTint(car.temp) : "#6B717A";
       const locked = state.healthMode === "critical" ? false : car.locked;
-      const timer = state.prewarm.activeTimer;
-      const timerPreset = timer ? getPresetById(timer.presetId) : null;
-      const nextSched = timer
-        ? `Timer · In ${formatArmedRemain(timer.remainingSec)} · ${timerPreset ? timerPreset.name : 'Climate'}`
-        : (() => {
-            const activeS = state.prewarm.schedules.find(s => s.enabled);
-            return activeS ? `Pre-Warm · ${activeS.days} ${activeS.time}` : "Pre-Warm · Off";
-          })();
       const homePresets = getHomeVisiblePresets();
 
       return `
@@ -2576,11 +2569,14 @@
 
           <!-- Vehicle Hero: tapping the car picture opens Vehicle Status & Details -->
           <div class="flex flex-col items-center pt-3 pb-1.5 gap-1.5">
+            ${car.pending?`<button data-edit-car="${car.id}" class="h-[146px] w-full text-center">
+              <img src="${carImageUrl(car)}" alt="" class="h-[82px] w-full object-contain">
+              <span class="block sc-accent">Finish vehicle setup</span><small>Choose your vehicle and paint color</small></button>`:`
             <div data-nav="health" class="car-hero-tap w-full h-[146px] flex items-center justify-center" title="Open vehicle status & details">
               <img src="${carImageUrl(car)}" alt="${carModelTitle(car)}" class="w-full h-[146px] object-contain" />
-            </div>
+            </div>`}
             <div class="flex items-start justify-center gap-1.5 text-sm font-medium h-[28px]">
-              <button data-nav="health" class="pressable" style="color:${locked ? '#F2F4F6' : C.accent};">${locked ? 'Locked' : 'Unlocked'}</button>
+              <button data-nav="health" class="pressable" style="color:${locked ? '#F2F4F6' : C.accent};">${state.doorDelivery ? 'Checking doors…' : locked ? 'Locked' : 'Unlocked'}</button>
               <span style="color:#4F555D;">·</span>
               <button data-nav="climate" class="pressable inline-flex flex-col items-stretch">
                 <div class="inline-flex items-center gap-1.5">
@@ -2655,14 +2651,7 @@
               </button>`}
           </div>
 
-          <!-- Pre-Warm Row -->
-          <button data-nav="prewarm" class="lux-card w-full rounded-[11px] px-3.5 py-2.5 flex items-center justify-between pressable text-left">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span style="color:${nextSched.includes('Off') ? '#C2C7CD' : C.accent};">${I.clock}</span>
-              <span class="text-xs font-medium truncate" style="color:#F2F4F6;">${nextSched}</span>
-            </div>
-            <span style="color:#858B92;">${I.chevron}</span>
-          </button>
+          ${scheduleHome()}
           `:''}
 
           ${state.homeDropdownOpen ? `
@@ -3011,7 +3000,7 @@
               </div>
 
               <!-- Scrollable Chart Viewport (scrollbar hidden for clean instrument cluster look) -->
-              <div id="eff-scroll-wrap" class="no-scrollbar overflow-x-auto pb-1 select-none" style="-webkit-overflow-scrolling:touch;cursor:grab;">
+              <div id="eff-scroll-wrap" class="no-scrollbar overflow-x-auto pb-1 select-none" style="overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;cursor:grab;">
                 <svg id="eff-svg-graph" viewBox="0 0 ${svgW} ${svgH}" style="width:${svgW}px;height:${svgH}px;" class="block overflow-visible">
                   <defs>
                     <linearGradient id="${uid}_area" x1="0" y1="0" x2="0" y2="1">
@@ -3504,7 +3493,7 @@
             </div>
             <div class="flex items-center justify-between gap-1">
               <div class="flex items-center gap-1.5">
-                <span class="text-sm font-semibold tnum leading-none" style="color:#F2F4F6;">${p.temp}°</span>
+                <span class="text-sm font-semibold tnum leading-none" style="color:#F2F4F6;">${fmtTemp(p.temp)}</span>
                 ${isDelayed
                   ? `<span class="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-[4px] leading-none tnum" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">${I.clockSz(9)}<span>${p.delayMin}m</span></span>`
                   : (p.extended ? `<span class="text-[10px] px-1 py-0.5 rounded-[3px] leading-none tnum" style="background:rgba(255,255,255,0.06);color:#A6ACB4;">20m</span>` : '')}
@@ -3562,7 +3551,7 @@
                           : ''}
                       </div>
                       <div class="flex items-center flex-wrap gap-1.5 mt-1 text-xs">
-                        <span class="font-semibold tnum leading-none" style="color:#E5E8EC;">${p.temp}°</span>
+                        <span class="font-semibold tnum leading-none" style="color:#E5E8EC;">${fmtTemp(p.temp)}</span>
                         <span style="color:#454B53;">·</span>
                         ${isDelayed
                           ? `<span class="inline-flex items-center gap-0.5 font-medium tnum" style="color:${C.accent};">${I.clockSz(11)}<span>In ${p.delayMin}m</span></span>`
@@ -3588,7 +3577,7 @@
     function renderPresetEditScreen() {
       const p = getPresetById(state.editPresetId) || state.presets[0];
       if (!p) return renderPresetsScreen();
-      const canDelete = state.presets.length > 1;
+      const canDelete = state.presets.length > 1 && !schedulePresetReturn;
 
       const ticks = [];
       for (let t = 62; t <= 82; t++) {
@@ -3689,49 +3678,6 @@
         </div>`;
     }
 
-    function renderPreWarmScreen() {
-      const pw = state.prewarm;
-      const timer = pw.activeTimer;
-      const timerPreset = timer ? getPresetById(timer.presetId) : null;
-      const timerMin = timer ? Math.max(1, Math.ceil(timer.remainingSec / 60)) : null;
-      return `
-        <div class="flex flex-col gap-4">
-          <div class="flex items-center justify-between">
-            <button data-nav="home" class="hdr-icon pressable" title="Back">${I.back}</button>
-            <span class="text-sm font-medium" style="color:#F2F4F6;">Pre-Warm</span>
-            <span class="w-9"></span>
-          </div>
-
-          <div class="lux-card rounded-[12px] p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Quick Timer</span>
-              ${timer ? `<span class="text-xs font-semibold tnum" style="color:${C.accent};">In ${timerMin}m · ${timerPreset ? timerPreset.name : 'Current climate'}</span>` : `<span class="text-xs" style="color:#858B92;">Off</span>`}
-            </div>
-            <div class="grid grid-cols-4 gap-2">
-              ${[15, 30, 45, 60].map(m => {
-                const active = timer && Math.round(timer.totalSec / 60) === m;
-                return `<button data-pw-timer="${m}" class="${active ? 'lux-pill is-champagne' : 'lux-btn'} pressable h-10 rounded-[9px] text-xs font-semibold tnum" style="${active ? '' : 'color:#C2C7CD;'}">${m}m</button>`;
-              }).join("")}
-            </div>
-            ${timer ? `<button data-pw-timer="0" class="lux-btn pressable w-full h-9 rounded-[8px] text-xs font-medium" style="color:${C.accent};">Cancel timer</button>` : ''}
-          </div>
-
-          <div class="space-y-2">
-            <div class="px-0.5"><span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Weekly Schedules</span></div>
-            <div class="lux-card rounded-[12px] divide-y" style="border-color:rgba(255,255,255,0.06);">
-              ${pw.schedules.map(s => `
-                <button data-pw-sched="${s.id}" class="pressable w-full px-4 py-3.5 flex items-center justify-between text-left" style="border-color:rgba(255,255,255,0.06);">
-                  <div>
-                    <div class="text-base font-semibold tnum" style="color:${s.enabled ? '#F2F4F6' : '#858B92'};">${s.time}</div>
-                    <div class="text-xs mt-0.5" style="color:#858B92;">${s.days} · ${s.preset}</div>
-                  </div>
-                  ${renderSwitch(s.enabled)}
-                </button>`).join("")}
-            </div>
-          </div>
-        </div>`;
-    }
-
     const WALKAWAY_DELAY_STOPS = [10, 20, 30, 60];
     function walkDelayToIdx(min) {
       const idx = WALKAWAY_DELAY_STOPS.indexOf(min);
@@ -3763,11 +3709,6 @@
     function renderSettingsScreen() {
       const car = activeCar();
       const s = state.settings;
-      const modeDesc = state.motionMode === "smooth"
-        ? "Subtle slide & crossfade · Interruptible"
-        : state.motionMode === "reduced"
-        ? "Gentle crossfade · Pauses ambient loops"
-        : "Instant screen cuts · Zero motion";
       const bgLabel = state.backdrop === "carbon" ? "Carbon" : state.backdrop === "solid" ? "Solid" : "Custom gradient";
       const accentName = ACCENT_PRESETS.find(p => p.hex.toLowerCase() === state.accentHex.toLowerCase())?.name || state.accentHex.toUpperCase();
       const rimText = state.rimStrength === 0 ? "Rim off" : `Rim ${state.rimStrength}%`;
@@ -3802,7 +3743,7 @@
             <button data-nav="notifications" class="pressable w-full px-4 py-3.5 flex items-center justify-between text-left" style="border-color:rgba(255,255,255,0.06);">
               <div class="min-w-0 pr-2">
                 <div class="text-sm font-medium" style="color:#F2F4F6;">Notifications &amp; Guards</div>
-                <div class="text-xs mt-0.5 truncate" style="color:#858B92;">${notificationsSummaryText(car)}</div>
+                <div class="text-xs mt-0.5 truncate" style="color:#858B92;">${s.alertsBlocked?'Permission required':notificationsSummaryText(car)}</div>
               </div>
               <span style="color:${C.accent};">${I.chevron}</span>
             </button>
@@ -3815,28 +3756,14 @@
             </button>
           </div>
 
-          <div class="space-y-2">
-            <div class="px-0.5"><span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Motion &amp; Interface</span></div>
-            <div class="lux-card px-4 py-3.5 space-y-2.5">
-              <div>
-                <div class="text-sm font-medium" style="color:#F2F4F6;">Screen transitions</div>
-                <div class="text-xs mt-0.5" style="color:#858B92;">${modeDesc}</div>
-              </div>
-              <div class="og-seg grid-cols-3">
-                ${MOTION_MODES.map(m => `
-                  <button data-set-motion="${m.id}" class="og-seg-btn pressable ${state.motionMode === m.id ? 'is-active' : ''}">${m.label}</button>
-                `).join("")}
-              </div>
-            </div>
-          </div>
-
           <div class="lux-card divide-y" style="border-color:rgba(255,255,255,0.06);">
-            <button data-setting-toggle="autoSelect" class="pressable w-full px-4 py-3 flex items-center justify-between text-left">
-              <div>
-                <div class="text-sm font-medium" style="color:#F2F4F6;">Auto-select vehicle</div>
-                <div class="text-xs mt-0.5" style="color:#858B92;">${carDisplayName(car)}</div>
-              </div>
-              ${renderSwitch(s.autoSelect)}
+            <button data-setting-toggle="locationExpanded" class="w-full px-4 py-3 flex items-center justify-between text-sm">
+              Location &amp; vehicle data <span class="sc-accent">${s.locationExpanded?'Hide':'Show'}</span>
+            </button>
+            ${s.locationExpanded?`
+            <button data-location-demo class="w-full px-4 py-3 flex items-center justify-between text-left text-sm">
+              <span>Live GPS Compass<small class="block text-xs text-gray-400">${s.locationDemo?'Permission granted':'Tap to enable phone GPS &amp; compass'}</small></span>
+              <span class="sc-accent">${s.locationDemo?'On':'Enable'}</span>
             </button>
             <button data-nav="activity" class="pressable w-full px-4 py-3 flex items-center justify-between text-left" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-sm font-medium" style="color:#F2F4F6;">Activity</span>
@@ -3845,7 +3772,7 @@
             <button data-nav="telemetry" class="pressable w-full px-4 py-3 flex items-center justify-between text-left" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-sm font-medium" style="color:#F2F4F6;">Telemetry</span>
               <span class="inline-flex items-center gap-1.5 text-xs" style="color:#858B92;"><span>${carIsEv(car) ? 'GCS · EV' : 'GCS · Gas'}</span>${I.chevron}</span>
-            </button>
+            </button>`:''}
           </div>
 
           <div class="lux-card rounded-[11px]">
@@ -3853,17 +3780,19 @@
               <span class="text-sm">Update notifications<small class="block text-xs text-gray-400">Check for official releases each afternoon and send one silent notification per release.</small></span>
               ${renderSwitch(state.settings.automaticUpdates && state.settings.updateNotifications)}</button>
           </div>
+          ${s.alertsBlocked&&s.updateNotifications?'<button data-setting-toggle="alertsBlocked" class="text-xs sc-accent">Update notifications blocked · Open Android settings</button>':''}
           <button data-nav="about" class="lux-card pressable w-full px-4 py-3.5 flex items-center justify-between text-left">
             <div class="min-w-0 pr-2">
               <div class="text-sm font-medium" style="color:#F2F4F6;">About OpenGenesis</div>
               <div class="text-xs mt-0.5 truncate" style="color:#858B92;">Version &amp; open-source repository</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-xs tnum" style="color:#858B92;">v0.9.0-rc.1</span>
+              <span class="text-xs tnum" style="color:#858B92;">v0.9.0</span>
               <span style="color:${C.accent};">${I.chevron}</span>
             </div>
           </button>
 
+          <button data-signout class="sc-accent h-12 text-sm">Sign out</button>
           <!-- Clean OPENGENESIS Dual-Weight Wordmark Footer -->
           <div class="flex items-center justify-center pt-1 pb-2 opacity-75">
             ${renderWordmarkDualWeight(136)}
@@ -3884,7 +3813,7 @@
           <div class="lux-card rounded-[12px] px-4 py-5 flex flex-col items-center text-center gap-3.5">
             <div class="w-full px-3 flex justify-center">${renderWordmarkDualWeight(200)}</div>
             <img src="${grayGv70}" alt="GV70 stylized silhouette" class="w-full h-[98px] object-contain" />
-            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0-rc.1</span>
+            <span class="text-xs font-semibold tnum px-2.5 py-1 rounded-[6px]" style="background:rgba(var(--acc-r),var(--acc-g),var(--acc-b),0.14);color:${C.accent};">v0.9.0</span>
             <p class="text-xs leading-relaxed" style="color:#C2C7CD;">
               Open-source Android companion for US Genesis Connected Services. Communicates directly with your vehicle with on-device encrypted storage and no third-party servers.
             </p>
@@ -3893,7 +3822,7 @@
           <div class="lux-card rounded-[11px] divide-y" style="border-color:rgba(255,255,255,0.06);">
             <div class="px-4 py-3 flex items-center justify-between">
               <span class="text-xs" style="color:#858B92;">Version</span>
-              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0-rc.1</span>
+              <span class="text-xs font-medium tnum" style="color:${C.accent};">v0.9.0</span>
             </div>
             <div class="px-4 py-3 flex items-center justify-between" style="border-color:rgba(255,255,255,0.06);">
               <span class="text-xs" style="color:#858B92;">License</span>
@@ -3928,7 +3857,7 @@
             return `
               <button data-about-update="check" ${isChecking ? 'disabled' : ''} class="lux-card ${isChecking ? '' : 'pressable'} w-full rounded-[11px] px-4 py-3 flex items-center justify-between text-left">
                 <div class="min-w-0 pr-2">
-                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0-rc.1' : 'Check for Updates')}</div>
+                  <div class="text-xs font-medium" style="color:#F2F4F6;">${isChecking ? 'Checking GitHub Releases…' : (isUpToDate ? 'Up to date · v0.9.0' : 'Check for Updates')}</div>
                   <div class="text-[11px] mt-0.5" style="color:#858B92;">${isChecking ? 'api.github.com/repos/MentallyQuill/OpenGenesis' : (isUpToDate ? 'Tap again to preview update available state' : 'Checks GitHub Releases · Opens in browser')}</div>
                 </div>
                 <span style="color:${isUpToDate || isChecking ? C.accent : '#858B92'};display:inline-flex;">${isUpToDate ? I.check(15) : I.sync(isChecking)}</span>
@@ -4162,7 +4091,7 @@
           <div class="space-y-1.5">
             <div class="px-0.5"><span class="text-[11px] font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Climate &amp; Schedules</span></div>
             <div class="lux-card divide-y" style="border-color:rgba(255,255,255,0.06);">
-              ${toggleRow("scheduleAlerts", "Schedule & timer alerts", "Notify when weekly schedules or delayed timers trigger")}
+              ${toggleRow("scheduleAlerts", "Schedule & timer alerts", "Notify when schedules or delayed timers trigger")}
             </div>
           </div>
 
@@ -4315,6 +4244,12 @@
     }
 
     function renderAppearanceScreen() {
+      const modeDesc = state.motionMode === "smooth"
+        ? "Subtle slide & crossfade · Interruptible"
+        : state.motionMode === "reduced"
+        ? "Gentle crossfade · Pauses ambient loops"
+        : "Instant screen cuts · Zero motion";
+
       const car = activeCar();
       const paint = paintInfo(car);
       const isSolidBg = state.backdrop === "solid";
@@ -4486,6 +4421,20 @@
               </div>
             </div>
           </div>
+          <div class="space-y-2">
+            <div class="lux-card px-4 py-3.5 space-y-2.5">
+              <div>
+                <div class="text-sm font-medium" style="color:#F2F4F6;">Screen transitions</div>
+                <div class="text-xs mt-0.5" style="color:#858B92;">${modeDesc}</div>
+              </div>
+              <div class="og-seg grid-cols-3">
+                ${MOTION_MODES.map(m => `
+                  <button data-set-motion="${m.id}" class="og-seg-btn pressable ${state.motionMode === m.id ? 'is-active' : ''}">${m.label}</button>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+
         </div>`;
     }
 
@@ -4611,7 +4560,7 @@
       state.activeVehicleId=configuredGenesis.id;
       state.editVehicleId=null;
       state.route="home";state.garageOrigin="home";
-      state.prewarm.schedules=[];
+
       Object.keys(state.widgets).forEach(k=>state.widgets[k]="follow");
       resetSvmForVehicleChange();
     }
@@ -5227,6 +5176,7 @@
         case "presets": return renderPresetsScreen();
         case "preset_edit": return renderPresetEditScreen();
         case "health": return renderHealthScreen();
+        case "schedule_edit": return scheduleEditor();
         case "prewarm": return renderPreWarmScreen();
         case "surround": return renderSurroundScreen();
         case "settings": return renderSettingsScreen();
@@ -5311,6 +5261,9 @@
 
     function navigate(nextRoute, opts = {}) {
       if (!ROUTE_META[nextRoute]) return;
+      if (nextRoute === "preset_edit") schedulePresetReturn = state.route === "schedule_edit";
+      if (state.route === "preset_edit" && schedulePresetReturn && nextRoute === "presets") nextRoute = "schedule_edit";
+      if (nextRoute === "schedule_edit" && !scheduleDraft) return;
       if (nextRoute === "charging" && !carIsEv(activeCar())) nextRoute = "health";
       if (opts.garageOrigin) state.garageOrigin = opts.garageOrigin;
       if (opts.hcOrigin) state.homeControlsOrigin = opts.hcOrigin;
@@ -5512,6 +5465,43 @@
     }
 
     function bindScreenInteractions(layer) {
+      bindSchedules(layer);
+      layer.querySelector('[data-location-demo]')?.addEventListener('click',()=>{
+        state.settings.locationDemo=true;
+        rerenderCurrentScreenInPlace();
+        commandNotice("Sample location · No device access");
+      });
+      layer.querySelector('[data-signout]')?.addEventListener('click',()=>{
+        const dialog=document.createElement('dialog');
+        dialog.className='demo-dialog';
+        dialog.innerHTML=`<h2>Sign out of all vehicles?</h2>
+          <p>This removes saved logins, local vehicles, schedules and presets. Pending charge limit resets will stop. Check charge limits directly before continuing.</p>
+          <form method="dialog"><button>Cancel</button><button class="sc-accent" value="reset">Sign out</button></form>`;
+        document.getElementById('live-phone').append(dialog);
+        dialog.onclose=()=>{
+          dialog.remove();
+          if(dialog.returnValue==='reset'){
+            location.hash='login';
+            location.reload();
+          }
+        };
+        dialog.showModal();
+      });
+      layer.querySelector('[data-demo-login]')?.addEventListener('click',()=>{
+        history.replaceState(null,'',location.pathname+location.search);
+        navigate('home');
+        const dialog=document.createElement('dialog');
+        dialog.className='demo-dialog';
+        dialog.innerHTML=`<h2>Stay informed about your vehicle</h2>
+          <p>Allow notifications for unlocked doors, open windows, battery warnings, climate updates and scheduled activity. You can choose which alerts to receive in Notifications &amp; Guards.</p>
+          <form method="dialog"><button>Maybe later</button><button class="sc-accent" value="enable">Enable notifications</button></form>`;
+        document.getElementById('live-phone').append(dialog);
+        dialog.onclose=()=>{
+          state.settings.alertsBlocked=dialog.returnValue!=='enable';
+          dialog.remove();
+        };
+        dialog.showModal();
+      });
       layer.querySelectorAll("[data-nav]").forEach(el => {
         el.onclick = (e) => {
           e.stopPropagation();
@@ -5700,6 +5690,7 @@
       });
       layer.querySelectorAll("[data-app-reset]").forEach(el => {
         el.onclick = () => {
+          state.motionMode = "smooth";
           state.accentHex = "#D4B483";
           state.fillStyle = "gradient";
           state.gradFeel = "top";
@@ -6168,7 +6159,7 @@
             state.climateState = p.extended ? "extended_queued" : "running";
             state.climateTotalSec = p.extended ? 1200 : 600;
             state.climateRemainSec = state.climateTotalSec;
-            state.activityLog.unshift({ action: `${p.name} · ${p.temp}°F`, status: "Confirmed", time: "Just now" });
+            state.activityLog.unshift({ action: `${p.name} · ${fmtTempUnit(p.temp)}`, status: "Confirmed", time: "Just now" });
           });
         };
       });
@@ -6214,9 +6205,6 @@
           state.editPresetId = state.presets[0].id;
           navigate("presets");
         };
-      });
-      layer.querySelectorAll("[data-pw-sched]").forEach(el => {
-        el.onclick = () => { const s = state.prewarm.schedules.find(x => x.id === el.dataset.pwSched); if (s) s.enabled = !s.enabled; rerenderCurrentScreenInPlace(); };
       });
       layer.querySelectorAll("[data-cmode]").forEach(el => {
         el.onclick = () => { state.chargeMode = el.dataset.cmode; rerenderCurrentScreenInPlace(); };
@@ -6461,8 +6449,16 @@
         const vehicle = activeCar();
         commandNotice(operations[kind] + "…");
         state.pendingAction = kind;
+        if (kind === "lock" || kind === "unlock") {
+          setTimeout(() => {
+            state.doorDelivery = true;
+            commandNotice((kind === "lock" ? "Lock" : "Unlock") + " delivered · Checking status…");
+            rerenderCurrentScreenInPlace();
+          }, 800);
+        }
         rerenderCurrentScreenInPlace();
         setTimeout(() => {
+          state.doorDelivery = false;
           state.pendingAction = null;
           onDone();
           const confirmation = {lock:"Doors locked", unlock:"Doors unlocked", climate_on:"Climate started", climate_off:"Climate stopped", lights:"Exterior lights flashed", horn:"Horn and lights triggered", charge:vehicle.charging ? "Charging started" : "Charging stopped"};
@@ -7248,6 +7244,11 @@
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (state.route === "schedule_edit") {
+          if (confirmScheduleDelete) { confirmScheduleDelete=false; rerenderCurrentScreenInPlace(); }
+          else navigate(scheduleDraft.origin);
+          return;
+        }
         if (activeColorSheet) { closeColorSheet(true); return; }
         if (state.hornConfirmOpen) { state.hornConfirmOpen = false; rerenderCurrentScreenInPlace(); return; }
         if (state.homeDropdownOpen) { state.homeDropdownOpen = false; rerenderCurrentScreenInPlace(); return; }
@@ -7315,6 +7316,7 @@
 
     // Boot
     initGarageScenario();
+    if (location.hash === "#login") state.route="login";
     if (location.hash === "#garage") state.route = "garage_manage";
     if (location.hash === "#climate") state.route = "climate";
     rerenderCurrentScreenInPlace();
@@ -7333,6 +7335,7 @@
     requestAnimationFrame(animateCompass);
 
     setInterval(() => {
+      runSchedules();
       if (state.prewarm.activeTimer) {
         const t = state.prewarm.activeTimer;
         const prevMin = Math.ceil(t.remainingSec / 60);
