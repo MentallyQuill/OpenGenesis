@@ -16,8 +16,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -106,10 +104,8 @@ internal fun ModularHomeControlRow(
 ) {
     val appearance = LocalAppearance.current
     val accent = appearance.accent
-    val haptic = LocalHapticFeedback.current
     val r = d.report
-    val isBusy = d.busy != null
-    val blocked = d.blocked(now)
+    val blocked = d.disabledButtons(now)
     val climateActive = d.history.climateIlluminated(r, now)
     val chargeActive = d.history.chargingIlluminated(r, now)
 
@@ -154,13 +150,13 @@ internal fun ModularHomeControlRow(
             }
             val accentActive = pending || (id == "climate" && climateActive) || (id == "charge" && chargeActive)
             val enabled = previewOnly || when (id) {
-                "lock" -> d.controls.locks && d.controls.supported && !isBusy && Remote.LOCK !in blocked
-                "unlock" -> d.controls.locks && d.controls.supported && !isBusy && Remote.UNLOCK !in blocked && Build.VERSION.SDK_INT >= 30
-                "climate" -> d.controls.climate && !isBusy &&
+                "lock" -> d.controls.locks && d.controls.supported && Remote.LOCK !in blocked
+                "unlock" -> d.controls.locks && d.controls.supported && Remote.UNLOCK !in blocked && Build.VERSION.SDK_INT >= 30
+                "climate" -> d.controls.climate &&
                     ((!climateActive && Remote.START !in blocked) || (climateActive && Remote.STOP !in blocked))
-                "lights" -> d.controls.supported && !isBusy && Remote.LIGHTS !in blocked
-                "horn" -> d.controls.supported && !isBusy && Remote.HORN_LIGHTS !in blocked
-                "charge" -> d.controls.charging && !isBusy &&
+                "lights" -> d.controls.supported && Remote.LIGHTS !in blocked
+                "horn" -> d.controls.supported && Remote.HORN_LIGHTS !in blocked
+                "charge" -> d.controls.charging &&
                     (r.pluggedIn != true || (!chargeActive && Remote.CHARGE_START !in blocked) || (chargeActive && Remote.CHARGE_STOP !in blocked))
                 else -> false
             }
@@ -202,7 +198,6 @@ internal fun ModularHomeControlRow(
                 Modifier.combinedClickable(
                     enabled = enabled,
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         when (id) {
                             "lock" -> onLock()
                             "unlock" -> onUnlock()
@@ -213,7 +208,6 @@ internal fun ModularHomeControlRow(
                         }
                     },
                     onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLongPressCustomize()
                     }
                 )

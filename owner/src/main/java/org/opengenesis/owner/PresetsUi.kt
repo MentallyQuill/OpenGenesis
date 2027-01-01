@@ -26,11 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,7 +53,6 @@ internal fun HomePresetsSection(
     activePresetId: String?,
     timer: CountdownTimer?,
     now: Instant,
-    isBusy: Boolean,
     onOpenPresets: () -> Unit,
     onEditPreset: (String) -> Unit,
     onRunPreset: (ClimatePreset) -> Unit
@@ -63,7 +60,6 @@ internal fun HomePresetsSection(
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     val units = LocalUnits.current
-    val haptic = LocalHapticFeedback.current
     val activeTimer = timer?.takeIf { it.isActiveAt(now) }
 
     val homePresets = remember(presets, homePresetSlots) {
@@ -139,7 +135,6 @@ internal fun HomePresetsSection(
                                         .combinedClickable(
                                             onClick = { onEditPreset(preset.id) },
                                             onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onOpenPresets()
                                             }
                                         ),
@@ -243,7 +238,7 @@ internal fun HomePresetsSection(
                                             if (highlighted) Modifier.clip(RoundedCornerShape(7.dp)).background(accent)
                                             else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
                                         )
-                                        .tactileClickable(enabled = !isBusy) { onRunPreset(preset) },
+                                        .tactileClickable { onRunPreset(preset) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     when {
@@ -287,8 +282,6 @@ internal fun PresetsScreen(
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     val units = LocalUnits.current
-    val haptic = LocalHapticFeedback.current
-    val isBusy = d.busy != null
     val climateActive = d.history.climateIlluminated(d.report, now)
     val activeTimer = timer?.takeIf { it.isActiveAt(now) }
     val presetsById = remember(presets) { presets.associateBy { it.id } }
@@ -307,7 +300,6 @@ internal fun PresetsScreen(
         val hitSlot = slotBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key
         val hitUnpin = hitSlot == null && fromSlot != null && (libraryBounds?.contains(rootPos) == true)
         if (hitSlot != hoveredSlot && hitSlot != null) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
         hoveredSlot = hitSlot
         hoveredUnpin = hitUnpin
@@ -330,12 +322,10 @@ internal fun PresetsScreen(
             if (prevIdx != null && prevIdx != targetSlot && prevIdx in 0..3) {
                 next[prevIdx] = existingAtTarget
             }
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             saveSlotsCb(next)
         } else if (drag.fromSlot != null && (unpin || slotBounds.values.none { it.contains(drag.pointerRoot) })) {
             if (drag.fromSlot in 0..3) {
                 next[drag.fromSlot] = null
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 saveSlotsCb(next)
             }
         }
@@ -422,7 +412,6 @@ internal fun PresetsScreen(
                                         saveSlotsCb(next)
                                     },
                                     onStartDrag = { preset, rootPt ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         activeDrag = ActivePresetDrag(preset, slotIdx, rootPt)
                                         updateHover(rootPt, slotIdx)
                                     },
@@ -512,7 +501,6 @@ internal fun PresetsScreen(
                                 .pointerInput(preset.id) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { localOffset ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             val rootPt = cardOrigin + localOffset
                                             activeDrag = ActivePresetDrag(preset, null, rootPt)
                                             updateHover(rootPt, null)
@@ -549,7 +537,6 @@ internal fun PresetsScreen(
                                     .pointerInput(preset.id) {
                                         detectDragGestures(
                                             onDragStart = { localOffset ->
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 val rootPt = gripOrigin + localOffset
                                                 activeDrag = ActivePresetDrag(preset, null, rootPt)
                                                 updateHover(rootPt, null)
@@ -653,7 +640,7 @@ internal fun PresetsScreen(
                                         if (highlighted) Modifier.clip(RoundedCornerShape(7.dp)).background(accent)
                                         else Modifier.luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
                                     )
-                                    .tactileClickable(enabled = !isBusy) { onRunPreset(preset) },
+                                    .tactileClickable { onRunPreset(preset) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 when {
@@ -927,7 +914,6 @@ internal fun EditPresetScreen(
     var name by remember(preset.id) { mutableStateOf(preset.name) }
     var climate by remember(preset.id) { mutableStateOf(preset.climate.sanitizeFor(controls)) }
     var delayMin by remember(preset.id) { mutableIntStateOf(preset.delayMinutes.coerceIn(0, 120)) }
-    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
@@ -984,7 +970,6 @@ internal fun EditPresetScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 FlatStepButton("−", size = 40.dp, enabled = climate.temperature > 62) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     climate = climate.copy(temperature = climate.temperature - 1)
                 }
                 Text(
@@ -996,7 +981,6 @@ internal fun EditPresetScreen(
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 FlatStepButton("+", size = 40.dp, enabled = climate.temperature < 82) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     climate = climate.copy(temperature = climate.temperature + 1)
                 }
             }
@@ -1011,7 +995,6 @@ internal fun EditPresetScreen(
                     enabled = true,
                     onTemperatureChange = { next ->
                         if (next != climate.temperature) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             climate = climate.copy(temperature = next)
                         }
                     }
@@ -1067,7 +1050,6 @@ internal fun EditPresetScreen(
                 onTapSeat = { idx ->
                     val nextCode = nextSeatCode(climate.seats[idx], controls.heat[idx], isRear = idx >= 2)
                     if (nextCode != climate.seats[idx]) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         climate = climate.seat(idx, nextCode)
                     }
                 }

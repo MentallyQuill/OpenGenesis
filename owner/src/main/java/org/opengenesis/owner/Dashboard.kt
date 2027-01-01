@@ -50,11 +50,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -130,8 +128,8 @@ internal fun appVersionName(context: android.content.Context): String = runCatch
         @Suppress("DEPRECATION")
         pm.getPackageInfo(context.packageName, 0)
     }
-    info.versionName?.takeIf { it.isNotBlank() } ?: "0.8.1"
-}.getOrDefault("0.8.1")
+    info.versionName?.takeIf { it.isNotBlank() } ?: "0.9.0-rc.1"
+}.getOrDefault("0.9.0-rc.1")
 
 internal fun appVersionLabel(context: android.content.Context): String = "v${appVersionName(context)}"
 
@@ -155,6 +153,9 @@ internal data class Dashboard(
     val lastSyncWasLive: Boolean = false,
     val busy: String? = null,
     val pendingAction: Remote? = null,
+    val commandStarted: Instant? = null,
+    val completedAt: Instant? = null,
+    val confirmation: String? = null,
     val syncing: Boolean = false,
     val locating: Boolean = false,
     val notice: String? = null,
@@ -169,6 +170,26 @@ internal data class Dashboard(
     val locationVisible get() = android.os.SystemClock.elapsedRealtime() < locationUntilMs
     fun effectiveCoords(): Pair<Double, Double>? =
         if (!locationVisible) null else locatedCoord ?: if (report.lat != null && report.lon != null) report.lat!! to report.lon!! else null
+}
+
+// Keep command buttons tappable for feedback. Execution still checks blocked() and busy.
+internal fun Dashboard.disabledButtons(now: Instant) = if (busy == null) blocked(now) else emptySet()
+
+// Confirmation polls use the submitted snapshot. Keep subsequent local edits.
+internal fun Dashboard.applyProgress(next: Dashboard) = if (pendingAction == null) next else next.copy(
+    climate = climate, activePresetId = activePresetId, locationUntilMs = locationUntilMs
+)
+
+internal fun Dashboard.progressMessage(): String? = when (pendingAction) {
+    Remote.START -> "Climate activation in progress"
+    Remote.STOP -> "Climate shutdown in progress"
+    Remote.LOCK -> "Locking doors…"
+    Remote.UNLOCK -> "Unlocking doors…"
+    Remote.CHARGE_START -> "Starting charge…"
+    Remote.CHARGE_STOP -> "Stopping charge…"
+    Remote.LIGHTS -> "Flashing lights…"
+    Remote.HORN_LIGHTS -> "Horn and lights in progress"
+    null -> if (syncing) "Vehicle sync in progress" else busy
 }
 
 private val dayLetters = listOf("S", "M", "T", "W", "T", "F", "S")
@@ -356,6 +377,27 @@ internal fun VehicleApp(
     var editingScheduleId by remember { mutableStateOf<String?>(null) }
     var homeControlsOrigin by remember { mutableStateOf(SubScreen.SETTINGS) }
     var dialogAction by remember { mutableStateOf<Remote?>(null) }
+    // Polling changes the busy label. Only a new tap should restart the timeout.
+    var attempts by remember(d.car.id, d.busy != null, subScreen) { mutableIntStateOf(0) }
+    LaunchedEffect(attempts) {
+        if (attempts > 0) {
+            kotlinx.coroutines.delay(3000)
+            attempts = 0
+        }
+    }
+    val offline = !preview && rememberOffline()
+    val scrollStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    fun occupied(): Boolean {
+        if (!offline && d.busy == null) return false
+        attempts++
+        return true
+    }
+    val feedback = when {
+        attempts == 0 -> null
+        d.busy != null -> d.progressMessage()
+        offline -> "Offline · Reconnect to send commands"
+        else -> null
+    }
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
@@ -365,6 +407,11 @@ internal fun VehicleApp(
         }
     }
 
+    val recent = d.completedAt?.let { now.isBefore(it.plusSeconds(5)) } == true
+    val result = if (recent && d.busy == null) d.notice ?: d.diagnostic?.plainExplanation ?: d.confirmation else null
+    val waiting = if (d.waiting(now)) "Waiting for vehicle…" else null
+    val banner = feedback ?: result ?: waiting
+    val homeFeedback = feedback ?: result?.takeIf { it == d.confirmation } ?: waiting
     val liveLocation = rememberLiveLocationState(
         active = visible && subScreen == SubScreen.HEALTH && d.controls.location && d.effectiveCoords() != null,
         permissionTick = locationPermTick
@@ -405,8 +452,11 @@ internal fun VehicleApp(
             },
             label = "screenTransition"
         ) { targetScreen ->
-            when (targetScreen) {
+            scrollStates.SaveableStateProvider("${d.car.id}/${targetScreen.name}") {
+                when (targetScreen) {
                 SubScreen.HOME -> HomeScreen(
+                    feedback = homeFeedback,
+                    offline = offline,
                     garageMenu = {
                         garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
                     },
@@ -423,24 +473,24 @@ internal fun VehicleApp(
                     homePresetSlots = homePresetSlots,
                     schedules = schedules,
                     timer = timer,
-                    onSync = { onRefresh(d, true) },
+                    onSync = { if (!occupied()) onRefresh(d, true) },
                     onSettings = { onNavigate(SubScreen.SETTINGS) },
                     onOpenCharging = { onNavigate(d.controls.rangeDestination()) },
                     onOpenHealth = { onNavigate(SubScreen.HEALTH) },
-                    onLock = { dialogAction = Remote.LOCK },
-                    onUnlock = { dialogAction = Remote.UNLOCK },
+                    onLock = { if (!occupied()) dialogAction = Remote.LOCK },
+                    onUnlock = { if (!occupied()) dialogAction = Remote.UNLOCK },
                     onToggleClimate = {
                         val active = d.history.climateIlluminated(d.report, now)
-                        dialogAction = if (active) Remote.STOP else Remote.START
+                        if (!occupied()) dialogAction = if (active) Remote.STOP else Remote.START
                     },
-                    onLights = { onConfirmCommand(d, Remote.LIGHTS) },
-                    onHorn = { dialogAction = Remote.HORN_LIGHTS },
+                    onLights = { if (!occupied()) onConfirmCommand(d, Remote.LIGHTS) },
+                    onHorn = { if (!occupied()) dialogAction = Remote.HORN_LIGHTS },
                     onToggleCharge = {
                         if (d.report.pluggedIn != true) {
                             onNavigate(SubScreen.CHARGING)
                         } else {
                             val active = d.history.chargingIlluminated(d.report, now)
-                            dialogAction = if (active) Remote.CHARGE_STOP else Remote.CHARGE_START
+                            if (!occupied()) dialogAction = if (active) Remote.CHARGE_STOP else Remote.CHARGE_START
                         }
                     },
                     onCustomizeHomeControls = {
@@ -451,14 +501,15 @@ internal fun VehicleApp(
                         val next = (d.climate.temperature + delta).coerceIn(62, 82)
                         updateDashboard(d.copy(climate = d.climate.copy(temperature = next), activePresetId = null))
                     },
-                    onExtendClimate = { onExtendClimate(d) },
+                    onExtendClimate = { if (!occupied()) onExtendClimate(d) },
                     onOpenClimate = { onNavigate(SubScreen.CLIMATE) },
                     onOpenPresets = { onNavigate(SubScreen.PRESETS) },
                     onEditPreset = { id ->
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
-                    onRunPreset = { preset ->
+                    onRunPreset = runPreset@{ preset ->
+                        if (occupied()) return@runPreset
                         if (preset.delayMinutes > 0) {
                             onRunPreset(d, preset)
                         } else {
@@ -467,7 +518,11 @@ internal fun VehicleApp(
                         }
                     },
                     onOpenPreWarm = { onNavigate(SubScreen.PREWARM) },
-                    onClearDiagnostic = { updateDashboard(d.copy(diagnostic = null, notice = null)) },
+                    onClearDiagnostic = {
+                        if (d.notice?.endsWith(VERIFY) == true) {
+                            if (!occupied()) onRefresh(d, true)
+                        } else updateDashboard(d.copy(diagnostic = null, notice = null))
+                    },
                     onCancelWork = onCancelWork
                 )
 
@@ -475,10 +530,9 @@ internal fun VehicleApp(
                     carName = d.car.name,
                     report = d.report,
                     svm = d.svm,
-                    globalBusy = d.busy != null && d.svm.busyLabel == null,
                     onBack = { onNavigate(SubScreen.HEALTH) },
-                    onReadCached = { onSvmReadCached(d) },
-                    onTriggerCapture = { onSvmTriggerCapture(d) },
+                    onReadCached = { if (!occupied()) onSvmReadCached(d) },
+                    onTriggerCapture = { if (!occupied()) onSvmTriggerCapture(d) },
                     onCancel = onCancelWork,
                     onClearSnapshot = { updateDashboard(d.copy(svm = SvmUiState())) },
                     onClearDiagnostic = { updateDashboard(d.copy(svm = d.svm.copy(diagnostic = null))) }
@@ -501,12 +555,12 @@ internal fun VehicleApp(
                         efficiencySummary = effSummary,
                         odometerMiles = odoMiles,
                         onBack = { onNavigate(SubScreen.HOME) },
-                        onSync = { onRefresh(d, true) },
-                        onSetLimits = { ac, dc -> onSetChargeLimits(d, ac, dc) },
-                        onToggleTripBoost = { onToggleTripBoost(d) },
+                        onSync = { if (!occupied()) onRefresh(d, true) },
+                        onSetLimits = { ac, dc -> if (!occupied()) onSetChargeLimits(d, ac, dc) },
+                        onToggleTripBoost = { if (!occupied()) onToggleTripBoost(d) },
                         onOpenEfficiency = { onNavigate(SubScreen.EFFICIENCY) },
-                        onStartCharge = { dialogAction = Remote.CHARGE_START },
-                        onStopCharge = { dialogAction = Remote.CHARGE_STOP }
+                        onStartCharge = { if (!occupied()) dialogAction = Remote.CHARGE_START },
+                        onStopCharge = { if (!occupied()) dialogAction = Remote.CHARGE_STOP }
                     )
                 }
 
@@ -532,10 +586,10 @@ internal fun VehicleApp(
                     now = now,
                     liveLocation = liveLocation,
                     onBack = { onNavigate(SubScreen.HOME) },
-                    onSync = { onRefresh(d, true) },
-                    onLights = { onConfirmCommand(d, Remote.LIGHTS) },
-                    onHorn = { dialogAction = Remote.HORN_LIGHTS },
-                    onLocationClick = { onLocateAndOpenMaps(d) },
+                    onSync = { if (!occupied()) onRefresh(d, true) },
+                    onLights = { if (!occupied()) onConfirmCommand(d, Remote.LIGHTS) },
+                    onHorn = { if (!occupied()) dialogAction = Remote.HORN_LIGHTS },
+                    onLocationClick = { if (!occupied()) onLocateAndOpenMaps(d) },
                     onOpenSurroundView = { onNavigate(SubScreen.SURROUND_VIEW) }
                 )
 
@@ -556,8 +610,8 @@ internal fun VehicleApp(
                     },
                     onStartTimer = onStartClimateTimer,
                     onCancelTimer = onCancelTimer,
-                    onStart = { dialogAction = Remote.START },
-                    onStop = { dialogAction = Remote.STOP }
+                    onStart = { if (!occupied()) dialogAction = Remote.START },
+                    onStop = { if (!occupied()) dialogAction = Remote.STOP }
                 )
 
                 SubScreen.PRESETS -> PresetsScreen(
@@ -577,7 +631,8 @@ internal fun VehicleApp(
                         editingPresetId = id
                         onNavigate(SubScreen.EDIT_PRESET)
                     },
-                    onRunPreset = { preset ->
+                    onRunPreset = runPreset@{ preset ->
+                        if (occupied()) return@runPreset
                         if (preset.delayMinutes > 0) {
                             onRunPreset(d, preset)
                         } else {
@@ -707,8 +762,8 @@ internal fun VehicleApp(
                     odometerMiles = d.report.odometerMiles ?: d.car.odometerMiles,
                     efficiencyCapacity = efficiencyCapacity,
                     onBack = { onNavigate(SubScreen.SETTINGS) },
-                    onCachedRefresh = { onRefresh(d, false); onNavigate(SubScreen.HOME) },
-                    onLiveRefresh = { onRefresh(d, true); onNavigate(SubScreen.HOME) }
+                    onCachedRefresh = { if (!occupied()) { onRefresh(d, false); onNavigate(SubScreen.HOME) } },
+                    onLiveRefresh = { if (!occupied()) { onRefresh(d, true); onNavigate(SubScreen.HOME) } }
                 )
 
                 SubScreen.UNITS -> UnitsScreen(
@@ -721,7 +776,20 @@ internal fun VehicleApp(
                 SubScreen.ABOUT -> AboutScreen(
                     onBack = { onNavigate(SubScreen.SETTINGS) }
                 )
+                }
             }
+        }
+        if (subScreen != SubScreen.HOME && banner != null) {
+            Text(
+                banner, color = appearance.accent, fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+                    .background(Carbon, TrackRadius)
+                    .then(if (banner.endsWith(VERIFY)) Modifier.clickable(onClickLabel = "Sync live") {
+                        if (!occupied()) onRefresh(d, true)
+                    } else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            )
         }
     }
 
@@ -788,6 +856,8 @@ internal fun VehicleApp(
 
 @Composable
 private fun HomeScreen(
+    feedback: String?,
+    offline: Boolean,
     garageMenu: @Composable () -> Unit,
     garageOpen: Boolean,
     onGarage: () -> Unit,
@@ -823,8 +893,7 @@ private fun HomeScreen(
     val accent = appearance.accent
     val units = LocalUnits.current
     val r = d.report
-    val isBusy = d.busy != null
-    val blocked = d.blocked(now)
+    val isBusy = d.busy != null && d.pendingAction == null
     val climateActive = d.history.climateIlluminated(r, now)
     val chargingActive = d.history.chargingIlluminated(r, now)
     val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
@@ -834,9 +903,14 @@ private fun HomeScreen(
         null -> "Lock —"
     }
     val energyPct = r.powertrainPercent(d.controls.ev)
+    val animateReadings = appearance.motionMode == MotionMode.SMOOTH
+    val rangeValue = r.efficiencyRange(d.controls.drive)?.let { units.distValue(it) }
+    val shownRange by androidx.compose.animation.core.animateIntAsState(
+        rangeValue ?: 0, tween(if (animateReadings) 300 else 0), label = "range")
+    val shownEnergy by androidx.compose.animation.core.animateIntAsState(
+        energyPct ?: 0, tween(if (animateReadings) 300 else 0), label = "energy")
     val tone = remember(r, d.controls, accent) { energyEscalation(r, d.controls.ev, accent, d.controls.drive) }
     val energyFlow = r.energyFlowDirection(now, climateActiveOverride = climateActive)
-    val haptic = LocalHapticFeedback.current
     val cautions = remember(r, units) { buildHealthCautions(r, units) }
 
     val nextScheduleText = remember(timer, schedules, presets, now) {
@@ -879,7 +953,7 @@ private fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(Modifier.weight(1f).clickable(enabled = !isBusy, onClick = onGarage)) {
+            Column(Modifier.weight(1f).clickable(enabled = d.busy == null, onClick = onGarage)) {
                 garageMenu()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -896,7 +970,7 @@ private fun HomeScreen(
                     )
                     val chevronRot by animateFloatAsState(
                         targetValue = if (garageOpen) 180f else 0f,
-                        animationSpec = tween(160),
+                        animationSpec = tween(if (appearance.motionMode == MotionMode.SMOOTH) 160 else 0),
                         label = "garageChevron"
                     )
                     Box(Modifier.graphicsLayer { rotationZ = chevronRot }) {
@@ -904,16 +978,17 @@ private fun HomeScreen(
                     }
                 }
                 Text(
-                    "${formatCompactAge(r.observed, now)} · ${if (d.lastSyncWasLive) "Live" else "Cached"}",
-                    color = Titanium,
+                    if (offline) "Offline · Saved status" else d.freshness(now),
+                    modifier = Modifier.clickable(onClickLabel = "Sync live", onClick = onSync),
+                    color = if (offline || d.stale(now)) accent else Titanium,
                     fontSize = 12.sp,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                HeaderIconButton(enabled = true, onClick = onSync, label = "Live sync") {
                     SyncGlyph(
-                        color = if (d.syncing) accent else if (isBusy) BrushedSteel else Titanium,
+                        color = if (d.syncing) accent else Titanium,
                         spinning = d.syncing
                     )
                 }
@@ -962,7 +1037,7 @@ private fun HomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        r.efficiencyRange(d.controls.drive)?.let { units.distValue(it).toString() } ?: "—",
+                        if (rangeValue != null) shownRange.toString() else "—",
                         color = tone.numColor,
                         fontSize = 38.sp,
                         lineHeight = 40.sp,
@@ -1031,7 +1106,7 @@ private fun HomeScreen(
                         Text("Fuel", color = Titanium, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     Text(
-                        energyPct?.let { "$it%" } ?: "—%",
+                        if (energyPct != null) "$shownEnergy%" else "—%",
                         color = tone.numColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
@@ -1068,7 +1143,7 @@ private fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(146.dp)
-                    .clickable(enabled = !isBusy, onClick = onOpenHealth)
+                    .clickable(onClick = onOpenHealth)
             )
 
             // Zero-layout-shift inline status + edge-to-edge depleting Satin Champagne underline countdown bar
@@ -1086,6 +1161,7 @@ private fun HomeScreen(
             ) {
                 Text(
                     text = doorText,
+                    modifier = Modifier.clickable(onClickLabel = "Vehicle health", onClick = onOpenHealth),
                     color = if (r.locked == false) accent else Platinum,
                     style = statusTextStyle
                 )
@@ -1095,7 +1171,7 @@ private fun HomeScreen(
                     style = statusTextStyle
                 )
                 Column(
-                    modifier = Modifier.width(IntrinsicSize.Max),
+                    modifier = Modifier.width(IntrinsicSize.Max).clickable(enabled = d.controls.climate, onClick = onOpenClimate),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val tempShow = r.targetTempF ?: session?.temperature ?: d.climate.temperature
@@ -1146,17 +1222,21 @@ private fun HomeScreen(
             }
 
             // Quiet single-line feedback / health entry cue (always tappable into Vehicle Health!)
-            if (d.diagnostic != null) {
+            if (d.diagnostic != null && feedback == null) {
                 DiagnosticCard(d.diagnostic, onClear = onClearDiagnostic)
+            } else if (feedback != null && (
+                d.notice != null || d.pendingAction == null || cautions.isNotEmpty() || session?.maxedOut == true
+            )) {
+                Text(feedback, color = accent, fontSize = 12.sp, maxLines = 1, modifier = Modifier.clickable(onClick = onOpenHealth))
             } else if (d.notice != null) {
                 Text(
-                    d.notice,
+                    if (d.notice.endsWith(VERIFY)) "Unconfirmed · Tap to sync live" else d.notice,
                     color = accent,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.clickable(onClick = onClearDiagnostic)
+                    modifier = Modifier.clickable(onClickLabel = if (d.notice.endsWith(VERIFY)) "Sync live" else "Dismiss", onClick = onClearDiagnostic)
                 )
             } else if (d.busy != null && d.pendingAction == null) {
                 Row(
@@ -1203,7 +1283,14 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val healthLine = r.battery12v?.let { "All systems normal · 12V $it%" } ?: "All systems normal"
-                    Text(healthLine, color = Titanium, fontSize = 11.sp)
+                    androidx.compose.animation.Crossfade(
+                        targetState = feedback,
+                        animationSpec = tween(if (appearance.motionMode == MotionMode.OFF) 0 else 170),
+                        label = "commandFeedback"
+                    ) { message ->
+                        Text(message ?: healthLine, color = if (message == null) Titanium else accent,
+                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     ChevronGlyph(color = Titanium, size = 12.dp)
                 }
             }
@@ -1241,7 +1328,6 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FlatStepButton("−", enabled = !isBusy && d.climate.temperature > 62) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onTempStep(-1)
                     }
                     Text(
@@ -1258,13 +1344,12 @@ private fun HomeScreen(
                             .padding(vertical = 2.dp)
                     )
                     FlatStepButton("+", enabled = !isBusy && d.climate.temperature < 82) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onTempStep(1)
                     }
                 }
 
                 // Inline +10m Extend control in the open center (1:1 v097 luxury pill)
-                if (climateActive && !isBusy) {
+                if (climateActive) {
                     val isMax = session?.maxedOut == true
                     val isArmed = session?.extendedArmed == true
                     when {
@@ -1337,7 +1422,6 @@ private fun HomeScreen(
                 activePresetId = d.activePresetId,
                 timer = timer,
                 now = now,
-                isBusy = isBusy,
                 onOpenPresets = onOpenPresets,
                 onEditPreset = onEditPreset,
                 onRunPreset = onRunPreset
@@ -1395,8 +1479,7 @@ private fun LocationCard(
     val liveLocation by location
     val coords = d.effectiveCoords()
     val bearing = computeVehicleBearing(liveLocation, coords?.first, coords?.second, d.report.observed, now, units.dist)
-    val isBusy = d.busy != null
-    val blocked = d.blocked(now)
+    val blocked = d.disabledButtons(now)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -1551,7 +1634,7 @@ private fun LocationCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val lightsPending = d.pendingAction == Remote.LIGHTS
-                val lightsEnabled = !isBusy && Remote.LIGHTS !in blocked
+                val lightsEnabled = Remote.LIGHTS !in blocked
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1578,7 +1661,7 @@ private fun LocationCard(
                 }
 
                 val hornPending = d.pendingAction == Remote.HORN_LIGHTS
-                val hornEnabled = !isBusy && Remote.HORN_LIGHTS !in blocked
+                val hornEnabled = Remote.HORN_LIGHTS !in blocked
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1634,8 +1717,8 @@ private fun ChargingScreen(
     val accent = appearance.accent
     val units = LocalUnits.current
     val r = d.report
-    val isBusy = d.busy != null
-    val blocked = d.blocked(now)
+    val isBusy = d.busy != null && d.pendingAction == null
+    val blocked = d.disabledButtons(now)
     val climateActive = d.history.climateIlluminated(r, now)
     val chargingActive = d.history.chargingIlluminated(r, now)
     val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
@@ -1684,7 +1767,7 @@ private fun ChargingScreen(
             title = if (hybrid) d.controls.drive.label else "Charging",
             onBack = onBack,
             trailing = {
-                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                HeaderIconButton(enabled = true, onClick = onSync, label = "Live sync") {
                     SyncGlyph(color = if (d.syncing) accent else Titanium, spinning = d.syncing)
                 }
             }
@@ -1941,7 +2024,7 @@ private fun ChargingScreen(
         if (d.controls.permits(Remote.CHARGE_START)) {
             // Start / Stop Charging Primary Button (calm matte disabled state when charge limit is reached)
             val chargePending = d.pendingAction == Remote.CHARGE_START || d.pendingAction == Remote.CHARGE_STOP
-            val canToggleCharge = !isBusy && (!hybrid || chargingActive || r.charging == false) && (
+            val canToggleCharge = (!hybrid || chargingActive || r.charging == false) && (
                 (chargingActive && Remote.CHARGE_STOP !in blocked) ||
                     (!chargingActive && r.pluggedIn == true && !limitReached && Remote.CHARGE_START !in blocked)
                 )
@@ -2145,7 +2228,6 @@ private fun MirroredChargeLimitGauge(
     val accent = appearance.accent
     val accentBright = appearance.accentBright
     val smooth = appearance.motionMode == MotionMode.SMOOTH
-    val haptic = LocalHapticFeedback.current
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var heightPx by remember { mutableFloatStateOf(1f) }
@@ -2215,7 +2297,6 @@ private fun MirroredChargeLimitGauge(
                         val next = valueForX(offset.x)
                         val fromVal = if (mode == "AC") savedAcState else savedDcState
                         if (next != fromVal) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             requestCb(mode, fromVal, next)
                         }
                     }
@@ -2228,14 +2309,12 @@ private fun MirroredChargeLimitGauge(
                             val next = valueForX(offset.x)
                             dragMode = mode
                             dragValue = next
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             val next = valueForX(change.position.x)
                             if (next != dragValue) {
                                 dragValue = next
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         },
                         onDragEnd = {
@@ -2459,7 +2538,6 @@ private fun VehicleHealthScreen(
     val accentDeep = appearance.accentDeep
     val units = LocalUnits.current
     val r = d.report
-    val isBusy = d.busy != null
     val cautions = remember(r, units) { buildHealthCautions(r, units) }
 
     Column(
@@ -2472,7 +2550,7 @@ private fun VehicleHealthScreen(
             title = "Vehicle Status",
             onBack = onBack,
             trailing = {
-                HeaderIconButton(enabled = !isBusy, onClick = onSync, label = "Live sync") {
+                HeaderIconButton(enabled = true, onClick = onSync, label = "Live sync") {
                     SyncGlyph(color = if (d.syncing) accent else Titanium, spinning = d.syncing)
                 }
             }
@@ -2981,11 +3059,12 @@ private fun ClimateScreen(
     val accent = appearance.accent
     val units = LocalUnits.current
     val c = d.climate
-    val isBusy = d.busy != null
-    val blocked = d.blocked(now)
+    val isBusy = d.busy != null && d.pendingAction == null
+    val blocked = d.disabledButtons(now)
     val climateActive = d.history.climateIlluminated(d.report, now)
-    val haptic = LocalHapticFeedback.current
     val activeTimer = timer?.takeIf { it.isActiveAt(now) }
+    val clock = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
+    fun localTime(ms: Long) = clock.format(java.util.Date(ms))
     var selectedDelay by remember { mutableIntStateOf(0) }
     LaunchedEffect(activeTimer?.targetEpochMs) { selectedDelay = 0 }
 
@@ -3013,7 +3092,6 @@ private fun ClimateScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 FlatStepButton("−", size = 44.dp, enabled = !isBusy && c.temperature > 62) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onUpdateClimate(c.copy(temperature = c.temperature - 1))
                 }
                 Text(
@@ -3025,7 +3103,6 @@ private fun ClimateScreen(
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 FlatStepButton("+", size = 44.dp, enabled = !isBusy && c.temperature < 82) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onUpdateClimate(c.copy(temperature = c.temperature + 1))
                 }
             }
@@ -3040,7 +3117,6 @@ private fun ClimateScreen(
                     enabled = !isBusy,
                     onTemperatureChange = { next ->
                         if (next != c.temperature) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onUpdateClimate(c.copy(temperature = next))
                         }
                     }
@@ -3108,7 +3184,6 @@ private fun ClimateScreen(
                 onTapSeat = { idx ->
                     val nextCode = nextSeatCode(c.seats[idx], d.controls.heat[idx], isRear = idx >= 2)
                     if (nextCode != c.seats[idx]) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onUpdateClimate(c.seat(idx, nextCode))
                     }
                 }
@@ -3140,8 +3215,7 @@ private fun ClimateScreen(
                         ClockGlyph(color = accent, size = 14.dp)
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            if (activeTimer.climate != null) "Current climate · ${activeTimer.remainingMinutes(now).coerceAtLeast(1)}m"
-                            else "Timer · ${activeTimer.remainingMinutes(now).coerceAtLeast(1)}m",
+                            "Starts in ${activeTimer.remainingMinutes(now).coerceAtLeast(1)}m",
                             color = accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -3158,6 +3232,16 @@ private fun ClimateScreen(
             }
         }
 
+        if (activeTimer != null || selectedDelay > 0) {
+            val start = activeTimer?.targetEpochMs ?: now.plusSeconds(selectedDelay * 60L).toEpochMilli()
+            Text("Scheduled start · ${localTime(start)}", color = accent, fontSize = 13.sp)
+        }
+        val remaining = d.climateSession?.remainingSeconds(now.toEpochMilli()) ?: 0L
+        if (climateActive && remaining > 0) {
+            Text("Running · Estimated end ${localTime(now.plusSeconds(remaining).toEpochMilli())}",
+                color = Platinum, fontSize = 13.sp)
+        }
+
         // Start / Stop Action Row
         Row(
             Modifier.fillMaxWidth(),
@@ -3165,8 +3249,8 @@ private fun ClimateScreen(
         ) {
             val startPending = d.pendingAction == Remote.START
             val stopPending = d.pendingAction == Remote.STOP
-            val startEnabled = d.controls.climate && !isBusy && Remote.START !in blocked && activeTimer == null
-            val stopEnabled = d.controls.climate && !isBusy && Remote.STOP !in blocked
+            val startEnabled = d.controls.climate && Remote.START !in blocked && activeTimer == null
+            val stopEnabled = d.controls.climate && Remote.STOP !in blocked
             Button(
                 onClick = {
                     if (selectedDelay > 0) onStartTimer(selectedDelay, c) else onStart()
@@ -4242,7 +4326,7 @@ private fun ActivityScreen(d: Dashboard, now: Instant, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().luxCardSurface(appearance).padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No commands this session", color = Titanium, fontSize = 13.sp)
+                Text("Commands you send during this session will appear here.", color = Titanium, fontSize = 13.sp)
             }
         } else {
             Column(
@@ -4375,6 +4459,7 @@ private fun TelemetryScreen(
 private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
     val appearance = LocalAppearance.current
     val accent = appearance.accent
+    var details by remember(diag) { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -4388,10 +4473,9 @@ private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                diag.header,
+                diag.plainExplanation,
                 color = if (diag.isError) accent else Platinum,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -4402,10 +4486,12 @@ private fun DiagnosticCard(diag: DiagnosticMessage, onClear: () -> Unit) {
                 modifier = Modifier.clickable(onClick = onClear).padding(start = 8.dp)
             )
         }
-        if (diag.rawMessage.isNotBlank()) {
-            Text(diag.rawMessage, color = Silver, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Text(if (details) "Hide details" else "Show details", color = Platinum, fontSize = 12.sp,
+            modifier = Modifier.clickable { details = !details }.padding(vertical = 6.dp))
+        if (details) {
+            Text(listOf(diag.header, diag.rawMessage).filter { it.isNotBlank() }.joinToString("\n"),
+                color = Silver, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
-        Text(diag.plainExplanation, color = Titanium, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }
 
@@ -4423,8 +4509,10 @@ internal fun ScreenHeader(
         HeaderIconButton(enabled = true, onClick = onBack, label = "Back") {
             BackGlyph(color = Silver)
         }
-        Text(title, color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        if (trailing != null) trailing() else Spacer(Modifier.size(36.dp))
+        Text(title, color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f).padding(horizontal = 6.dp), textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) trailing() else Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -4437,10 +4525,10 @@ internal fun HeaderIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(48.dp)
             .clip(TrackRadius)
             .semantics { contentDescription = label }
-            .clickable(enabled = enabled, onClick = onClick),
+            .tactileClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -4505,7 +4593,7 @@ internal fun FlatStepButton(
         modifier = Modifier
             .size(size)
             .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
-            .clickable(enabled = enabled, onClick = onClick),
+            .tactileClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(symbol, color = if (enabled) Platinum else BrushedSteel, fontSize = 19.sp)
@@ -4736,7 +4824,6 @@ internal fun TimerRuler(
     if (options.isEmpty()) return
     val appearance = LocalAppearance.current
     val accent = appearance.accent
-    val haptic = LocalHapticFeedback.current
     var widthPx by remember { mutableFloatStateOf(1f) }
     var dragValue by remember(enabled, options) { mutableStateOf<Int?>(null) }
     val savedState by rememberUpdatedState(selectedMinutes)
@@ -4776,7 +4863,6 @@ internal fun TimerRuler(
                     detectTapGestures { offset ->
                         val next = valueForX(offset.x)
                         if (next != savedState) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             callback(next)
                         }
                     }
@@ -4786,14 +4872,12 @@ internal fun TimerRuler(
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             dragValue = valueForX(offset.x)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             val next = valueForX(change.position.x)
                             if (next != dragValue) {
                                 dragValue = next
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         },
                         onDragEnd = {

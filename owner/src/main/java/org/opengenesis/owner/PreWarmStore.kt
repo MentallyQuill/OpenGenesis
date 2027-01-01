@@ -79,6 +79,15 @@ internal data class WidgetSnapshot(
 internal class PreWarmStore(private val context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("open_genesis_prewarm" + context.carKey, Context.MODE_PRIVATE)
 
+    fun saveManualClimate(climate: Climate) {
+        prefs.edit().putString("manualClimate", climate.encode()).apply()
+    }
+
+    fun loadManualClimate(controls: Controls): Climate {
+        val saved = prefs.getString("manualClimate", null) ?: return Climate()
+        return Climate.restore(saved, List(4) { listOf(6, 7, 8) })?.sanitizeFor(controls) ?: Climate()
+    }
+
     fun loadPresets(): List<ClimatePreset> {
         val raw = prefs.getString(KEY_PRESETS, null) ?: return ClimatePreset.defaults().also { savePresets(it) }
         return try {

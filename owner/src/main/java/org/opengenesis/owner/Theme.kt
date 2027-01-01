@@ -31,8 +31,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.opengenesis.core.EnergyFlow
@@ -96,7 +94,7 @@ internal fun formatCompactAge(observed: Instant?, now: Instant): String {
     observed ?: return "—"
     val seconds = Duration.between(observed, now).seconds
     return when {
-        seconds < 45 -> "Now"
+        seconds < 60 -> "Just now"
         seconds < 3600 -> "${seconds / 60}m"
         seconds < 86400 -> "${seconds / 3600}h"
         else -> "${seconds / 86400}d"
@@ -346,7 +344,7 @@ internal fun Modifier.perimeterSnakeBorder(
     if (!active) return@composed this
     val appearance = LocalAppearance.current
     val resolvedColor = color ?: appearance.accent
-    if (appearance.motionMode == MotionMode.OFF) {
+    if (appearance.motionMode != MotionMode.SMOOTH) {
         return@composed this.drawWithContent {
             drawContent()
             val sw = strokeWidth.toPx()
@@ -1032,7 +1030,7 @@ internal fun ExternalLinkGlyph(color: Color, size: Dp = 13.dp) {
 
 @Composable
 internal fun SyncGlyph(color: Color, size: Dp = 18.dp, spinning: Boolean = false) {
-    val shouldSpin = spinning && LocalAppearance.current.motionMode != MotionMode.OFF
+    val shouldSpin = spinning && LocalAppearance.current.motionMode == MotionMode.SMOOTH
     val rotation = if (shouldSpin) {
         val transition = rememberInfiniteTransition(label = "syncSpin")
         val angle by transition.animateFloat(
@@ -1212,7 +1210,7 @@ internal fun CheckGlyph(color: Color, size: Dp = 12.dp) {
     }
 }
 
-/** Tactile push-in animation + gentle haptic feedback for flat matte controls. */
+/** Visual press feedback for flat matte controls. */
 internal fun Modifier.tactileClickable(
     enabled: Boolean = true,
     pressedScale: Float = 0.94f,
@@ -1221,11 +1219,10 @@ internal fun Modifier.tactileClickable(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedScale else 1f,
+        targetValue = if (pressed && enabled && LocalAppearance.current.motionMode == MotionMode.SMOOTH) pressedScale else 1f,
         animationSpec = tween(durationMillis = 85),
         label = "tactileScale"
     )
-    val haptic = LocalHapticFeedback.current
     this
         .graphicsLayer {
             scaleX = scale
@@ -1236,7 +1233,6 @@ internal fun Modifier.tactileClickable(
             indication = null,
             enabled = enabled,
             onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
         )

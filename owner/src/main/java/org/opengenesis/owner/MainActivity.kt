@@ -849,7 +849,11 @@ class MainActivity : ComponentActivity() {
 
     private fun setDashboard(id: Int, next: Dashboard) {
         if (epoch == id && page is Page.Result) {
-            page = Page.Result(next)
+            val current = currentDashboard() ?: return
+            val result = current.applyProgress(next)
+            page = Page.Result(if (current.pendingAction != null && next.pendingAction == null) {
+                result.copy(commandStarted = null, completedAt = Instant.now())
+            } else result)
         }
     }
 
@@ -874,7 +878,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val notice = if (current.syncing || current.locating || current.svm.busyLabel != null) "Stopped waiting."
-            else "Stopped waiting. The command may still complete. Sync live to verify."
+            else "Stopped waiting. The command may still complete. $VERIFY"
         page = Page.Result(
             current.copy(
                 busy = null,
@@ -1039,6 +1043,7 @@ class MainActivity : ComponentActivity() {
                 report = report,
                 controls = controls, enrollment = enrollment,
                 profile = book.appearance(car.id),
+                climate = store.loadManualClimate(controls),
                 climateSession = savedSession,
                 tripBoost = tripBoost,
                 locatedCoord = initialCoords
@@ -1167,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                 val stillAlive = adapter != null && withContext(Dispatchers.IO) { adapter.alive() }
                 if (stillAlive) {
                     val current = currentDashboard() ?: d
-                    setDashboard(id, current.copy(busy = null, syncing = false, notice = "Could not sync vehicle."))
+                    setDashboard(id, current.copy(busy = null, syncing = false, notice = "Sync failed. Check your connection and try again."))
                 } else {
                     end(Page.Error("Connection stopped."))
                 }
@@ -1356,7 +1361,7 @@ class MainActivity : ComponentActivity() {
                     }
                     "ERROR" -> setDashboard(id, current.copy(busy = null, notice = "Vehicle rejected charge limits."))
                     else -> setDashboard(id, current.copy(busy = null,
-                        notice = "Limits unconfirmed. Sync live before trying again."))
+                        notice = "Limits unconfirmed. $VERIFY"))
                 }
             } catch (_: CancellationException) {
                 return@launch
@@ -1762,7 +1767,11 @@ class MainActivity : ComponentActivity() {
             val code = o.optString("code", "ERR")
             val sub = o.optString("subCode", "")
             val msg = o.optString("message", "Rejected")
-            val plain = o.optString("plain", "Command rejected by vehicle service.")
+            val plain = when (http) {
+                429 -> "Too many requests. Wait a few minutes before trying again."
+                502, 503, 504 -> "Vehicle service unavailable. Check status again in a few minutes."
+                else -> o.optString("plain", "The vehicle service declined this request.")
+            }
             val header = buildString {
                 append("$prefix · HTTP $http · Code $code")
                 if (sub.isNotBlank()) append(" ($sub)")
@@ -1780,6 +1789,7 @@ class MainActivity : ComponentActivity() {
             (action == Remote.UNLOCK && !authenticated)) return
         val id = epoch
         val started = Instant.now()
+        val presetName = presets.firstOrNull { it.id == d.activePresetId && it.climate.sanitizeFor(d.controls) == d.climate }?.name
         val safeClimate = d.climate.sanitizeFor(d.controls)
         if (action == Remote.START && safeClimate.extended && !hasSavedCreds) {
             page = Page.Result(d.copy(notice = "Choose 10 minutes. Extensions require a saved login."))
@@ -1795,7 +1805,7 @@ class MainActivity : ComponentActivity() {
             Remote.LIGHTS -> "Flashing lights…"
             Remote.HORN_LIGHTS -> "Triggering horn & lights…"
         }
-        page = Page.Result(d.copy(climate = safeClimate, busy = pendingCopy, pendingAction = action, notice = null))
+        page = Page.Result(d.copy(climate = safeClimate, busy = pendingCopy, pendingAction = action, notice = null, diagnostic = null, commandStarted = started, completedAt = null, confirmation = null))
 
         job = scope.launch {
             try {
@@ -1832,7 +1842,7 @@ class MainActivity : ComponentActivity() {
                     }
                     outcome == "UNKNOWN" -> {
                         val req = Request(action, safeClimate, d.report.copy(vehicleId = targetId), started, false, Delivery.UNKNOWN)
-                        setDashboard(id, d.copy(busy = null, pendingAction = null, history = listOf(req) + d.history, notice = "Outcome unknown. Sync live to verify."))
+                        setDashboard(id, d.copy(busy = null, pendingAction = null, history = listOf(req) + d.history, notice = "Outcome unknown. $VERIFY"))
                         return@launch
                     }
                 }
@@ -1843,6 +1853,10 @@ class MainActivity : ComponentActivity() {
                     climate = safeClimate,
                     busy = "Confirming…",
                     pendingAction = action,
+                    commandStarted = started,
+                    completedAt = null,
+                    confirmation = null,
+                    diagnostic = null,
                     notice = null,
                     history = listOf(initialReq) + d.history
                 )
@@ -1875,7 +1889,7 @@ class MainActivity : ComponentActivity() {
                 if (finalDelivery == Delivery.SUCCESS) {
                     if (action == Remote.LIGHTS || action == Remote.HORN_LIGHTS) {
                         val doneMsg = if (action == Remote.LIGHTS) "Exterior lights flashed." else "Horn & lights triggered."
-                        setDashboard(id, working.copy(busy = null, pendingAction = null, notice = doneMsg))
+                        setDashboard(id, working.copy(busy = null, pendingAction = null, confirmation = doneMsg))
                         return@launch
                     }
                     val confirmedAt = System.currentTimeMillis()
@@ -1963,7 +1977,7 @@ class MainActivity : ComponentActivity() {
                             lastSyncWasLive = usedLiveSync || working.lastSyncWasLive,
                             busy = null,
                             pendingAction = null,
-                            notice = if (fresh != null) null else "${action.title} confirmed.",
+                            confirmation = action.confirmation(presetName),
                             climateSession = nextClimateSession,
                             locatedCoord = nextCoords
                         )
@@ -1971,11 +1985,11 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
 
-                setDashboard(id, working.copy(busy = null, pendingAction = null, notice = "${action.title} unconfirmed. Sync live to verify."))
+                setDashboard(id, working.copy(busy = null, pendingAction = null, notice = "${action.title} unconfirmed. $VERIFY"))
             } catch (_: CancellationException) {
                 return@launch
             } catch (_: Exception) {
-                if (epoch == id) setDashboard(id, d.copy(busy = null, pendingAction = null, notice = "Could not confirm command."))
+                if (epoch == id) setDashboard(id, d.copy(busy = null, pendingAction = null, notice = "Command unconfirmed. $VERIFY"))
             }
         }
     }
@@ -2013,10 +2027,9 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
-        BackHandler(enabled = state is Page.Result && (subScreen != SubScreen.HOME || state.dashboard.busy != null)) {
+        BackHandler(enabled = state is Page.Result && subScreen != SubScreen.HOME) {
             if (state is Page.Result) {
                 when {
-                    state.dashboard.busy != null -> cancelActiveWork()
                     subScreen == SubScreen.EDIT_PRESET -> subScreen = SubScreen.PRESETS
                     subScreen == SubScreen.EDIT_SCHEDULE -> subScreen = SubScreen.PREWARM
                     subScreen == SubScreen.SURROUND_VIEW -> subScreen = SubScreen.HEALTH
@@ -2117,18 +2130,20 @@ class MainActivity : ComponentActivity() {
                     hasSavedCreds = hasSavedCreds,
                     locationPermTick = locationPermTick,
                     subScreen = subScreen,
-                    onNavigate = {
-                        if (it == SubScreen.SURROUND_VIEW && !state.dashboard.controls.camera) {
-                            page = Page.Result(state.dashboard.copy(notice = "Surround View is marked absent in this vehicle profile."))
+                    onNavigate = navigate@{
+                        val current = currentDashboard() ?: return@navigate
+                        if (it == SubScreen.SURROUND_VIEW && !current.controls.camera) {
+                            page = Page.Result(current.copy(notice = "Surround View is marked absent in this vehicle profile."))
                         } else if (it == SubScreen.PREWARM && !hasSavedCreds) {
-                            page = Page.Result(state.dashboard.copy(notice = "Schedules require a saved login."))
+                            page = Page.Result(current.copy(notice = "Schedules require a saved login."))
                         } else {
-                            if (it != SubScreen.HEALTH) page = Page.Result(state.dashboard.copy(locationUntilMs = 0L))
+                            if (it != SubScreen.HEALTH && current.locationUntilMs != 0L) page = Page.Result(current.copy(locationUntilMs = 0L))
                             subScreen = it
                         }
                     },
                     updateDashboard = {
-                        if (page === state && prompt == null && state.dashboard.busy == null) {
+                        if (page === state && prompt == null && (state.dashboard.busy == null || state.dashboard.pendingAction != null)) {
+                            if (it.climate != state.dashboard.climate) store.saveManualClimate(it.climate)
                             page = Page.Result(it)
                         }
                     },

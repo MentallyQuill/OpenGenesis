@@ -354,7 +354,6 @@ internal fun SurroundViewScreen(
     carName: String,
     report: Report,
     svm: SvmUiState,
-    globalBusy: Boolean,
     onBack: () -> Unit,
     onReadCached: () -> Unit,
     onTriggerCapture: () -> Unit,
@@ -367,7 +366,7 @@ internal fun SurroundViewScreen(
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     val isRunning = svm.busyLabel != null
-    val canTrigger = !isRunning && !globalBusy
+    val canTrigger = !isRunning
     val snap = svm.snapshot
 
     var angle by remember { mutableStateOf("top") }

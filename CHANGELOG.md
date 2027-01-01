@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0-rc.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-rc.1) — Android release candidate
+
+- Navigate while a remote command runs. A second command shows the active operation and is never queued. After 15 seconds the dashboard indicates that it is waiting for the vehicle.
+- See confirmations across screens and tap an unconfirmed result to request live status. The timestamp also starts a live sync. Reports at least an hour old are marked stale.
+- Tap the door status for Vehicle Health or the climate status and countdown for Cabin Climate. Review scheduled start times and estimated end times. Manual climate settings are saved per vehicle.
+- Keep browsing saved data offline. Controls recover when the connection returns. Service errors show a short explanation with optional details.
+- Return to the previous scroll position, see smoother range and energy changes, and use larger header controls. Removed explicit vibration feedback from app controls.
+
 ## [0.9.0-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.1) — Android preview
 
 - Expanded My Garage with custom vehicle profiles, transparent Hyundai and Kia artwork, and custom paint. Fixed profile persistence, trim lookup, vehicle switching and GV70 artwork caching.

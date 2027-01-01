@@ -35,9 +35,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -211,7 +209,7 @@ internal fun CompactEfficiencyCard(
                     )
                 }
                 Text(
-                    "$drivenDisplay / $goalDisplay ${units.dist.symbol} driven · Builds automatically as you sync",
+                    "$drivenDisplay / $goalDisplay ${units.dist.symbol} driven · Sync after each drive to add data",
                     color = Titanium,
                     fontSize = 11.sp,
                     style = TextStyle(fontFeatureSettings = "tnum")
@@ -307,7 +305,6 @@ internal fun EfficiencyScreen(
     val appearance = LocalAppearance.current
     val accent = appearance.accent
     val units = LocalUnits.current
-    val haptic = LocalHapticFeedback.current
     val isEv = d.controls.ev
     val effUnitLabel = units.effUnitSymbol(isEv)
 
@@ -454,7 +451,6 @@ internal fun EfficiencyScreen(
                     modifier = Modifier
                         .clip(TrackRadius)
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onCycleEffUnit()
                         }
                         .padding(end = 4.dp)
@@ -578,7 +574,6 @@ internal fun EfficiencyScreen(
                         accent = accent,
                         onSelectIdx = { idx ->
                             if (idx != selectedLegIdx) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedLegIdx = idx
                             }
                         },
@@ -596,7 +591,7 @@ internal fun EfficiencyScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "Living curve collecting baseline",
+                        "Sync after driving to build your trend",
                         color = Platinum,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
@@ -704,11 +699,9 @@ internal fun EfficiencyScreen(
                                 .background(if (isSel) accent.copy(alpha = 0.09f) else Color.Transparent)
                                 .combinedClickable(
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedLegIdx = legIdx
                                     },
                                     onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         selectedLegIdx = legIdx
                                         editingLeg = leg
                                     }
@@ -802,7 +795,6 @@ internal fun EfficiencyScreen(
                         .size(28.dp)
                         .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
                         .clickable(enabled = capacity - step >= minCap) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onUpdateCapacity(((capacity - step) * 10.0).roundToInt() / 10.0)
                         },
                     contentAlignment = Alignment.Center
@@ -823,7 +815,6 @@ internal fun EfficiencyScreen(
                         .size(28.dp)
                         .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
                         .clickable(enabled = capacity + step <= maxCap) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onUpdateCapacity(((capacity + step) * 10.0).roundToInt() / 10.0)
                         },
                     contentAlignment = Alignment.Center
@@ -1020,7 +1011,6 @@ internal fun EfficiencyScreen(
                                     .size(30.dp)
                                     .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
                                     .clickable(enabled = pctVal > 1) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         pctVal = (pctVal - 1).coerceAtLeast(1)
                                     },
                                 contentAlignment = Alignment.Center
@@ -1039,7 +1029,6 @@ internal fun EfficiencyScreen(
                                     .size(30.dp)
                                     .luxButtonSurface(appearance, active = false, radiusDp = 6.dp)
                                     .clickable(enabled = pctVal < 100) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         pctVal = (pctVal + 1).coerceAtMost(100)
                                     },
                                 contentAlignment = Alignment.Center
