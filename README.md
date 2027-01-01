@@ -1,8 +1,8 @@
-[![OpenGenesis 0.9.0 Home and Efficiency with sample data](docs/media/0.9.0/hero.jpg)](docs/gallery.md)
+[![OpenGenesis 0.9.0 Home and Efficiency with sample data](docs/media/0.9.0/readme.jpg)](docs/gallery.md)
 
 # OpenGenesis
 
-OpenGenesis is an open-source Android companion for Genesis vehicles. Check range and lock status, warm the cabin, or adjust charging limits from your phone. The connected app talks directly to Genesis Connected Services without a Home Assistant server.
+OpenGenesis is an open-source Android companion for Genesis, Hyundai, and Kia vehicles. Check range and lock status, warm the cabin, or adjust charging limits from your phone. The app connects directly to your vehicle’s service without a Home Assistant server. Hyundai and Kia account support is experimental.
 
 [**Download OpenGenesis 0.9.0 for Android**](https://github.com/MentallyQuill/OpenGenesis/releases/download/v0.9.0/OpenGenesis-0.9.0.apk) · [Installation guide](docs/install.md) · [Release notes and checksum](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0)
 
@@ -10,32 +10,7 @@ Requires Android 8 or newer, a 64-bit ARM or x86_64 device and an enrolled US ac
 
 Version 0.9.0 adds a customizable garage, delayed climate starts and calendar schedules with individual dates you can add or skip. You can check GitHub for stable updates from the app. To test upcoming changes, see [Preview builds](PREVIEW.md).
 
-[Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [0.9.0 user manual](docs/guide.md) · [0.9.0 quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
-
-## Supported vehicles
-
-OpenGenesis requires active US Genesis Connected Services. Untested models are candidates for owner testing. [Compatibility details](docs/compatibility.md) · [Test your vehicle and report results](docs/vehicle-testing.md)
-
-| Genesis model | US model years | Status |
-| --- | --- | --- |
-| Electrified GV70 | 2023–2025 | **Tested (2025)** |
-| Electrified GV70 | 2026+ | Untested |
-| GV70 | 2022–2025 | Untested |
-| GV70 | 2026+ | Untested |
-| GV60 | 2023–2025 | Untested |
-| GV60 | 2026+ | Untested |
-| GV80 | 2021–2024 | Untested |
-| GV80 | 2025+ | Untested |
-| GV80 Coupe | 2025+ | Untested |
-| G70 | 2019–2021 | Untested |
-| G70 | 2022+ | Untested |
-| G80 | 2017–2020 | Untested |
-| G80 | 2021–2024 | Untested |
-| G80 | 2025+ | Untested |
-| Electrified G80 | 2023–2024 | Untested |
-| G90 | 2017–2019 | Untested |
-| G90 | 2020–2022 | Untested |
-| G90 | 2023+ | Untested |
+[Interface preview](#interface-preview) · [0.9.0 user manual](docs/guide.md) · [0.9.0 quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
 
 ## What OpenGenesis does
 

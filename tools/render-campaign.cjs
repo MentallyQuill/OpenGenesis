@@ -10,6 +10,7 @@ const asset = file => pathToFileURL(path.join(root, 'docs/media', file)).href
 const screen = name => pathToFileURL(path.join(inputs, name + '.png')).href
 const layouts = [[1920,1080],[1280,640],[1024,500],[1080,1350],[1080,1920]]
 const stories = [
+  ['readme','HOME','EFFICIENCY','header','','Open-source Android companion<br>for Genesis, Hyundai, and Kia.'],
   ['hero','HOME','EFFICIENCY','header','Home and<br>Efficiency','Home shows battery level and range.<br>Efficiency shows miles per kWh.'],
   ['efficiency','EFFICIENCY','EDIT_LEG','rise','Efficiency<br>history','The chart shows estimated miles per kWh<br>for the selected period.'],
   ['charging','CHARGING','LIMIT','fold','Charging<br>limits','On supported EVs, you can set separate<br>limits for AC and DC charging.'],
@@ -56,6 +57,12 @@ function layout([id,front,back,bg,title,copy],w,h){
   .front{width:${story?46:33}vw;top:${story?38:40}%;left:${story?5:17}%}
   .back{width:${story?40:29}vw;top:${story?42:43}%;right:${story?5:17}%}
   figure{padding:.7vw;border-radius:3.5vw}figure img{border-radius:3vw;outline-width:.4vw}`:''}
+  ${id==='readme'?`
+  .brand{left:${tall?6:4}vw;top:${tall?9:36}%;width:${tall?88:44}vw}
+  article{left:${tall?8:5.2}vw;top:${tall?17:49}%}
+  p{margin:0;font-size:${tall?3.7:2.1}vw;font-weight:350;line-height:1.4;color:#ebcea8}
+  footer{left:${tall?'auto':'5.2vw'}}
+  `:''}
   </style><main><img class="brand" alt="OpenGenesis" src="${asset('wordmark.svg')}">
   <article><h1>${title}</h1><p>${copy}</p></article>
   <footer>APP 0.9.0 &nbsp; / &nbsp; SAMPLE DATA</footer>

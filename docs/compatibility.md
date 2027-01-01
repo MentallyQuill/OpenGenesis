@@ -1,6 +1,29 @@
 # Vehicle and phone compatibility
 
-See the [US model-year table](../README.md#supported-vehicles) for the current test record. The app recognizes G70, G80, G90, GV60, GV70 and GV80 model codes. Enrollment and the capabilities reported by the service determine which controls appear. Other regions are untested and unsupported.
+See the [US model-year table](#us-model-year-table) for the current test record. The app recognizes G70, G80, G90, GV60, GV70 and GV80 model codes. Enrollment and the capabilities reported by the service determine which controls appear. Other regions are untested and unsupported.
+
+## US model-year table
+
+| Genesis model | US model years | Status |
+| --- | --- | --- |
+| Electrified GV70 | 2023–2025 | **Tested (2025)** |
+| Electrified GV70 | 2026+ | Untested |
+| GV70 | 2022–2025 | Untested |
+| GV70 | 2026+ | Untested |
+| GV60 | 2023–2025 | Untested |
+| GV60 | 2026+ | Untested |
+| GV80 | 2021–2024 | Untested |
+| GV80 | 2025+ | Untested |
+| GV80 Coupe | 2025+ | Untested |
+| G70 | 2019–2021 | Untested |
+| G70 | 2022+ | Untested |
+| G80 | 2017–2020 | Untested |
+| G80 | 2021–2024 | Untested |
+| G80 | 2025+ | Untested |
+| Electrified G80 | 2023–2024 | Untested |
+| G90 | 2017–2019 | Untested |
+| G90 | 2020–2022 | Untested |
+| G90 | 2023+ | Untested |
 
 ## What has been verified
 
