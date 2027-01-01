@@ -20,6 +20,10 @@ internal fun Remote.confirmation(preset: String?) = when (this) {
     Remote.HORN_LIGHTS -> "Horn and lights triggered"
 }
 
+// Keep the command guard until status verification finishes.
+internal val Dashboard.doorDelivery: String?
+    get() = if (pendingAction == Remote.LOCK || pendingAction == Remote.UNLOCK) confirmation else null
+
 internal fun Dashboard.waiting(now: Instant) = pendingAction != null &&
     commandStarted?.let { Duration.between(it, now).seconds >= 15 } == true
 

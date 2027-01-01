@@ -90,7 +90,7 @@ On supported vehicles, **Vehicle Status** includes **Flash Lights** (flashes sil
 
 Where your Genesis is equipped with Surround View Monitor (SVM) and enrolled for remote camera capture, **Surround View** lets you request a fresh 360° exterior still image or view the last cached snapshot stored by Genesis.
 
-> **Availability & verification notice:** Surround View availability varies by model, trim, and Genesis Connected Services plan, and remains **unverified on a live vehicle** as of 0.9.0-alpha.2.
+> **Availability & verification notice:** Surround View availability varies by model, trim, and Genesis Connected Services plan, and remains **unverified on a live vehicle** as of 0.9.0.
 
 > **Privacy notice:** Camera images stay **in memory (RAM) only** and are automatically wiped when you leave the app or sign out. OpenGenesis never saves camera photos to your phone unless you explicitly tap **Save**. Keep people, license plates, driveways, and identifiable surroundings out of screenshots and public bug reports.
 

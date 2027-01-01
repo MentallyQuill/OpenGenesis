@@ -22,7 +22,7 @@ On the **Sign in** screen, you will see up to two checkboxes below the login fie
 | Checkbox | Default | What it actually saves | Features unlocked |
 | --- | --- | --- | --- |
 | **Save Login** | Checked | Saves **only your email address** so it is pre-filled next time. Does **not** save your password or PIN. | Faster email typing only. You must re-enter password and any required PIN every time you reopen or switch away from the app. |
-| **Use Biometrics** *(Android 11+ with screen lock only)* | Unchecked | Saves your **email, password and any required PIN encrypted in Android Keystore** on your phone. | Biometric/device-lock sign-in on return, **Pre-Warm** timers and weekly schedules, delayed presets, **+10m** / **20 min · Extended** climate, **Trip Boost · 100%**, **Walk-Away** & **Evening Plug-In** guards, and **home-screen widget commands**. |
+| **Use Biometrics** *(Android 11+ with screen lock only)* | Unchecked | Saves your **email, password and any required PIN encrypted in Android Keystore** on your phone. | Biometric/device-lock sign-in on return, **Pre-Warm** timers and calendar schedules, delayed presets, **+10m** / **20 min · Extended** climate, **Trip Boost · 100%**, **Walk-Away** & **Evening Plug-In** guards, and **home-screen widget commands**. |
 
 > **Important:** Leaving **Save Login** checked by itself does **not** save your full login or enable schedules, Trip Boost, climate extensions, or widgets. If you want those features and understand that enabled automation can run while your phone is locked, you must check **Use Biometrics**.
 

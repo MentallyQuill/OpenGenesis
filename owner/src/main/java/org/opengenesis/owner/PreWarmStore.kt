@@ -189,7 +189,8 @@ internal class PreWarmStore(private val context: Context) {
                             minute = o.optInt("minute", 0).coerceIn(0, 59),
                             days = days,
                             presetId = o.optString("presetId", "warmup"),
-                            enabled = o.optBoolean("enabled", true)
+                            enabled = o.optBoolean("enabled", true),
+                            rule = o.readCalendarRule()
                         )
                     )
                 }
@@ -209,6 +210,16 @@ internal class PreWarmStore(private val context: Context) {
                 put("hour", s.hour24)
                 put("minute", s.minute)
                 put("days", JSONArray(s.days.sorted()))
+                put("frequency", s.rule.frequency.name)
+                put("anchor", s.rule.anchor)
+                put("weeks", JSONArray(s.rule.weeks.sorted()))
+                s.rule.alternating?.let { put("alternating", JSONArray(it.sorted())) }
+                s.rule.monthly?.let { put("monthly", JSONArray(it.sorted())) }
+                put("byDate", s.rule.byDate)
+                put("monthDates", JSONArray(s.rule.dates.sorted()))
+                put("lastDay", s.rule.lastDay)
+                put("added", JSONArray(s.rule.added.sorted()))
+                put("skipped", JSONArray(s.rule.skipped.sorted()))
                 put("presetId", s.presetId)
                 put("enabled", s.enabled)
             })
@@ -821,4 +832,22 @@ internal object PreWarmNotifications {
         // Ongoing live charging notifications were intentionally removed; clear any legacy bar.
         dismiss(context, ID_LIVE_CHARGE)
     }
+}
+
+private fun JSONObject.readCalendarRule(): CalendarRule {
+    fun dates(name: String): Set<Long> {
+        val array = optJSONArray(name) ?: return emptySet()
+        return (0 until array.length()).map { array.getLong(it) }.toSet()
+    }
+    return CalendarRule(
+        Frequency.entries.find { it.name == optString("frequency") } ?: Frequency.WEEKLY,
+        optLong("anchor"),
+        dates("weeks").map { it.toInt() }.filter { it in 1..5 }.toSet().ifEmpty { setOf(1) },
+        dates("added"), dates("skipped"),
+        alternating = if (has("alternating")) dates("alternating").map { it.toInt() }.filter { it in 0..13 }.toSet() else null,
+        monthly = if (has("monthly")) dates("monthly").map { it.toInt() }.filter { it in 0..34 }.toSet() else null,
+        byDate = optBoolean("byDate"),
+        dates = dates("monthDates").map { it.toInt() }.filter { it in 1..31 }.toSet(),
+        lastDay = optBoolean("lastDay")
+    )
 }

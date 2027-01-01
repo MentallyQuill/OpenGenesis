@@ -1921,7 +1921,14 @@ class MainActivity : ComponentActivity() {
                         return@launch
                     }
                     val confirmedAt = System.currentTimeMillis()
-                    working = working.copy(busy = "Updating status…")
+                    working = working.copy(
+                        busy = "Updating status…",
+                        confirmation = when (action) {
+                            Remote.LOCK -> "Lock delivered · Checking status…"
+                            Remote.UNLOCK -> "Unlock delivered · Checking status…"
+                            else -> null
+                        }
+                    )
                     setDashboard(id, working)
                     // Wait briefly for Genesis cloud cache to absorb the confirmed state (0 extra vehicle wakes)
                     delay(2_000L)
@@ -1995,6 +2002,8 @@ class MainActivity : ComponentActivity() {
                     publishVehicleSnapshot(working.car, nextReport, nextClimateSession)
                     if (fresh != null) recordEfficiency(working.car, nextReport, working.controls)
                     val mergedOdo = nextReport.odometerMiles ?: working.car.odometerMiles ?: book.odometer(targetId)
+                    val unverifiedDoor = working.doorDelivery != null &&
+                        (fresh == null || !reportReflectsAction(action, fresh))
                     setDashboard(
                         id,
                         working.copy(
@@ -2004,7 +2013,8 @@ class MainActivity : ComponentActivity() {
                             lastSyncWasLive = usedLiveSync || working.lastSyncWasLive,
                             busy = null,
                             pendingAction = null,
-                            confirmation = action.confirmation(presetName),
+                            confirmation = if (unverifiedDoor) null else action.confirmation(presetName),
+                            notice = if (unverifiedDoor) "Door status unconfirmed. $VERIFY" else null,
                             climateSession = nextClimateSession,
                             locatedCoord = nextCoords
                         )
@@ -2159,10 +2169,22 @@ class MainActivity : ComponentActivity() {
                     subScreen = subScreen,
                     onNavigate = navigate@{
                         val current = currentDashboard() ?: return@navigate
+                        if (it == SubScreen.SCHEDULES || it == SubScreen.EDIT_SCHEDULE) {
+                            hasSavedCreds = Vault(scoped(current.car)).hasCredentials()
+                            if (!hasSavedCreds) {
+                                val canSave = Build.VERSION.SDK_INT >= 30 &&
+                                    getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+                                val message = when {
+                                    canSave -> "To use schedules, sign in again with “Use biometrics” turned on."
+                                    Build.VERSION.SDK_INT < 30 -> "Schedules require a saved login on Android 11 or later."
+                                    else -> "Set up a screen lock, then sign in with “Use biometrics” to use schedules."
+                                }
+                                android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+                                return@navigate
+                            }
+                        }
                         if (it == SubScreen.SURROUND_VIEW && !current.controls.camera) {
                             page = Page.Result(current.copy(notice = "Surround View is marked absent in this vehicle profile."))
-                        } else if ((it == SubScreen.SCHEDULES || it == SubScreen.EDIT_SCHEDULE) && !hasSavedCreds) {
-                            page = Page.Result(current.copy(notice = "Schedules require a saved login."))
                         } else {
                             if (it != SubScreen.HEALTH && current.locationUntilMs != 0L) page = Page.Result(current.copy(locationUntilMs = 0L))
                             subScreen = it

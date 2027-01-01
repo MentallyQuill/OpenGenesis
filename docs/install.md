@@ -12,7 +12,7 @@ Use only the [project Releases page](https://github.com/MentallyQuill/OpenGenesi
 | macOS | `shasum -a 256 OpenGenesis.apk` |
 | Linux | `sha256sum OpenGenesis.apk` |
 
-Substitute your filename, for example `OpenGenesis-0.8.1.apk`. A local build can have a different hash and signing key. For published builds also [verify the signing certificate](../SECURITY.md#signing-and-verifying-an-owner-release) against an independently trusted fingerprint. Stop if verification fails or the signer changes unexpectedly.
+Substitute your filename, for example `OpenGenesis-0.9.0.apk`. A local build can have a different hash and signing key. For published builds also [verify the signing certificate](../SECURITY.md#signing-and-verifying-an-owner-release) against an independently trusted fingerprint. Stop if verification fails or the signer changes unexpectedly.
 
 ## On your phone
 

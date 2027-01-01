@@ -1,5 +1,13 @@
 # Chapter 3: Home and Everyday Controls
 
+## While a command is running
+
+You can open another screen while the vehicle responds. After 15 seconds, Home shows that it is waiting for the vehicle. If you tap another command, the app identifies the active request and does not queue the second one. Wait for the result before deciding whether to send another command.
+
+If the result is unconfirmed, tap it to request live status. You can also tap the report timestamp to sync. Reports at least an hour old are marked stale. While offline, you can browse saved data. Check the timestamp again after reconnecting.
+
+Tap the door status for Vehicle Health or the climate countdown for Cabin Climate. Manual climate settings are saved separately for each vehicle.
+
 The **Home** screen is your instrument panel. Before you tap any command, you can see which vehicle is active, how old the report is, how much range you have, whether the doors are locked, whether climate is running, and whether any vehicle warning needs attention.
 
 ---

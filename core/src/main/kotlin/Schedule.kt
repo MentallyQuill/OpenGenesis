@@ -54,7 +54,7 @@ data class ClimatePreset(
 
 /**
  * Repeating or one-time local schedule.
- * [days] uses Sunday = 0 .. Saturday = 6. Empty [days] means next occurrence (one-time).
+ * [days] uses Sunday = 0 .. Saturday = 6. The rule determines whether this is a template or a one-time run.
  */
 data class WeeklySchedule(
     val id: String,
@@ -62,7 +62,8 @@ data class WeeklySchedule(
     val minute: Int,
     val days: Set<Int>,
     val presetId: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val rule: CalendarRule = CalendarRule()
 ) {
     init {
         require(id.isNotBlank() && hour24 in 0..23 && minute in 0..59 && days.all { it in 0..6 })
@@ -71,10 +72,22 @@ data class WeeklySchedule(
     fun nextTrigger(now: ZonedDateTime): ZonedDateTime? {
         if (!enabled) return null
         val target = LocalTime.of(hour24, minute)
-        for (offset in 0L..7L) {
+        val recurring = rule.repeats(days)
+        if (!recurring && rule.added.isNotEmpty()) {
+            return rule.added.asSequence().map {
+                ZonedDateTime.of(java.time.LocalDate.ofEpochDay(it), target, now.zone)
+            }.filter { it.isAfter(now) }.minOrNull()
+        }
+        // A fifth Sunday can be several months away. Each skip can defer one cycle.
+        val horizon = when {
+            !recurring -> 1L
+            rule.frequency == Frequency.MONTHLY -> 120L
+            rule.frequency == Frequency.ALTERNATE -> 14L
+            else -> 7L
+        }
+        for (offset in 0L..horizon * (rule.skipped.size + 1)) {
             val candidateDate = now.toLocalDate().plusDays(offset)
-            val sunZeroDay = candidateDate.dayOfWeek.toSunZero()
-            if (days.isNotEmpty() && sunZeroDay !in days) continue
+            if (recurring && !rule.includes(candidateDate, days)) continue
             val candidate = ZonedDateTime.of(candidateDate, target, now.zone)
             if (candidate.isAfter(now)) return candidate
         }
@@ -91,14 +104,7 @@ data class WeeklySchedule(
         return "$h12:${minute.toString().padStart(2, '0')} $amPm"
     }
 
-    fun formattedDays(): String {
-        if (days.isEmpty()) return "Once"
-        if (days.size == 7) return "Daily"
-        if (days == setOf(1, 2, 3, 4, 5)) return "Weekdays"
-        if (days == setOf(0, 6)) return "Weekends"
-        val labels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-        return days.sorted().joinToString(" · ") { labels[it] }
-    }
+    fun formattedDays(): String = rule.summary(days)
 }
 
 data class CountdownTimer(

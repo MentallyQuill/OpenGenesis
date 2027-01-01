@@ -30,7 +30,7 @@ class ScheduleOverviewTest {
     }
 
     @Test fun distinguishesEmptyAndPaused() {
-        assertEquals("Tap to create a schedule", scheduleOverview(emptyList(), emptyList(), now).summary)
+        assertEquals("", scheduleOverview(emptyList(), emptyList(), now).summary)
         val paused = scheduleOverview(listOf(morning.copy(enabled = false)), listOf(preset), now)
         assertEquals("1 schedule · Paused", paused.summary)
         assertNull(paused.preset)

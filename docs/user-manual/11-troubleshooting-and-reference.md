@@ -124,7 +124,7 @@ No — **Sign out** clears saved logins, garage entries, schedules, and presets,
 ### Safe public bug-report example (using fictional details)
 
 ```text
-App version: OpenGenesis 0.9.0-alpha.2 (build 19)
+App version: OpenGenesis 0.9.0 (build 22)
 Phone & Android: Pixel 6, Android 15
 Vehicle: US 2025 Electrified GV70 (EV, Gen 2) — fictional example
 Region: United States

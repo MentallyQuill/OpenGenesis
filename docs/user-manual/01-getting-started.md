@@ -63,17 +63,17 @@ If you only want to see the interface, choose **Explore vehicles** in the accoun
 
 An **APK** (Android Package) is an installer file for Android apps distributed outside the Google Play Store.
 
-[Open the 0.9.0 Alpha 2 release](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2). This testing version installs over a compatible signed copy. Returning to an older version normally requires uninstalling and erases local data. Download the matching `.sha256` file along with the APK.
+[Open the 0.9.0 stable release](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0). This release installs over a compatible signed copy. Returning to an older version normally requires uninstalling and erases local data. Download the matching `.sha256` file along with the APK.
 
 **Starting point:** A computer or phone with a web browser.
 
 1. Open the official **OpenGenesis Releases** page at `https://github.com/MentallyQuill/OpenGenesis/releases`.
-2. Open the **v0.9.0-alpha.2** release and read the compatibility and upgrade notes.
-3. Download the connected APK asset (for example, `OpenGenesis-0.9.0-alpha.2.apk`). Do **not** download a GitHub "Source code" ZIP or TAR file — source archives are not installers.
+2. Open the **v0.9.0** release and read the compatibility and upgrade notes.
+3. Download the connected APK asset (for example, `OpenGenesis-0.9.0.apk`). Do **not** download a GitHub "Source code" ZIP or TAR file — source archives are not installers.
 4. Check the file's **SHA-256 checksum** (a unique digital fingerprint that confirms the file was not corrupted or altered) against the SHA-256 listed on the release page:
-   - **Windows (PowerShell):** run `Get-FileHash -Algorithm SHA256 .\OpenGenesis-0.9.0-alpha.2.apk`
-   - **macOS (Terminal):** run `shasum -a 256 OpenGenesis-0.9.0-alpha.2.apk`
-   - **Linux (Terminal):** run `sha256sum OpenGenesis-0.9.0-alpha.2.apk`
+   - **Windows (PowerShell):** run `Get-FileHash -Algorithm SHA256 .\OpenGenesis-0.9.0.apk`
+   - **macOS (Terminal):** run `shasum -a 256 OpenGenesis-0.9.0.apk`
+   - **Linux (Terminal):** run `sha256sum OpenGenesis-0.9.0.apk`
 5. Confirm every character of the SHA-256 matches the published release record. If even one character differs, delete the file and do not install it.
 
 **How to tell it worked:** Your downloaded file's SHA-256 matches the official release checksum exactly.
@@ -86,7 +86,7 @@ An **APK** (Android Package) is an installer file for Android apps distributed o
 
 > **Security reminder:** Keep Google Play Protect / Android security scanning enabled. Never turn off device protections permanently. Only allow installation from your file manager for this one install, then turn that permission back off.
 
-**Starting point:** The verified `OpenGenesis-0.9.0-alpha.2.apk` file is saved in your phone's **Downloads** folder (transferred by USB from your computer or downloaded directly).
+**Starting point:** The verified `OpenGenesis-0.9.0.apk` file is saved in your phone's **Downloads** folder (transferred by USB from your computer or downloaded directly).
 
 1. Open your phone's **Files** app (or **My Files** on Samsung devices).
 2. Open the **Downloads** folder and tap the verified **OpenGenesis** APK file.
@@ -108,9 +108,9 @@ An **APK** (Android Package) is an installer file for Android apps distributed o
 
 ## Upgrading from an earlier version
 
-Android only lets a new APK update an existing app in place if both builds were signed with the **same signing key** and the new build has a higher build number (`0.9.0-alpha.2` is build `15`).
+Android only lets a new APK update an existing app in place if both builds were signed with the **same signing key** and the new build has a higher build number (`0.9.0` is build `22`).
 
-- **Official 0.8.1 or 0.9.0 Alpha 1** uses the same signing key. Install the newer APK over your existing copy to retain local data. Review vehicle profiles and schedules afterward.
+- **Official 0.8.1 or a signed 0.9.0 preview** uses the same signing key. Install the newer APK over your existing copy to retain local data. Review vehicle profiles and schedules afterward.
 - **Upgrading from an earlier debug or preview build (0.7.3-owner or older) or a self-built APK:** These use a different signing key and **cannot** update in place. You must uninstall the old build first.
 
 > **Warning — Uninstalling erases all local app data:** Uninstalling deletes saved logins, garage nicknames and paint choices, climate presets, schedules, efficiency history, and widget links on this phone. It cannot cancel a command already sent to your car, and it stops scheduled automatic reverts (such as Trip Boost).
@@ -122,7 +122,7 @@ Before uninstalling an old build:
 3. Write down any custom climate presets and weekly schedule times you want to recreate (never write down passwords or PINs).
 4. Disable any active schedules.
 5. Open **Settings** inside OpenGenesis and tap **Sign out**, then confirm **Sign out of all vehicles?**.
-6. Uninstall the old app from Android, install the verified `0.9.0-alpha.2` APK, sign in again, and recreate your presets, schedules, and widgets.
+6. Uninstall the old app from Android, install the verified `0.9.0` APK, sign in again, and recreate your presets, schedules, and widgets.
 
 ---
 

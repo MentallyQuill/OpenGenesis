@@ -8,7 +8,7 @@ OpenGenesis works smoothly with one vehicle or a multi-vehicle garage. This chap
 
 | Scope | Settings included |
 | --- | --- |
-| **Per vehicle** *(follows each individual car)* | Nickname, vehicle identity, equipment & paint (or custom photo), **Home Controls** button row, **Climate Presets** and 4 pinned Home preset slots, **Pre-Warm** timers and weekly schedules, **Notifications & Guards** (Walk-Away, Bluetooth device, Evening Plug-In, 12V, TPMS, fluids/fob, widget confirmations), **Efficiency** history and usable battery / fuel tank capacity, and **Trip Boost** state. |
+| **Per vehicle** *(follows each individual car)* | Nickname, vehicle identity, equipment & paint (or custom photo), **Home Controls** button row, **Climate Presets** and 4 pinned Home preset slots, **Pre-Warm** timers and calendar schedules, **Notifications & Guards** (Walk-Away, Bluetooth device, Evening Plug-In, 12V, TPMS, fluids/fob, widget confirmations), **Efficiency** history and usable battery / fuel tank capacity, and **Trip Boost** state. |
 | **App-wide** *(applies to every vehicle on your phone)* | **Appearance** (accent color, background, rim highlight, button fill, corner geometry), **Screen transitions** (`Smooth` / `Reduced` / `Off`), **Units & Region** (and updates all widgets), **Auto-select vehicle** and **Update notifications**. |
 
 ---

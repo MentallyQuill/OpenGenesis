@@ -123,9 +123,17 @@ internal data class UnitPrefs(
         else String.format(Locale.US, "%.1f", half)
     } else tempF.toString()
 
-    fun formatTemp(tempF: Int): String = "${tempNumber(tempF)}°"
+    private fun endpoint(tempF: Int) = when (tempF) {
+        62 -> "LO"
+        82 -> "HI"
+        else -> null
+    }
 
-    fun formatTempWithUnit(tempF: Int): String = "${tempNumber(tempF)}${temp.symbol}"
+    fun formatTemp(tempF: Int): String = endpoint(tempF) ?: "${tempNumber(tempF)}°"
+
+    fun formatTempWithUnit(tempF: Int): String = endpoint(tempF) ?: numericTemp(tempF)
+
+    fun numericTemp(tempF: Int): String = "${tempNumber(tempF)}${temp.symbol}"
 
     fun formatPressure(psi: Int): Pair<String, String> = when (pressure) {
         PressureUnit.PSI -> psi.toString() to "psi"

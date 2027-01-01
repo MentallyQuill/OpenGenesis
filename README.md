@@ -1,18 +1,14 @@
-[![OpenGenesis 0.8.1 Home and Efficiency with sample data](docs/media/0.8.1/hero.jpg)](docs/gallery.md)
-
-
-
 # OpenGenesis
 
 OpenGenesis is an open-source Android companion for Genesis vehicles. Check range and lock status, warm the cabin, or adjust charging limits from your phone. The connected app talks directly to Genesis Connected Services without a Home Assistant server.
 
-[**Download OpenGenesis 0.8.1 for Android**](https://github.com/MentallyQuill/OpenGenesis/releases/download/v0.8.1/OpenGenesis-0.8.1.apk) · [Installation guide](docs/install.md) · [Release notes and checksum](docs/0.8.1.md)
+[**Download OpenGenesis 0.9.0 for Android**](https://github.com/MentallyQuill/OpenGenesis/releases/download/v0.9.0/OpenGenesis-0.9.0.apk) · [Installation guide](docs/install.md) · [Release notes and checksum](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0)
 
 Requires Android 8 or newer, a 64-bit ARM or x86_64 device and an enrolled US account. You can also [build the offline demo](docs/build.md) with sample vehicles.
 
-Version 0.8.1 adds per-vehicle efficiency charts, editable readings and a choice of measurement units. You can check GitHub for stable updates from the app. To test upcoming changes, see [Preview builds](PREVIEW.md).
+Version 0.9.0 adds a customizable garage, delayed climate starts and calendar schedules with individual dates you can add or skip. You can check GitHub for stable updates from the app. To test upcoming changes, see [Preview builds](PREVIEW.md).
 
-[Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [0.9.0 user manual](docs/guide.md) · [0.8.1 quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.8.1.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
+[Interface preview](#interface-preview) · [Supported vehicles](#supported-vehicles) · [0.9.0 user manual](docs/guide.md) · [0.9.0 quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Installation](docs/install.md) · [Releases](https://github.com/MentallyQuill/OpenGenesis/releases) · [FAQ](docs/faq.md)
 
 ## Supported vehicles
 
@@ -57,13 +53,11 @@ Available controls depend on your vehicle, enrollment, and phone. [Walk through 
 
 ## Interface preview
 
-[Browse all 31 screen views](docs/gallery.md) for sign-in, vehicle selection, remote controls, reports, settings and widgets. The images use sample data. Available controls depend on the vehicle and account.
+| [My Garage](docs/user-manual/08-garage-and-personalization.md) | [Delayed climate start](docs/user-manual/04-climate.md) | [Preset timer](docs/user-manual/04-climate.md) |
+| --- | --- | --- |
+| ![Vehicle profiles](docs/media/0.9.0/garage.png) | ![Choose a delay](docs/media/0.9.0/quick-delay.png) | ![Save a preset delay](docs/media/0.9.0/preset-delay.png) |
 
-| [Climate presets](docs/gallery.md#climate-presets) | [Charging limits](docs/gallery.md#charging-limits) |
-| --- | --- |
-| ![Climate and saved presets](docs/media/0.8.1/climate.jpg) | ![AC and DC limits and the confirmation screen](docs/media/0.8.1/charging.jpg) |
-| [Efficiency history](docs/gallery.md#efficiency-history) | [Android widgets](docs/gallery.md#android-widgets) |
-| ![Chart and reading editor](docs/media/0.8.1/efficiency.jpg) | ![Vehicle selection and three widget sizes](docs/media/0.8.1/widgets.jpg) |
+These 0.9.0 screens use sample data. Available controls depend on your vehicle and account.
 
 ## Building from source
 

@@ -353,7 +353,8 @@ class PreWarmReceiver : BroadcastReceiver() {
             val expected = java.time.Instant.ofEpochMilli(expectedMs).atZone(java.time.ZoneId.systemDefault())
             if (schedules.none { it.id == scheduleId && it.matchesAlarm(expected, presetId) }) return
             val updated = schedules.map { s ->
-                if (s.id == scheduleId && s.days.isEmpty()) s.copy(enabled = false) else s
+                if (s.id == scheduleId && !s.rule.repeats(s.days) &&
+                    (s.rule.added.isEmpty() || s.nextTrigger(expected) == null)) s.copy(enabled = false) else s
             }
             store.saveSchedules(updated)
             null

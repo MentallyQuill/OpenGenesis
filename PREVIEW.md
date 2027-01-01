@@ -2,11 +2,9 @@
 
 Use this page to try a fix before the next stable release. For everyday use, [download the latest stable release](https://github.com/MentallyQuill/OpenGenesis/releases/latest). The app’s **Check for Updates** only checks stable releases.
 
-## 0.8.2 Alpha 1 · Manual garage setup
+## Current status
 
-[Download the signed Android APK](https://github.com/MentallyQuill/OpenGenesis/releases/download/v0.8.2-alpha.1/OpenGenesis-0.8.2-alpha.1.apk) · [Release notes and SHA-256 checksum](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.8.2-alpha.1)
-
-If OpenGenesis showed the wrong vehicle or paint, open **My Garage → Manage**. Choose the VIN ending, select a model, year and paint, then save. Existing saved choices may include defaults from 0.8.1. Review them even if setup doesn’t open automatically.
+The 0.9.0 preview cycle has ended. [Install 0.9.0 stable](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0) over a compatible signed preview.
 
 ## Before installing
 

@@ -1,6 +1,6 @@
 # Chapter 9: Schedules, Reminders, and Widgets
 
-OpenGenesis can pre-warm your cabin automatically on a timer or weekly schedule, warn you if you left your car unlocked or unplugged, and display your vehicle's status and quick actions on your Android home screen.
+OpenGenesis can pre-warm your cabin automatically on a timer or calendar schedule, warn you if you left your car unlocked or unplugged, and display your vehicle's status and quick actions on your Android home screen.
 
 > **Important distinction — Reminders vs. Remote Commands:**
 > - **Reminders (Notifications & Guards)** check Genesis's **cached** status in the background (0 vehicle wakes) and show a phone notification. They do **not** lock, unlock, or start your car automatically. The only exception is if you unlock your phone and explicitly tap **Lock Now** on a Walk-Away notification.
@@ -24,9 +24,6 @@ Before setting up schedules, guards, or widgets, verify these requirements:
 
 Check the active vehicle on **Home** before opening **Pre-Warm**. Use [Cabin Climate](04-climate.md#start-climate-later) for a one-time start with the current comfort settings, a [delayed preset](04-climate.md#creating-editing-and-pinning-presets) for a reusable wait, or a schedule for specific days and times. Check for an existing timer before arming another for the same car.
 
-![Choose a time and the days you want the schedule to run.](../media/0.8.1/schedule.jpg)
-*Choose a time and the days you want the schedule to run. Sample data.*
-
 **Starting screen:** **Home** → tap the **Pre-Warm** row at the bottom (shows **`Pre-Warm · Off`** or your next upcoming start).
 
 ### One-time countdown timer (`Timer` tab)
@@ -42,20 +39,22 @@ Check the active vehicle on **Home** before opening **Pre-Warm**. Use [Cabin Cli
 
 > **Remember:** A `20m` timer means climate will attempt to **start** 20 minutes from now — not that it will run for 20 minutes. Runtime (`10 min` vs `20 min · Extended`) comes from the preset you selected.
 
-### Repeating or one-time weekly schedule (`Schedule` tab)
+### Choosing a start time and repeat pattern
 
-1. Tap **Schedule** on the segmented bar at the top of **Pre-Warm**.
-2. Tap **`+`** in the top-right corner to open **Schedule**.
-3. Set the local start time:
-   - Tap **−** or **+** to step by **15 minutes**.
-   - Tap **−5m** or **+5m** to fine-tune by **5 minutes**.
-   - Tap **AM/PM** to switch between morning and afternoon/evening.
-4. Tap the weekday buttons (**S M T W T F S**) to select which days the schedule repeats.
-   - Selecting **no days** creates a **one-time** schedule (`Once`) for the next upcoming occurrence of that time, which turns itself off automatically after firing.
+1. Open **Pre-Warm → Schedule** and tap **+**.
+2. Scroll the hour, minute and AM/PM wheels to the local start time.
+3. Under **Repeat**, tap or drag across days to select them. Use **Undo** to reverse a stroke or **Clear** to start over.
+   - **Weekly** repeats the same weekdays every week.
+   - For alternating weeks, check the labels for this week and next week. Select each row separately. The cycle continues across month boundaries.
+   - **Monthly** can follow weekdays by week or specific dates. Week one starts on the first Sunday. Short months skip missing dates. Choose **Last day of the month** for a run every month, even in February.
+   - For a single start, choose **Run once at the selected time**.
+4. Use the month arrows to check upcoming runs. Tap or drag across calendar dates to add or skip individual starts. For example, set Monday through Friday, then skip a holiday without changing the weekly pattern.
 5. Select which **Climate Preset** to run.
 6. Tap **Save**.
 
 **How to tell it worked:** Your new schedule appears on **Pre-Warm → Schedule** with its toggle switch turned on, and **Home** updates the Pre-Warm row with the next scheduled start (for example, `Weekdays 7:15 AM · Heat-Up`).
+
+Schedules show the next start first, with paused entries last. Check the next run after changing a pattern.
 
 ### Editing, disabling, or deleting a schedule
 
@@ -100,7 +99,7 @@ All Walk-Away and Evening Plug-In guards read **cached** vehicle status only (0 
 
 ### 3. Climate & Schedules
 
-- **Schedule & timer alerts** *(on by default)*: Notifies you when a Pre-Warm timer or weekly schedule confirms, submits, fails, or is skipped.
+- **Schedule & timer alerts** *(on by default)*: Notifies you when a Pre-Warm timer or calendar schedule confirms, submits, fails, or is skipped.
 
 ### 4. Vehicle Health *(passive — checked during existing syncs and guards; 0 extra wakes)*
 

@@ -130,7 +130,7 @@ internal fun ModularHomeControlRow(
     ) {
         controlIds.forEach { id ->
             val spec = HOME_CONTROL_SPEC_MAP[id] ?: return@forEach
-            val pending = !previewOnly && when (id) {
+            val pending = !previewOnly && d.doorDelivery == null && when (id) {
                 "lock" -> d.pendingAction == Remote.LOCK
                 "unlock" -> d.pendingAction == Remote.UNLOCK
                 "climate" -> d.pendingAction == Remote.START || d.pendingAction == Remote.STOP

@@ -1318,6 +1318,7 @@
       });
       return nearest;
     }
+    const climateDelayOptions = [0,10,15,20,30,45,60];
     function timerRuler(options, selected, attr) {
       const numeric = Number(selected) || 0;
       const index = timerIndex(options, numeric);
@@ -1615,7 +1616,7 @@
       effDeleteTarget: null, // { key, date, dMi, effText }
       updateCheck: {
         status: "idle", // idle | checking | up_to_date | available
-        latestTag: "v0.8.1",
+        latestTag: "v0.9.0",
         notes: "Stable release",
         url: "https://github.com/MentallyQuill/OpenGenesis/releases/latest",
         cycles: 0
@@ -2460,7 +2461,9 @@
       const mins = Math.max(1, Math.ceil((sec || 0) / 60));
       return `${mins}m`;
     }
-    function renderPresetMicroIcons(p) {
+    function renderPresetMicroIcons(preset) {
+      const p = { ...preset, seats: preset.seats || [] };
+      enforceEquipment(activeCar(), p);
       const icons = [];
       if (p.frontDefrost) icons.push(`<span style="color:${C.accent};" title="Front defrost">${I.frontDefrost(11)}</span>`);
       if (p.rearDefrost) icons.push(`<span style="color:${C.accent};" title="Rear & heated mirrors">${I.rearDefrost(11)}</span>`);
@@ -3306,7 +3309,7 @@
 
           <div class="text-xs uppercase tracking-widest text-gray-400">Start delay</div>
           ${state.prewarm.activeTimer ? `<button class="lux-btn w-full py-3 rounded-lg text-sm" data-pw-timer="0">${timerWindow(state.prewarm.activeTimer)}<br>Cancel timer</button>` :
-            timerRuler([0,10,15,20,30,45,60], state.quickDelay||0, "delay")}
+            timerRuler(climateDelayOptions, state.quickDelay||0, "delay")}
           <div class="grid grid-cols-4 gap-2.5 pt-1">
             <button data-act="climate" ${state.prewarm.activeTimer?"disabled":""} class="col-span-3 h-12 rounded-[10px] text-sm font-semibold pressable flex items-center justify-center gap-2 ${startPending ? 'ctrl-pending' : 'lux-cta-platinum'}" style="${startPending ? `color:${C.accent};` : ''}">
               ${I.fan(16, on || state.pendingAction === 'climate_on')}
@@ -3586,7 +3589,7 @@
       const p = getPresetById(state.editPresetId) || state.presets[0];
       if (!p) return renderPresetsScreen();
       const canDelete = state.presets.length > 1;
-      const delayChoices = Array.from({length:25}, (_,i)=>i*5);
+
       const ticks = [];
       for (let t = 62; t <= 82; t++) {
         const major = t % 5 === 0 || t === 62 || t === 82;
@@ -3674,13 +3677,10 @@
           </div>
           `:''}
 
-          <!-- Start Delay (Timer-Combined Preset) -->
-          <div class="lux-card rounded-[12px] p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-[0.14em]" style="color:#858B92;">Start Delay</span>
-              <span class="text-xs font-semibold tnum" style="color:${p.delayMin > 0 ? C.accent : '#858B92'};">${p.delayMin > 0 ? `Starts in ${p.delayMin}m` : 'Immediate'}</span>
-            </div>
-            ${timerRuler(delayChoices, p.delayMin, "preset-delay")}
+          <div class="space-y-1.5">
+            <div class="text-xs uppercase tracking-widest text-gray-400">Start delay</div>
+            ${climateDelayOptions.includes(p.delayMin || 0) ? '' : `<div class="text-xs text-gray-400">Saved delay of ${Number(p.delayMin)}m stays until you move the slider.</div>`}
+            ${timerRuler(climateDelayOptions, p.delayMin, "preset-delay")}
           </div>
 
           <button data-nav="presets" class="lux-cta-champagne pressable w-full h-12 text-sm font-semibold">
@@ -4701,7 +4701,7 @@
           ${!v.year?"":identity?`<small>Powertrain · ${driveLabels[v.drive]}</small>`:
           powertrains.length===1?`<small>Powertrain · ${driveLabels[v.drive]||"Unverified"}</small>`:
           garageSelect("Powertrain","data-drive",[["","Select powertrain"],...powertrains],v.drive)}
-        </div>`:''}</div>`;
+        `:''}</div>`;
     }
     function featureFields(v){
       return `<p>Choose Equipped or Unequipped. Equipment cannot enable commands your service does not support.</p>
@@ -6225,14 +6225,18 @@
       const top=()=>{redraw();layer.scrollTop=0};
       const bind=(selector,action)=>layer.querySelectorAll(selector).forEach(el=>el.onclick=()=>action(el));
       const closeSelects=()=>layer.querySelectorAll('[data-select-menu]').forEach(menu=>{menu.hidden=true;menu.parentElement.querySelector('[data-select-trigger]')?.setAttribute('aria-expanded','false')});
-      layer.querySelectorAll('[data-select-trigger]').forEach(el=>el.onclick=()=>{
-        const menu=el.parentElement.querySelector('[data-select-menu]'), open=menu.hidden;
-        closeSelects();menu.hidden=!open;el.setAttribute('aria-expanded',String(open));
-      });
-      layer.querySelectorAll('[data-select-option]').forEach(el=>el.onclick=()=>{
-        const select=el.closest('.app-select').querySelector('select');
-        select.value=el.dataset.value;select.dispatchEvent(new Event('change',{bubbles:true}));closeSelects();
-      });
+      function bindSelects(root){
+        root.querySelectorAll('[data-select-trigger]').forEach(el=>el.onclick=()=>{
+          const menu=el.parentElement.querySelector('[data-select-menu]'), open=menu.hidden;
+          closeSelects();menu.hidden=!open;el.setAttribute('aria-expanded',String(open));
+        });
+        root.querySelectorAll('[data-select-option]').forEach(el=>el.onclick=()=>{
+          const select=el.closest('.app-select').querySelector('select');
+          if(select.value===el.dataset.value){closeSelects();return}
+          select.value=el.dataset.value;select.dispatchEvent(new Event('change',{bubbles:true}));closeSelects();
+        });
+      }
+      bindSelects(layer);
       layer.addEventListener('click',event=>{if(!event.target.closest('.app-select'))closeSelects()});
       bind('[data-section-id]',el=>{editorSection=el.dataset.sectionId;top()});
       bind('[data-prev]',()=>{
@@ -6240,35 +6244,69 @@
         else if(editorSection){editorSection="";top()}
         else navigate("garage_manage");
       });
-      bind('[data-brand]',el=>{
-        const v=editCar(),make=el.dataset.brand;
-        if(v.make===make)return;
-        if(v.make)brandDrafts[v.make]={...v};
-        draftVehicle={...v,make,modelFamily:"",fleetId:null,other:false,otherName:"",
-          drive:"",year:"",paintCode:null,...brandDrafts[make],nickname:v.nickname,photo:v.photo};
-        redraw();
-      });
-      const other=layer.querySelector('[data-other]');
-      if(other)other.oninput=()=>{editCar().otherName=other.value;layer.querySelector('[data-next]').disabled=!validIdentity(editCar())};
-      layer.querySelectorAll('[data-model],[data-year],[data-drive]').forEach(el=>el.onchange=()=>{
-        const v=editCar();
-        if(el.hasAttribute('data-model')){
-          const custom=el.value==="custom";
-          v.other=custom;v.otherName=custom?"":v.otherName;
-          v.modelFamily=custom?"":el.value;
-          v.year="";
-          v.fleetId=custom||v.make==="Genesis"?null:fleetIdForModelYear(v.make,v.modelFamily,v.year);
-          v.drive=v.make==="Genesis"&&!custom&&el.value?(carIsEv(v)?"EV":"GAS"):"";
-        }else if(el.hasAttribute('data-year')){
-          v.year=Number(el.value)||"";
-          if(v.make!=="Genesis"&&!v.other)v.fleetId=fleetIdForModelYear(v.make,v.modelFamily,v.year);
-          if(v.make!=="Genesis"&&!v.other)v.drive="";
+      async function updateIdentity(changed){
+        const next=document.createElement('div');
+        next.innerHTML=renderGarageEditScreen();
+        const fields=next.querySelector('.vin-fields');
+        const art=next.querySelector('.garage-art');
+        const current=layer.querySelector('.garage-art');
+        layer.querySelector('.vin-fields').replaceWith(fields);
+        layer.querySelector('[data-next]').disabled=next.querySelector('[data-next]').disabled;
+        bindSelects(fields);
+        bindIdentity();
+        const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const trigger=fields.querySelector('[data-select-trigger="'+changed+'"]');
+        if(motion)trigger?.firstElementChild.animate({opacity:[.4,1]},160);
+        const image=art.querySelector('img');
+        const previous=current.querySelector('img');
+        if(image && previous?.src===image.src){
+          const title=current.querySelector('strong');
+          title.replaceWith(art.querySelector('strong'));
+          if(motion)current.querySelector('strong').animate({opacity:[.4,1]},160);
+          return;
         }
-        else v.drive=el.value;
-        if(!v.paintCode?.startsWith('#'))v.paintCode=null;
-        syncPowertrain(v);
-        redraw();
-      });
+        if(image)await image.decode().catch(()=>image.remove());
+        if(!fields.isConnected)return;
+        const height=current.getBoundingClientRect().height;
+        current.replaceWith(art);
+        if(motion){
+          art.style.overflow='hidden';
+          art.animate({height:[height+'px',art.offsetHeight+'px'],opacity:[.5,1]},
+            {duration:210,easing:'ease-out'});
+        }
+      }
+      function bindIdentity(){
+        bind('[data-brand]',el=>{
+          const v=editCar(),make=el.dataset.brand;
+          if(v.make===make)return;
+          if(v.make)brandDrafts[v.make]={...v};
+          draftVehicle={...v,make,modelFamily:"",fleetId:null,other:false,otherName:"",
+            drive:"",year:"",paintCode:null,...brandDrafts[make],nickname:v.nickname,photo:v.photo};
+          updateIdentity('data-brand');
+        });
+        const other=layer.querySelector('[data-other]');
+        if(other)other.oninput=()=>{editCar().otherName=other.value;layer.querySelector('[data-next]').disabled=!validIdentity(editCar())};
+        layer.querySelectorAll('[data-model],[data-year],[data-drive]').forEach(el=>el.onchange=()=>{
+          const v=editCar();
+          if(el.hasAttribute('data-model')){
+            const custom=el.value==="custom";
+            v.other=custom;v.otherName=custom?"":v.otherName;
+            v.modelFamily=custom?"":el.value;
+            v.year="";
+            v.fleetId=custom||v.make==="Genesis"?null:fleetIdForModelYear(v.make,v.modelFamily,v.year);
+            v.drive=v.make==="Genesis"&&!custom&&el.value?(carIsEv(v)?"EV":"GAS"):"";
+          }else if(el.hasAttribute('data-year')){
+            v.year=Number(el.value)||"";
+            if(v.make!=="Genesis"&&!v.other)v.fleetId=fleetIdForModelYear(v.make,v.modelFamily,v.year);
+            if(v.make!=="Genesis"&&!v.other)v.drive="";
+          }
+          else v.drive=el.value;
+          if(!v.paintCode?.startsWith('#'))v.paintCode=null;
+          syncPowertrain(v);
+          updateIdentity(el.hasAttribute('data-model')?'data-model':el.hasAttribute('data-year')?'data-year':'data-drive');
+        });
+      }
+      bindIdentity();
       bind('[data-next]',()=>{
         const v=editCar();
         if(!validIdentity(v))return;

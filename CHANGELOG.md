@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0) — Stable Android release · Build 22
+
+[User manual](docs/guide.md) · [Quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Installation](docs/install.md)
+
+- Set a delayed climate start or schedule weekly, alternating-week and monthly runs. Add or skip individual dates and check the next start before leaving Home.
+- Customize each vehicle’s profile, paint and artwork in My Garage. Review your model and trim after upgrading. Hyundai and Kia account support is experimental.
+- Browse other screens while a command runs. A second command is never queued. Tap an unconfirmed result or the report timestamp to check live status.
+- Choose Smooth, Reduced or Off for transitions and review alert permissions in Settings. Optional afternoon checks notify you of stable updates.
+- Android’s recent apps preview can show vehicle details. On Android 13 and later the app hides the preview during sign-in and verification.
+
 ## [0.9.0-rc.2](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-rc.2) — Android release candidate
 
 - See the next climate start at a glance. Schedules are sorted by next run, with paused entries last. Set the time with hour, minute and AM/PM wheels.

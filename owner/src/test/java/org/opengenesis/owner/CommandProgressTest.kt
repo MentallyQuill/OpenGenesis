@@ -12,6 +12,17 @@ class CommandProgressTest {
         Controls(ev = true, climate = true, generation = 2, heat = emptyList())
     )
 
+    @Test fun deliveryFeedbackEndsWithDoorVerification() {
+        for (action in listOf(Remote.LOCK, Remote.UNLOCK)) {
+            val pending = idle.copy(pendingAction = action, busy = "Confirming…")
+            assertNull(pending.doorDelivery)
+            val delivered = pending.copy(confirmation = "Delivered · Checking status…")
+            assertEquals(delivered.confirmation, delivered.progressMessage())
+            assertNotNull(delivered.doorDelivery)
+            assertNull(delivered.copy(pendingAction = null).doorDelivery)
+        }
+    }
+
     @Test fun pollingKeepsTheActionNameUntilCompletion() {
         val pending = idle.copy(busy = "Starting…", pendingAction = Remote.START)
         assertEquals("Climate activation in progress", pending.progressMessage())

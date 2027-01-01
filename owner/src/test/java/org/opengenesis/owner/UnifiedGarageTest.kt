@@ -87,6 +87,9 @@ class UnifiedGarageTest {
         val request = org.opengenesis.core.Climate(seats = listOf(6,7,8,8), rearMirrorDefrost = true, steeringWheelHeat = true)
         val result = request.sanitizeFor(safe)
         assertEquals(listOf(6,7,2,2), result.seats)
+        assertEquals(2, request.presetSeatHeatLevel(safe))
+        assertEquals(0, request.presetSeatHeatLevel(safe.copy(heat = List(4) { emptyList() })))
+        assertEquals(3, request.presetSeatHeatLevel(available))
         assertFalse(result.rearMirrorDefrost)
         assertFalse(result.steeringWheelHeat)
         assertTrue(available.restrict(sample.copy(charging = "Absent")).let { !it.charging && !it.limits })
@@ -189,11 +192,10 @@ class UnifiedGarageTest {
         assertEquals(4, timerIndexForValue(CLIMATE_TIMER_OPTIONS, 35))
     }
 
-    @Test fun presetDelayRulerPreservesExistingIntervals() {
-        assertEquals((0..120 step 5).toList(), PRESET_DELAY_OPTIONS)
-        for (minutes in 0..120 step 5) {
-            val index = timerIndexForValue(PRESET_DELAY_OPTIONS, minutes)
-            assertEquals(minutes, timerOptionForPosition(PRESET_DELAY_OPTIONS, index.toFloat()))
+    @Test fun climateRulerRoundTripsEveryDelayStop() {
+        for (minutes in CLIMATE_TIMER_OPTIONS) {
+            val index = timerIndexForValue(CLIMATE_TIMER_OPTIONS, minutes)
+            assertEquals(minutes, timerOptionForPosition(CLIMATE_TIMER_OPTIONS, index.toFloat()))
         }
     }
 

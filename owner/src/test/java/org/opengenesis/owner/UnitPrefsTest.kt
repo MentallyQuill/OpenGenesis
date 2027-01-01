@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UnitPrefsTest {
+    @Test fun climateEndpointsUseLabelsInBothUnits() {
+        for (region in listOf(UnitRegion.US, UnitRegion.EU)) {
+            val units = UnitPrefs.forRegion(region)
+            assertEquals("LO", units.formatTemp(62))
+            assertEquals("HI", units.formatTemp(82))
+            assertEquals("LO", units.formatTempWithUnit(62))
+            assertEquals("HI", units.formatTempWithUnit(82))
+            for (f in 63..81) assertEquals(units.numericTemp(f), units.formatTempWithUnit(f))
+        }
+    }
+
     @Test fun regionalConversionsUseUsBaseValues() {
         val us = UnitPrefs.forRegion(UnitRegion.US)
         val ca = UnitPrefs.forRegion(UnitRegion.CA)

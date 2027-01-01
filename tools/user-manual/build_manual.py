@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Reproducible builder for the OpenGenesis User Manual (v0.9.0, build 19).
+Reproducible builder for the OpenGenesis User Manual (v0.9.0, build 22).
 
 Reads the single maintained Markdown source under docs/guide.md and
 docs/user-manual/01-*.md .. 11-*.md (excluding internal coverage.md and BUILD.md)
@@ -37,7 +37,7 @@ HTML_ASSETS_DIR = HTML_DIR / "assets"
 
 MANUAL_TITLE = "OpenGenesis User Manual"
 VERSION = "0.9.0"
-BUILD_NUMBER = "19"
+BUILD_NUMBER = "22"
 EDITION_STATUS = "Connected Android app"
 
 CHAPTER_FILES = [
@@ -908,7 +908,7 @@ def build_offline_html(chapters: list[dict], tasks: list[tuple[str, str, str]]) 
       <div class="hero-inner">
         <img class="hero-wordmark" src="assets/wordmark.svg" alt="OpenGenesis">
         <h1>{MANUAL_TITLE}</h1>
-        <p class="hero-sub">Connected Android App · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER}) · US Genesis, Hyundai and Kia accounts.</p>
+        <p class="hero-sub">Connected Android App · Version {VERSION} (Stable · Build {BUILD_NUMBER}) · US Genesis, Hyundai and Kia accounts.</p>
         <span class="edition-pill">{EDITION_STATUS}</span>
       </div>
     </section>
@@ -923,7 +923,7 @@ def build_offline_html(chapters: list[dict], tasks: list[tuple[str, str, str]]) 
     </section>
     {"".join(chapter_articles)}
     <footer class="footer-note">
-      {MANUAL_TITLE} · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER}) · Independent open-source project (AGPL-3.0-only). Unaffiliated with Genesis Motor America or Hyundai Motor Group.
+      {MANUAL_TITLE} · Version {VERSION} (Stable · Build {BUILD_NUMBER}) · Independent open-source project (AGPL-3.0-only). Unaffiliated with Genesis Motor America or Hyundai Motor Group.
     </footer>
   </main>
 </div>
@@ -1371,18 +1371,18 @@ th, td {{ padding: 4.5px 6px; }}
     <div>
       <img src="assets/wordmark.svg" alt="OpenGenesis">
       <div class="qs-banner-title">{MANUAL_TITLE} — Quick Start</div>
-      <div class="qs-banner-sub">Connected Android App · Version {VERSION} (Alpha 2 · Build {BUILD_NUMBER})</div>
+      <div class="qs-banner-sub">Connected Android App · Version {VERSION} (Stable · Build {BUILD_NUMBER})</div>
     </div>
-    <div class="qs-badge">US ACCOUNTS · ALPHA 2<br>ANDROID 8.0+ (11+ REC.)</div>
+    <div class="qs-badge">US ACCOUNTS · STABLE<br>ANDROID 8.0+ (11+ REC.)</div>
   </div>
 
   <div class="qs-grid-2">
     <div class="qs-box">
       <h2>1. Requirements &amp; Trusted Install</h2>
       <p><strong>You need:</strong> A US Genesis, Hyundai or Kia account (Hyundai and Kia are experimental), an enrolled vehicle, and a <strong>64-bit</strong> Android 8.0+ phone (<strong>Android 11+</strong> with screen lock &amp; strong biometrics recommended).</p>
-      <div class="qs-note"><a href="https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2">github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0-alpha.2</a></div>
+      <div class="qs-note"><a href="https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0">github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0</a></div>
       <ol class="step-list">
-        <li>Download the official <code>OpenGenesis-{VERSION}-alpha.2.apk</code> (not a source ZIP) and compare its full <strong>SHA-256</strong> with the release record.</li>
+        <li>Download the official <code>OpenGenesis-{VERSION}.apk</code> (not a source ZIP) and compare its full <strong>SHA-256</strong> with the release record.</li>
         <li>Open the APK in Android <strong>Files</strong>, allow install for this install only, and tap <strong>Install</strong>.</li>
         <li>Turn <strong>Allow from this source</strong> back <strong>off</strong> in <strong>Phone settings → Apps → Special app access → Install unknown apps</strong>.</li>
       </ol>
@@ -1391,7 +1391,7 @@ th, td {{ padding: 4.5px 6px; }}
 
     <div class="qs-box">
       <h2>2. First Sign-In &amp; Saved Access</h2>
-      <p>Open <strong>Open Genesis</strong> from your app drawer. Wait for the splash screen (<code>v{VERSION}-alpha.2</code>) to advance to <strong>Sign in</strong>.</p>
+      <p>Open <strong>Open Genesis</strong> from your app drawer. Wait for the splash screen (<code>v{VERSION}</code>) to advance to <strong>Sign in</strong>.</p>
       <ol class="step-list">
         <li>Choose your service. Enter email, password and PIN if shown. Verify Kia by code if asked.</li>
         <li><strong>Save Login</strong> saves <em>only your email</em>. Check <strong>Use Biometrics</strong> <em>(Android 11+ with screen lock)</em> to store encrypted credentials in Android Keystore for biometric unlock, schedules, <code>+10m</code> extensions, Trip Boost, guards, and widgets.</li>
@@ -1469,7 +1469,7 @@ th, td {{ padding: 4.5px 6px; }}
         <p><strong>Full documentation:</strong> Open the complete <strong>OpenGenesis User Manual</strong> (<code>docs/guide.md</code>, offline HTML, or full PDF) for Efficiency math, Surround View, Appearance, Pre-Warm schedules, Guards, and Android widgets.</p>
       </div>
       <div>
-        <p><strong>Filing an issue safely:</strong> Report bugs at <code>github.com/MentallyQuill/OpenGenesis/issues</code> with app version (<code>0.9.0-alpha.2</code>), Android version, model/year, and steps. <strong>Never</strong> share emails, PINs, VINs, coordinates, Surround View photos, or real account screenshots. Report security flaws privately via GitHub Security Advisories.</p>
+        <p><strong>Filing an issue safely:</strong> Report bugs at <code>github.com/MentallyQuill/OpenGenesis/issues</code> with app version (<code>0.9.0</code>), Android version, model/year, and steps. <strong>Never</strong> share emails, PINs, VINs, coordinates, Surround View photos, or real account screenshots. Report security flaws privately via GitHub Security Advisories.</p>
       </div>
     </div>
   </div>

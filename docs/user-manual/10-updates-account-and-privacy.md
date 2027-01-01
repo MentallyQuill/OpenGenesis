@@ -15,7 +15,7 @@ By default, OpenGenesis checks GitHub for official releases in the afternoon. A 
 
 **Starting screen:** **Home → Settings → About OpenGenesis**.
 
-1. Check your installed version under **Version** (for this manual, **`v0.9.0-alpha.2`**) and license (**`Open Source · AGPLv3`**).
+1. Check your installed version under **Version** (for this manual, **`v0.9.0`**) and license (**`Open Source · AGPLv3`**).
 2. Tap **Check for Updates**.
 3. Wait a few seconds while OpenGenesis queries GitHub's official release feed (`api.github.com/repos/MentallyQuill/OpenGenesis/releases/latest`, 8-second timeout).
 4. Read the result:
@@ -88,7 +88,7 @@ In **Settings**, two buttons sit side by side: **Lock app** and **Sign out**. Kn
 4. Remove any **Open Genesis** widgets from your old phone's home screen.
 5. Open **Phone settings → Apps → Open Genesis → Storage & cache → Clear storage**, then **Uninstall** the app.
 6. Also delete any saved Surround View photos in **`Pictures/OpenGenesis`** if you do not want them on the old phone.
-7. On your **new phone**, install the verified `0.9.0-alpha.2` APK ([Chapter 1](01-getting-started.md)), sign in ([Chapter 2](02-first-sign-in.md)), verify your vehicle's live status and charge limits, and recreate your presets, schedules, guards, and widgets.
+7. On your **new phone**, install the verified `0.9.0` APK ([Chapter 1](01-getting-started.md)), sign in ([Chapter 2](02-first-sign-in.md)), verify your vehicle's live status and charge limits, and recreate your presets, schedules, guards, and widgets.
 
 > **Note:** Signing out or uninstalling OpenGenesis does **not** delete your connected service account, vehicle enrollment, or Maps app location history. Manage those services separately.
 

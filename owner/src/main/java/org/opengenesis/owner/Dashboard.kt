@@ -23,6 +23,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -204,8 +207,8 @@ internal fun Dashboard.applyProgress(next: Dashboard) = if (pendingAction == nul
 internal fun Dashboard.progressMessage(): String? = when (pendingAction) {
     Remote.START -> "Climate activation in progress"
     Remote.STOP -> "Climate shutdown in progress"
-    Remote.LOCK -> "Locking doors…"
-    Remote.UNLOCK -> "Unlocking doors…"
+    Remote.LOCK -> doorDelivery ?: "Locking doors…"
+    Remote.UNLOCK -> doorDelivery ?: "Unlocking doors…"
     Remote.CHARGE_START -> "Starting charge…"
     Remote.CHARGE_STOP -> "Stopping charge…"
     Remote.LIGHTS -> "Flashing lights…"
@@ -213,7 +216,7 @@ internal fun Dashboard.progressMessage(): String? = when (pendingAction) {
     null -> if (syncing) "Vehicle sync in progress" else busy
 }
 
-private val dayLetters = listOf("S", "M", "T", "W", "T", "F", "S")
+
 
 private fun seatLevelIndex(code: Int, choices: List<Int>): Int {
     if (code == 2) return 0
@@ -476,7 +479,7 @@ internal fun VehicleApp(
 
     val recent = d.completedAt?.let { now.isBefore(it.plusSeconds(5)) } == true
     val result = if (recent && d.busy == null) d.notice ?: d.diagnostic?.plainExplanation ?: d.confirmation else null
-    val waiting = if (d.waiting(now)) "Waiting for vehicle…" else null
+    val waiting = d.doorDelivery ?: if (d.waiting(now)) "Waiting for vehicle…" else null
     val banner = feedback ?: result ?: waiting
     val homeFeedback = feedback ?: result?.takeIf { it == d.confirmation } ?: waiting
     val liveLocation = rememberLiveLocationState(
@@ -525,9 +528,16 @@ internal fun VehicleApp(
                     feedback = homeFeedback,
                     offline = offline,
                     garageMenu = {
-                        garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
+                        if (garageMode == "Finish setup") {
+                            VehicleEditor(d.car, remember(garageContext) { GarageBook(garageContext) },
+                                close = { garageMode = null },
+                                saved = { garageMode = null; onGarageChange() })
+                        } else garageMode?.let { GarageMenu(d.car, fleet, it, { garageMode = null }, onSwitch, onReload, onConnect, onGarageChange) }
                     },
                     garageOpen = garageMode == "Garage",
+                    finishSetup = if (!preview && d.profile?.complete == false) {
+                        { if (d.busy == null || !occupied()) garageMode = "Finish setup" }
+                    } else null,
                     onGarage = {
                         if (!preview && d.busy == null) {
                             garageMode = if (garageMode == "Garage") null else "Garage"
@@ -539,6 +549,7 @@ internal fun VehicleApp(
                     presets = presets,
                     homePresetSlots = homePresetSlots,
                     schedules = schedules,
+                    scheduleLoginSaved = preview || hasSavedCreds,
                     timer = timer,
                     onSync = { if (!occupied()) onRefresh(d, true) },
                     onSettings = { onNavigate(SubScreen.SETTINGS) },
@@ -934,6 +945,7 @@ private fun HomeScreen(
     offline: Boolean,
     garageMenu: @Composable () -> Unit,
     garageOpen: Boolean,
+    finishSetup: (() -> Unit)?,
     onGarage: () -> Unit,
     d: Dashboard,
     now: Instant,
@@ -941,6 +953,7 @@ private fun HomeScreen(
     presets: List<ClimatePreset>,
     homePresetSlots: List<String?>,
     schedules: List<WeeklySchedule>,
+    scheduleLoginSaved: Boolean,
     timer: CountdownTimer?,
     onSync: () -> Unit,
     onSettings: () -> Unit,
@@ -972,7 +985,7 @@ private fun HomeScreen(
     val climateActive = d.history.climateIlluminated(r, now)
     val chargingActive = d.history.chargingIlluminated(r, now)
     val limitReached = d.controls.charging && r.isChargeLimitReached(chargingActive)
-    val doorText = when (r.locked) {
+    val doorText = if (d.doorDelivery != null) "Checking doors…" else when (r.locked) {
         true -> "Locked"
         false -> "Unlocked"
         null -> "Lock —"
@@ -1189,7 +1202,17 @@ private fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Image(
+            if (finishSetup != null) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 146.dp).clickable(onClick = finishSetup),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Image(vehicleArtwork(d.car.id), contentDescription = null, modifier = Modifier.height(82.dp))
+                    Text("Finish vehicle setup", color = accent, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                    Text("Choose your vehicle and paint color", color = Silver, fontSize = 13.sp)
+                }
+            } else Image(
                 painter = vehicleArtwork(d.car.id),
                 contentDescription = "Open vehicle status for ${d.car.name}",
                 contentScale = ContentScale.Fit,
@@ -1494,11 +1517,13 @@ private fun HomeScreen(
                 ScheduleGlyph(if (preset != null) accent else Silver)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Schedules", color = Platinum, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        upcoming.summary,
-                        color = if (preset != null) accent else Silver, fontSize = 13.sp
-                    )
-                    if (preset != null) {
+                    if (upcoming.summary.isNotEmpty()) {
+                        Text(
+                            if (scheduleLoginSaved) upcoming.summary else "Saved login required",
+                            color = if (preset != null) accent else Silver, fontSize = 13.sp
+                        )
+                    }
+                    if (scheduleLoginSaved && preset != null) {
                         Text(
                             "${preset.name} · ${units.formatTemp(preset.climate.temperature)}",
                             color = Silver, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -3283,10 +3308,6 @@ private fun ClimateScreen(
             }
         }
 
-        if (activeTimer != null || selectedDelay > 0) {
-            val start = activeTimer?.targetEpochMs ?: now.plusSeconds(selectedDelay * 60L).toEpochMilli()
-            Text("Scheduled start · ${localTime(start)}", color = accent, fontSize = 13.sp)
-        }
         val remaining = d.climateSession?.remainingSeconds(now.toEpochMilli()) ?: 0L
         if (climateActive && remaining > 0) {
             Text("Running · Estimated end ${localTime(now.plusSeconds(remaining).toEpochMilli())}",
@@ -3413,7 +3434,7 @@ internal fun scheduleOverview(
     presets: List<ClimatePreset>,
     now: Instant
 ): ScheduleOverview {
-    if (schedules.isEmpty()) return ScheduleOverview(emptyList(), "Tap to create a schedule", null)
+    if (schedules.isEmpty()) return ScheduleOverview(emptyList(), "", null)
     val local = now.atZone(java.time.ZoneId.systemDefault())
     val byId = presets.associateBy { it.id }
     val ordered = schedules.map { schedule ->
@@ -3522,7 +3543,7 @@ private fun ScheduleRow(
             Text(repeat, color = if (isNext) appearance.accent else Silver, fontSize = 13.sp)
             Text(
                 if (preset == null) "Choose a preset"
-                else "${preset.name} � ${LocalUnits.current.formatTempWithUnit(preset.climate.temperature)}",
+                else "${preset.name} · ${LocalUnits.current.formatTempWithUnit(preset.climate.temperature)}",
                 color = if (active) Silver else Titanium, fontSize = 13.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
@@ -3553,8 +3574,9 @@ private fun EditScheduleScreen(
     var totalMinutes by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
         mutableIntStateOf((existing?.hour24 ?: 9) * 60 + (existing?.minute ?: 0))
     }
-    var days by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
-        mutableStateOf(existing?.days ?: emptySet())
+    var pattern by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
+        mutableStateOf(SchedulePattern(existing?.days.orEmpty(), existing?.rule ?: CalendarRule(),
+            once = existing != null && !existing.rule.repeats(existing.days) && existing.rule.added.isEmpty()))
     }
     var presetId by androidx.compose.runtime.saveable.rememberSaveable(existing?.id) {
         mutableStateOf(existing?.presetId ?: presets.firstOrNull()?.id ?: "warmup")
@@ -3598,55 +3620,7 @@ private fun EditScheduleScreen(
 
             ScheduleClock(hour24, minute) { totalMinutes = it }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Repeat", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Once" to emptySet(), "Weekdays" to (1..5).toSet(), "Daily" to (0..6).toSet())
-                        .forEach { (label, selection) ->
-                            val selected = days == selection
-                            Box(
-                                Modifier.weight(1f).heightIn(min = 44.dp)
-                                    .luxButtonSurface(appearance, active = selected)
-                                    .tactileClickable { days = selection }.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(label, color = if (selected) accent else Silver, fontSize = 13.sp)
-                            }
-                        }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    dayLetters.forEachIndexed { idx, letter ->
-                        val on = idx in days
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .semantics {
-                                    contentDescription = java.time.DayOfWeek.of((idx + 6) % 7 + 1)
-                                        .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)
-                                    stateDescription = if (on) "Selected" else "Not selected"
-                                }
-                                .then(
-                                    if (on) Modifier.clip(appearance.buttonRadius).background(accent)
-                                    else Modifier.luxButtonSurface(appearance, active = false)
-                                )
-                                .tactileClickable { days = if (on) days - idx else days + idx },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                letter,
-                                color = if (on) appearance.accentForeground else Titanium,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-            }
+            ScheduleCalendar(pattern, hour24, minute) { pattern = it }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Climate preset", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -3685,14 +3659,16 @@ private fun EditScheduleScreen(
         }
 
         Button(
-            enabled = presets.any { it.id == presetId },
+            enabled = presets.any { it.id == presetId } && pattern.hasFuture(hour24, minute),
             onClick = {
+                if (!pattern.hasFuture(hour24, minute)) return@Button
                 onSave(
                     WeeklySchedule(
                         id = existing?.id ?: ("s_" + UUID.randomUUID().toString().take(8)),
                         hour24 = hour24,
                         minute = minute,
-                        days = days,
+                        days = pattern.days,
+                        rule = pattern.rule,
                         presetId = presetId,
                         enabled = existing?.enabled ?: true
                     )
@@ -4503,11 +4479,36 @@ internal fun FlatStepButton(
     onClick: () -> Unit
 ) {
     val appearance = LocalAppearance.current
+    val step by rememberUpdatedState(onClick)
     Box(
         modifier = Modifier
             .size(size)
             .luxButtonSurface(appearance, active = false, radiusDp = 7.dp)
-            .tactileClickable(enabled = enabled, onClick = onClick),
+            .tactileClickable(enabled = enabled, onClick = onClick)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown()
+                    var steps = 0
+                    while (true) {
+                        val interval = when (steps) {
+                            0 -> 400L
+                            in 1..3 -> 200L
+                            in 4..8 -> 120L
+                            else -> 75L
+                        }
+                        val finished = withTimeoutOrNull(interval) {
+                            val up = waitForUpOrCancellation()
+                            // Leave taps to clickable, but suppress the extra click after a hold.
+                            if (steps > 0) up?.consume()
+                            true
+                        }
+                        if (finished == true) break
+                        step()
+                        steps++
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(symbol, color = if (enabled) Platinum else BrushedSteel, fontSize = 19.sp)
@@ -4524,12 +4525,15 @@ internal fun ClimateMicroBadges(climate: Climate, controls: Controls, showDurati
         if (climate.defrost) FrontDefrostGlyph(color = accent, size = 12.dp)
         if (climate.rearMirrorDefrost && controls.rearMirror) RearDefrostGlyph(color = accent, size = 12.dp)
         if (climate.steeringWheelHeat && controls.steeringWheel) SteeringWheelHeatGlyph(color = accent, size = 12.dp)
-        val maxLvl = climate.seats.indices.maxOf { i ->
-            seatLevelIndex(climate.seats[i], controls.heat.getOrNull(i).orEmpty())
-        }
+        val maxLvl = climate.presetSeatHeatLevel(controls)
         if (maxLvl > 0) SeatHeatBars(level = maxLvl, maxBars = 3, barWidth = 5.dp, barHeight = 2.5.dp)
     }
 }
+
+internal fun Climate.presetSeatHeatLevel(controls: Controls): Int =
+    sanitizeFor(controls).seats.mapIndexed { i, code ->
+        seatLevelIndex(code, controls.heat.getOrNull(i).orEmpty())
+    }.maxOrNull() ?: 0
 
 @Composable
 private fun PresetChipGrid(
@@ -4652,7 +4656,7 @@ internal fun TemperatureRuler(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .semantics { contentDescription = "Temperature ruler, ${units.formatTempWithUnit(temperature)}" }
+                .semantics { contentDescription = "Temperature ruler, ${units.numericTemp(temperature)}" }
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
@@ -5010,7 +5014,7 @@ internal fun UpdatePreferences() {
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, ReleaseUpdates.CHANNEL))
             }) {
-                Text("Update notifications blocked � Open Android settings", color = appearance.accent)
+                Text("Update notifications blocked · Open Android settings", color = appearance.accent)
             }
         }
     }

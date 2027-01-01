@@ -927,8 +927,6 @@ private fun HomePresetSlotCard(
 
 // --- EDIT PRESET SCREEN (WITH START DELAY TIMER & CAPABILITY GATING) ---
 
-internal val PRESET_DELAY_OPTIONS = (0..120 step 5).toList()
-
 @Composable
 internal fun EditPresetScreen(
     preset: ClimatePreset,
@@ -1086,36 +1084,19 @@ internal fun EditPresetScreen(
             )
         }
 
-        // Start Delay Card (Timer-Combined Preset)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .luxCardSurface(appearance, radiusDp = 12.dp)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "START DELAY",
-                    color = Titanium,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    if (delayMin > 0) "Starts in ${delayMin}m" else "Immediate",
-                    color = if (delayMin > 0) accent else Titanium,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "START DELAY",
+                color = Titanium,
+                fontSize = 10.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            if (delayMin !in CLIMATE_TIMER_OPTIONS) {
+                Text("Saved delay of ${delayMin}m stays until you move the slider.", color = Titanium, fontSize = 12.sp)
             }
-            TimerRuler(
-                options = PRESET_DELAY_OPTIONS,
+            ClimateTimerRuler(
                 selectedMinutes = delayMin,
                 enabled = true,
                 onSelect = { delayMin = it }

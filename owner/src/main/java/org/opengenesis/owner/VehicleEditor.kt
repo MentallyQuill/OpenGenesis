@@ -3,6 +3,9 @@ package org.opengenesis.owner
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,10 +14,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.opengenesis.core.Vehicle
 import java.time.Year
 
@@ -34,7 +42,9 @@ private fun ProfileChoice(label: String, value: String, choices: List<String>, s
         Column(Modifier.fillMaxWidth().heightIn(min = 52.dp).luxCardSurface(LocalAppearance.current)
             .clickable(enabled = choices.isNotEmpty()) { open = true }.padding(12.dp)) {
             Text(label, color = Titanium, fontSize = 12.sp)
-            Text(value.ifBlank { "Choose" } + "  ▾", color = Platinum, fontSize = 15.sp)
+            Crossfade(value, animationSpec = tween(160), label = "Selection") {
+                Text(it.ifBlank { "Choose" } + "  ▾", color = Platinum, fontSize = 15.sp)
+            }
         }
         DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 340.dp)) {
             choices.forEach { name ->
@@ -138,19 +148,34 @@ internal fun VehicleEditor(car: Vehicle?, book: GarageBook, close: () -> Unit, s
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(car?.let { book.identityLine(it, LocalUnits.current) } ?: "Vehicle profile · No live commands", color = Silver, fontSize = 13.sp)
                     Text(step.title, color = Platinum, fontSize = 23.sp)
-                    if (step != ProfileStep.FEATURES && p.model.isNotBlank()) {
-                        val previewProfile = if (p.year != 0 || sil != null || custom) p else {
+                    if (step != ProfileStep.FEATURES) {
+                        val previewProfile = if (p.model.isBlank() || p.year != 0 || sil != null || custom) p else {
                             val latest = catalog.profiles.filter { it.make == p.make && it.name == p.model && !it.undated }
                                 .maxOfOrNull { it.last }
                             p.copy(year = latest ?: 0)
                         }
-                        if (sil != null || (!custom && catalog.model(previewProfile) != null)) {
-                            val painter = if (sil == null) fleetPainter(previewProfile, 640) else remember(sil, paint) {
-                                renderPaintedSilhouette(context.applicationContext, sil, paint ?: neutral)
+                        val fleet = if (sil == null && !custom && p.model.isNotBlank()) catalog.model(previewProfile) else null
+                        // Keep the last frame until the replacement is ready. Several years share one image.
+                        val art by produceState<Painter?>(null, sil, paint, fleet?.id, previewProfile.color) {
+                            val app = context.applicationContext
+                            value = when {
+                                sil != null -> withContext(Dispatchers.Default) {
+                                    renderPaintedSilhouette(app, sil, paint ?: neutral)
+                                }
+                                fleet != null -> withContext(Dispatchers.IO) {
+                                    fleetBitmap(app, previewProfile, 640)?.let { BitmapPainter(it.asImageBitmap()) }
+                                }
+                                else -> null
                             }
-                            Image(painter, null, Modifier.fillMaxWidth().height(116.dp))
                         }
-                        if (valid) Text(p.label, color = Platinum, fontSize = 17.sp)
+                        Column(Modifier.fillMaxWidth().animateContentSize(tween(220))) {
+                            Crossfade(art, animationSpec = tween(200), label = "Vehicle artwork") { painter ->
+                                if (painter != null) Image(painter, null, Modifier.fillMaxWidth().height(116.dp))
+                            }
+                            Crossfade(if (valid) p.label else "", animationSpec = tween(160), label = "Vehicle identity") {
+                                if (it.isNotEmpty()) Text(it, color = Platinum, fontSize = 17.sp)
+                            }
+                        }
                     }
                     @Composable fun field(label: String, value: String, change: (String) -> Unit) {
                         OutlinedTextField(value, { change(it.take(36)) }, label = { Text(label) }, singleLine = true,
