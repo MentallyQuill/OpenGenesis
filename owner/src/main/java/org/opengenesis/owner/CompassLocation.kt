@@ -35,7 +35,8 @@ internal data class LiveLocationState(
     val phoneLon: Double? = null,
     val phoneAltMeters: Double = 0.0,
     val phoneAccuracyMeters: Float? = null,
-    val phoneHeadingDeg: Float? = null
+    val phoneHeadingDeg: Float? = null,
+    val fixElapsedNanos: Long? = null
 )
 
 internal data class VehicleBearing(
@@ -43,7 +44,7 @@ internal data class VehicleBearing(
     val distanceLabel: String,
     val cardinal: String,
     val bearingToVehicleDeg: Float,
-    val arrowRotationDeg: Float,
+    val arrowRotationDeg: Float?,
     val quality: GpsQuality
 )
 
@@ -59,6 +60,13 @@ internal fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Dou
         cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
     val c = 2 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
     return r * c
+}
+
+internal fun displayAxes(rotation: Int): Pair<Int, Int> = when (rotation) {
+    android.view.Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+    android.view.Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+    android.view.Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
 }
 
 internal fun initialBearingDeg(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
@@ -89,16 +97,33 @@ internal fun formatDistanceImperial(meters: Double): String {
     return if (miles < 10.0) "${"%.1f".format(miles)} mi" else "${miles.roundToInt()} mi"
 }
 
+internal const val PHONE_FIX_NANOS = 30_000_000_000L
+private const val STALE_MINUTES = 15L
+
+internal fun needsRouteConfirmation(observed: Instant?, now: Instant) =
+    observed == null || observed > now || Duration.between(observed, now).toMinutes() >= STALE_MINUTES
+
+internal fun locationAgeLabel(observed: Instant?, now: Instant): String {
+    if (observed == null || observed > now) return "Last known · age unknown"
+    val minutes = Duration.between(observed, now).toMinutes()
+    return when {
+        minutes == 0L -> "Updated just now"
+        minutes < STALE_MINUTES -> "Last known · $minutes min ago"
+        minutes < 60 -> "Stale · $minutes min ago"
+        else -> "Stale · ${minutes / 60} h ago"
+    }
+}
+
 internal fun computeGpsQuality(
     phoneAccuracyMeters: Float?,
     vehicleObserved: Instant?,
     now: Instant
 ): GpsQuality {
-    val ageHours = vehicleObserved?.let { Duration.between(it, now).toMinutes().coerceAtLeast(0) / 60.0 } ?: 25.0
+    val ageMinutes = vehicleObserved?.takeIf { it <= now }?.let { Duration.between(it, now).toMinutes() } ?: Long.MAX_VALUE
     val acc = phoneAccuracyMeters ?: 120f
     return when {
-        acc > 65f || ageHours > 24.0 -> GpsQuality.LOW
-        acc > 22f || ageHours > 2.0 -> GpsQuality.APPROX
+        acc > 65f || ageMinutes >= 60 -> GpsQuality.LOW
+        acc > 22f || ageMinutes >= STALE_MINUTES -> GpsQuality.APPROX
         else -> GpsQuality.HIGH
     }
 }
@@ -123,13 +148,16 @@ internal fun computeVehicleBearing(
     now: Instant,
     distUnit: DistUnit = DistUnit.MI
 ): VehicleBearing? {
-    if (carLat == null || carLon == null) return null
+    if (carLat == null || carLon == null || !validFix(carLat, carLon)) return null
     val pLat = live.phoneLat ?: return null
     val pLon = live.phoneLon ?: return null
+    if (!validFix(pLat, pLon)) return null
     val dist = haversineMeters(pLat, pLon, carLat, carLon)
     val bearing = initialBearingDeg(pLat, pLon, carLat, carLon)
-    val heading = live.phoneHeadingDeg ?: 0f
-    val relative = ((bearing - heading) % 360f + 360f) % 360f
+    val relative = live.phoneHeadingDeg?.takeIf {
+        it.isFinite() && live.phoneAccuracyMeters != null && live.phoneAccuracyMeters <= 65f &&
+            dist > live.phoneAccuracyMeters
+    }?.let { ((bearing - it) % 360f + 360f) % 360f }
     val quality = computeGpsQuality(live.phoneAccuracyMeters, vehicleObserved, now)
     val distText = formatDistanceForUnit(dist, distUnit)
     return VehicleBearing(
@@ -142,31 +170,40 @@ internal fun computeVehicleBearing(
     )
 }
 
-/**
- * Opens the user's default Maps app directly at exact raw unrounded lat/lon coordinates.
- * Never runs a geocoder or guesses a street address.
- */
-internal fun openRawLocationInMaps(context: Context, lat: Double, lon: Double, label: String): Boolean {
-    val encoded = Uri.encode(label)
-    val geoUri = Uri.parse("geo:0,0?q=$lat,$lon($encoded)")
-    val mapIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-        context.startActivity(mapIntent)
+internal fun validFix(lat: Double, lon: Double) =
+    lat in -90.0..90.0 && lon in -180.0..180.0 && (lat != 0.0 || lon != 0.0)
+
+internal fun mapLinks(lat: Double, lon: Double, label: String, directions: Boolean): List<String> {
+    if (!validFix(lat, lon)) return emptyList()
+    val point = "$lat,$lon"
+    val encoded = java.net.URLEncoder.encode(label, "UTF-8").replace("+", "%20")
+    return if (directions) listOf(
+        "google.navigation:q=$point",
+        "https://www.google.com/maps/dir/?api=1&destination=$point"
+    ) else listOf(
+        "geo:0,0?q=$point($encoded)",
+        "https://www.google.com/maps/search/?api=1&query=$point"
+    )
+}
+
+private fun openMap(context: Context, links: List<String>) = links.any { link ->
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
         true
-    } catch (_: Exception) {
-        try {
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$lat,$lon")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(webIntent)
-            true
-        } catch (_: Exception) {
-            false
-        }
+    } catch (_: android.content.ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }
+
+internal fun openRawLocationInMaps(context: Context, lat: Double, lon: Double, label: String) =
+    openMap(context, mapLinks(lat, lon, label, directions = false))
+
+internal fun openVehicleDirections(context: Context, lat: Double, lon: Double, label: String) =
+    openMap(context, mapLinks(lat, lon, label, directions = true))
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -175,9 +212,18 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
     val location = remember { mutableStateOf(LiveLocationState(hasPermission = hasLocationPermission(context))) }
     var state by location
 
+    LaunchedEffect(active, state.fixElapsedNanos) {
+        val fix = state.fixElapsedNanos ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        val remaining = fix + PHONE_FIX_NANOS - android.os.SystemClock.elapsedRealtimeNanos()
+        kotlinx.coroutines.delay((remaining.coerceAtLeast(0L) / 1_000_000L) + 1L)
+        if (state.fixElapsedNanos == fix) state = state.copy(
+            phoneLat = null, phoneLon = null, phoneAccuracyMeters = null, fixElapsedNanos = null)
+    }
+
     DisposableEffect(active, permissionTick) {
         val permitted = hasLocationPermission(context)
-        state = state.copy(hasPermission = permitted)
+        state = LiveLocationState(hasPermission = permitted)
         if (!active || !permitted) {
             return@DisposableEffect onDispose {}
         }
@@ -188,7 +234,8 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
         var declination = 0f
         var lastFixNanos = 0L
         fun applyLocation(loc: Location?) {
-            if (loc == null || loc.elapsedRealtimeNanos < lastFixNanos) return
+            if (loc == null || loc.elapsedRealtimeNanos < lastFixNanos ||
+                android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos !in 0 until PHONE_FIX_NANOS) return
             lastFixNanos = loc.elapsedRealtimeNanos
             declination = GeomagneticField(
                 loc.latitude.toFloat(), loc.longitude.toFloat(),
@@ -196,10 +243,11 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
             ).declination
             state = state.copy(
                 hasPermission = true,
+                fixElapsedNanos = loc.elapsedRealtimeNanos,
                 phoneLat = loc.latitude,
                 phoneLon = loc.longitude,
                 phoneAltMeters = if (loc.hasAltitude()) loc.altitude else 0.0,
-                phoneAccuracyMeters = if (loc.hasAccuracy()) loc.accuracy else 35f
+                phoneAccuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null
             )
         }
 
@@ -225,7 +273,7 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
                 try {
                     if (lm.isProviderEnabled(provider)) {
-                        lm.requestLocationUpdates(provider, 3_000L, 2f, locListener, Looper.getMainLooper())
+                        lm.requestLocationUpdates(provider, 3_000L, 0f, locListener, Looper.getMainLooper())
                     }
                 } catch (_: Exception) {
                     // Skip unavailable provider
@@ -259,23 +307,46 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
             if (min(change, 360f - change) >= 1f) state = state.copy(phoneHeadingDeg = filtered)
         }
 
+        @Suppress("DEPRECATION")
+        val display = if (android.os.Build.VERSION.SDK_INT >= 30) context.display
+            else (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay
+        val adjusted = FloatArray(9)
+        var lastRotation = -1
+        fun readHeading() {
+            val rotation = display?.rotation ?: android.view.Surface.ROTATION_0
+            if (rotation != lastRotation) {
+                hasHeading = false
+                lastRotation = rotation
+            }
+            val (x, y) = displayAxes(rotation)
+            if (!SensorManager.remapCoordinateSystem(rotMat, x, y, adjusted)) return
+            SensorManager.getOrientation(adjusted, orientation)
+            updateHeading(Math.toDegrees(orientation[0].toDouble()).toFloat())
+        }
+
         val sensorListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (event.sensor.type != Sensor.TYPE_ACCELEROMETER &&
+                    event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                    hasHeading = false
+                    geomagnetic = null
+                    state = state.copy(phoneHeadingDeg = null)
+                    return
+                }
                 when (event.sensor.type) {
                     Sensor.TYPE_ROTATION_VECTOR -> {
                         SensorManager.getRotationMatrixFromVector(rotMat, event.values)
-                        SensorManager.getOrientation(rotMat, orientation)
-                        val az = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                        updateHeading((az + 360f) % 360f)
+                        readHeading()
                     }
                     Sensor.TYPE_ACCELEROMETER -> {
                         gravity = event.values.clone()
                         val g = gravity ?: return
                         val m = geomagnetic ?: return
                         if (SensorManager.getRotationMatrix(rotMat, null, g, m)) {
-                            SensorManager.getOrientation(rotMat, orientation)
-                            val az = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                            updateHeading((az + 360f) % 360f)
+                            readHeading()
+                        } else {
+                            hasHeading = false
+                            state = state.copy(phoneHeadingDeg = null)
                         }
                     }
                     Sensor.TYPE_MAGNETIC_FIELD -> {
@@ -283,15 +354,22 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
                         val g = gravity ?: return
                         val m = geomagnetic ?: return
                         if (SensorManager.getRotationMatrix(rotMat, null, g, m)) {
-                            SensorManager.getOrientation(rotMat, orientation)
-                            val az = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                            updateHeading((az + 360f) % 360f)
+                            readHeading()
+                        } else {
+                            hasHeading = false
+                            state = state.copy(phoneHeadingDeg = null)
                         }
                     }
                 }
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+                if (accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                    hasHeading = false
+                    geomagnetic = null
+                    state = state.copy(phoneHeadingDeg = null)
+                }
+            }
         }
 
         if (sm != null) {
@@ -315,16 +393,4 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
     }
 
     return location
-}
-
-internal fun openVehicleDirections(context: Context, lat: Double, lon: Double, label: String): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lon"))
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (_: android.content.ActivityNotFoundException) {
-        openRawLocationInMaps(context, lat, lon, label)
-    } catch (_: SecurityException) {
-        false
-    }
 }

@@ -119,6 +119,7 @@ internal fun HomeControlGrid(
                 else -> false
             }
             val enabled = !pending && when (id) {
+                "locate", "navigate", "capture" -> Build.VERSION.SDK_INT >= 30
                 "unlock" -> Build.VERSION.SDK_INT >= 30 && command !in blocked
                 "charge" -> d.report.pluggedIn != true || command !in blocked
                 "charge_start", "charge_stop" -> d.report.pluggedIn == true && command !in blocked

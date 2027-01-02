@@ -95,7 +95,9 @@ internal data class Controls(
     val drive: Drive = if (ev) Drive.EV else Drive.GAS,
     val limits: Boolean = charging && ev,
     val locks: Boolean = supported,
-    val camera: Boolean = supported,
+    val lights: Boolean = supported && service == Service.GENESIS,
+    val hornLights: Boolean = supported && service == Service.GENESIS,
+    val camera: Boolean = supported && service == Service.GENESIS,
     val location: Boolean = supported
 )
 
@@ -131,8 +133,8 @@ internal fun appVersionName(context: android.content.Context): String = runCatch
         @Suppress("DEPRECATION")
         pm.getPackageInfo(context.packageName, 0)
     }
-    info.versionName?.takeIf { it.isNotBlank() } ?: "0.9.1-alpha.1"
-}.getOrDefault("0.9.1-alpha.1")
+    info.versionName?.takeIf { it.isNotBlank() } ?: "0.9.1-alpha.2"
+}.getOrDefault("0.9.1-alpha.2")
 
 internal fun appVersionLabel(context: android.content.Context): String = "v${appVersionName(context)}"
 
@@ -164,6 +166,36 @@ internal fun DiagnosticMessage.forRequest(action: Remote, climate: Climate): Dia
     })
 }
 
+internal data class VehicleFix(
+    val point: Pair<Double, Double>,
+    val observed: Instant?,
+    val hdop: Double?,
+    val requested: Boolean
+)
+
+internal fun Report.vehicleFix(carId: String): VehicleFix? {
+    if (vehicleId != carId) return null
+    val latitude = lat ?: return null
+    val longitude = lon ?: return null
+    if (!validFix(latitude, longitude)) return null
+    return VehicleFix(latitude to longitude, locationObserved, locationHdop, requested = false)
+}
+
+// A status sync may be newer than the GPS sample it contains.
+internal fun selectVehicleFix(previous: VehicleFix?, incoming: VehicleFix?, now: Instant): VehicleFix? {
+    if (incoming == null) return previous
+    if (previous == null) return incoming
+    val known = previous.observed?.takeIf { it <= now }
+    val next = incoming.observed?.takeIf { it <= now }
+    return when {
+        known != null && next != null && next != known -> if (next > known) incoming else previous
+        known == null && next != null -> incoming
+        known != null && next == null && !incoming.requested -> previous
+        previous.requested && !incoming.requested -> previous
+        else -> incoming
+    }
+}
+
 internal data class Dashboard(
     val car: Vehicle,
     val report: Report,
@@ -187,13 +219,23 @@ internal data class Dashboard(
     val climateSession: ClimateSessionState? = null,
     val tripBoost: TripBoostState = TripBoostState(),
     val locationUntilMs: Long = 0L,
-    val locatedCoord: Pair<Double, Double>? = null,
+    val fix: VehicleFix? = report.vehicleFix(car.id)?.takeIf { controls.supported && controls.location },
     val svm: SvmUiState = SvmUiState()
 ) {
     fun blocked(now: Instant): Set<Remote> = history.blockedActions(report, now)
     val locationVisible get() = android.os.SystemClock.elapsedRealtime() < locationUntilMs
     fun effectiveCoords(): Pair<Double, Double>? =
-        if (!locationVisible) null else locatedCoord ?: if (report.lat != null && report.lon != null) report.lat!! to report.lon!! else null
+        if (locationVisible && controls.supported && controls.location) fix?.point else null
+}
+
+internal fun Dashboard.clearVehiclePosition() = copy(
+    locationUntilMs = 0L, fix = null, report = report.copy(lat = null, lon = null, locationObserved = null, locationHdop = null)
+)
+
+internal fun Dashboard.applyServiceAccess(updated: Controls): Dashboard {
+    val allowed = updated.restrict(profile?.equipment)
+    val next = copy(enrollment = updated, controls = allowed, svm = if (allowed.camera) svm else SvmUiState())
+    return if (allowed.supported && allowed.location) next else next.clearVehiclePosition()
 }
 
 // Keep command buttons tappable for feedback. Execution still checks blocked() and busy.
@@ -377,7 +419,7 @@ internal fun VehicleApp(
     onExtendClimate: (Dashboard) -> Unit,
     onSetChargeLimits: (Dashboard, Int, Int) -> Unit,
     onToggleTripBoost: (Dashboard) -> Unit,
-    onLocateAndOpenMaps: (Dashboard, Boolean) -> Unit,
+    onLocateAndOpenMaps: (Dashboard, Boolean, Boolean) -> Unit,
     onSvmReadCached: (Dashboard) -> Unit,
     onSvmTriggerCapture: (Dashboard) -> Unit,
     onCancelWork: () -> Unit,
@@ -454,7 +496,7 @@ internal fun VehicleApp(
         }
         when (action) {
             "capture" -> onSvmTriggerCapture(d)
-            "locate", "navigate" -> onLocateAndOpenMaps(d, action == "navigate")
+            "locate", "navigate" -> onLocateAndOpenMaps(d, action == "navigate", false)
         }
     }
     var homeRowSaved by remember(d.car.id) { mutableStateOf(false) }
@@ -709,7 +751,8 @@ internal fun VehicleApp(
                     onSync = { if (!occupied()) onRefresh(d, true) },
                     onLights = { if (!occupied()) onConfirmCommand(d, Remote.LIGHTS) },
                     onHorn = { if (!occupied()) dialogAction = Remote.HORN_LIGHTS },
-                    onLocationClick = { if (!occupied()) onLocateAndOpenMaps(d, false) },
+                    onLocationClick = { if (!occupied()) onLocateAndOpenMaps(d, false, false) },
+                    onLocationRefresh = { if (!occupied()) onLocateAndOpenMaps(d, false, true) },
                     onOpenSurroundView = { onNavigate(SubScreen.SURROUND_VIEW) }
                 )
 
@@ -1571,6 +1614,7 @@ private fun LocationCard(
     onLights: () -> Unit,
     onHorn: () -> Unit,
     onLocationClick: () -> Unit,
+    onLocationRefresh: () -> Unit,
     onOpenSurroundView: () -> Unit
 ) {
     val appearance = LocalAppearance.current
@@ -1578,7 +1622,7 @@ private fun LocationCard(
     val units = LocalUnits.current
     val liveLocation by location
     val coords = d.effectiveCoords()
-    val bearing = computeVehicleBearing(liveLocation, coords?.first, coords?.second, d.report.observed, now, units.dist)
+    val bearing = computeVehicleBearing(liveLocation, coords?.first, coords?.second, d.fix?.observed, now, units.dist)
     val blocked = d.disabledButtons(now)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -1604,7 +1648,7 @@ private fun LocationCard(
                 )
             }
         }
-        if (d.controls.service == Service.GENESIS && d.controls.location) Row(
+        if (d.controls.supported && d.controls.location) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
@@ -1650,7 +1694,11 @@ private fun LocationCard(
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                         Text(
-                            text = bearing.cardinal,
+                            text = when {
+                                bearing.arrowRotationDeg != null -> bearing.cardinal
+                                liveLocation.phoneHeadingDeg == null -> "No heading"
+                                else -> "GPS uncertain"
+                            },
                             color = Titanium,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -1679,8 +1727,8 @@ private fun LocationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                IsometricCompass3D(
-                    bearingDeg = bearing?.arrowRotationDeg ?: 0f,
+                if (bearing?.arrowRotationDeg != null && !d.locating) IsometricCompass3D(
+                    bearingDeg = bearing.arrowRotationDeg,
                     quality = bearing?.quality ?: GpsQuality.LOW,
                     modifier = Modifier.width(78.dp).height(58.dp)
                 )
@@ -1688,7 +1736,22 @@ private fun LocationCard(
             }
         }
 
-        if (d.controls.service == Service.GENESIS && d.controls.camera) Row(
+        if (coords != null && d.controls.supported && d.controls.location) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val source = when {
+                    d.fix?.requested != true -> "Vehicle status"
+                    d.controls.service == Service.KIA -> "Kia sync"
+                    else -> "Find My Car"
+                }
+                val accuracy = d.fix?.hdop?.let { " · HDOP $it" }.orEmpty()
+                Text(locationAgeLabel(d.fix?.observed, now) + "\n" + source + accuracy, modifier = Modifier.weight(1f),
+                    color = Silver, fontSize = 12.sp)
+                Text("Refresh GPS", color = accent, fontSize = 13.sp,
+                    modifier = Modifier.tactileClickable(enabled = !d.locating, onClick = onLocationRefresh)
+                        .padding(12.dp))
+            }
+        }
+        if (d.controls.supported && d.controls.camera) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
@@ -1728,14 +1791,14 @@ private fun LocationCard(
         }
 
         // Dedicated Find-My-Car Controls (always accessible even when not pinned to Home)
-        if (d.controls.supported && d.controls.service == Service.GENESIS) {
+        if (d.controls.permits(Remote.LIGHTS) || d.controls.permits(Remote.HORN_LIGHTS)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val lightsPending = d.pendingAction == Remote.LIGHTS
                 val lightsEnabled = Remote.LIGHTS !in blocked
-                Row(
+                if (d.controls.permits(Remote.LIGHTS)) Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
@@ -1762,7 +1825,7 @@ private fun LocationCard(
 
                 val hornPending = d.pendingAction == Remote.HORN_LIGHTS
                 val hornEnabled = Remote.HORN_LIGHTS !in blocked
-                Row(
+                if (d.controls.permits(Remote.HORN_LIGHTS)) Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
@@ -2632,6 +2695,7 @@ private fun VehicleHealthScreen(
     onLights: () -> Unit,
     onHorn: () -> Unit,
     onLocationClick: () -> Unit,
+    onLocationRefresh: () -> Unit,
     onOpenSurroundView: () -> Unit
 ) {
     val appearance = LocalAppearance.current
@@ -3049,6 +3113,7 @@ private fun VehicleHealthScreen(
             onLights = onLights,
             onHorn = onHorn,
             onLocationClick = onLocationClick,
+            onLocationRefresh = onLocationRefresh,
             onOpenSurroundView = onOpenSurroundView
         )
     }

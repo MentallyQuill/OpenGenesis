@@ -10,12 +10,46 @@ class HomeRowTest {
     @Test fun legacyPinsSurviveAndOnlySupportedButtonsAppear() {
         val old = listOf("lock", "unlock", "climate", "lights", "horn")
         assertEquals(old, effectiveHomeControls(old, car))
-        assertEquals(DEFAULT_HOME_CONTROLS, effectiveHomeControls(old, car.copy(service = Service.KIA)))
+        assertEquals(DEFAULT_HOME_CONTROLS, effectiveHomeControls(old, car.copy(service = Service.KIA, lights = false, hornLights = false, camera = false)))
         assertEquals(17, homeCatalog(car).size)
-        val reduced = car.copy(service = Service.HYUNDAI, charging = false, climate = false)
-        assertEquals(setOf("lock", "unlock", "activity", "telemetry"), homeCatalog(reduced).keys)
+        val reduced = car.copy(service = Service.HYUNDAI, charging = false, climate = false,
+            camera = false, lights = false, hornLights = false, location = false)
+        assertEquals(setOf("lock", "unlock", "efficiency", "activity", "telemetry"), homeCatalog(reduced).keys)
         val profile = car.copy(camera = false, location = false, limits = false)
         assertTrue(homeCatalog(profile).keys.intersect(setOf("capture", "navigate", "locate", "boost")).isEmpty())
+    }
+
+    @Test fun allPinsRespectVehicleCapabilitiesAcrossServices() {
+        val readOnly = setOf("efficiency", "activity", "telemetry")
+        val locks = setOf("lock", "unlock")
+        val climate = setOf("climate", "start", "stop")
+        val position = setOf("locate", "navigate")
+        val charging = setOf("charge", "charge_start", "charge_stop")
+        val saved = HOME_CONTROL_SPEC_MAP.keys.toList()
+        for (service in Service.entries) {
+            val gas = Controls(ev = false, climate = true, generation = 2, heat = emptyList(),
+                service = service, lights = false, hornLights = false, camera = false)
+            val base = readOnly + locks + climate + position
+            val plug = gas.copy(drive = Drive.PHEV, charging = true)
+            val cases = listOf(
+                gas to base,
+                gas.copy(supported = false) to readOnly,
+                gas.copy(locks = false, location = false) to readOnly + climate,
+                gas.copy(climate = false, lights = true) to base - climate + "lights",
+                gas.copy(hornLights = true, camera = true) to base + setOf("horn", "capture"),
+                plug to base + charging,
+                plug.copy(limits = true) to base + charging + "boost",
+                gas.copy(ev = true, drive = Drive.EV, charging = true, limits = true,
+                    hornLights = true, lights = true, camera = true) to saved.toSet()
+            )
+            for ((profile, allowed) in cases) {
+                assertEquals(allowed, homeCatalog(profile).keys)
+                assertEquals(saved.filter { it in allowed }, effectiveHomeControls(saved, profile))
+                for (id in allowed) for (active in listOf(false, true)) {
+                    homeCommand(id, active, active)?.let { assertTrue(profile.permits(it)) }
+                }
+            }
+        }
     }
 
     @Test fun rowBreaksAndAllPinsRoundTripWithExistingPreferenceEncoding() {

@@ -113,6 +113,10 @@ private class PhoneReads(private val api: PyObject) : UsReads {
             service = Service.valueOf(data.optString("provider", "GENESIS")),
             drive = Drive.valueOf(data.optString("powertrain", "UNKNOWN")),
             limits = data.optBoolean("limits", ev),
+            lights = data.optBoolean("lights", false),
+            hornLights = data.optBoolean("horn_lights", false),
+            camera = data.optBoolean("camera", false),
+            location = data.optBoolean("location", false),
             locks = data.optBoolean("locks", data.optBoolean("supported", ev))
         )
     }
@@ -132,10 +136,13 @@ private class PhoneReads(private val api: PyObject) : UsReads {
     fun setChargeLimits(acLimit: Int, dcLimit: Int): String =
         api.callAttr("set_charge_limits", acLimit, dcLimit).toString()
 
-    fun locate(): String = api.callAttr("locate").toString()
+    fun locate(authenticated: Boolean): String = api.callAttr("locate", authenticated).toString()
 
-    fun svmDetails(authenticated: Boolean): String =
+    fun svmDetails(authenticated: Boolean): String = try {
         api.callAttr("svm_details", authenticated).toString()
+    } catch (_: OutOfMemoryError) {
+        """{"status":"UNAVAILABLE","message":"Not enough memory to load the full-resolution capture."}"""
+    }
 
     fun svmCapture(authenticated: Boolean): String =
         api.callAttr("svm_capture", authenticated).toString()
@@ -326,7 +333,7 @@ class MainActivity : ComponentActivity() {
             book.appearance(original.id).capacityModel(current.controls), current.controls.ev
         )
         page = Page.Result(current.copy(car = original.copy(name = book.name(original)), profile = book.appearance(original.id),
-            controls = adjusted, climate = current.climate.sanitizeFor(adjusted)))
+            climate = current.climate.sanitizeFor(adjusted)).applyServiceAccess(current.enrollment))
     }
 
     private fun switchVehicle(car: Vehicle, reload: Boolean = false) {
@@ -338,8 +345,9 @@ class MainActivity : ComponentActivity() {
         }
         if (!book.access(car.id).active ||
             fleet.none { it.id == car.id } || book.prefs.getString("group${car.id}", null) != group) return
-        beforeSwitch = old
-        dashboards[old.car.id] = old.copy(locationUntilMs = 0L, svm = SvmUiState())
+        val cleared = old.clearVehiclePosition().copy(svm = SvmUiState())
+        beforeSwitch = cleared
+        dashboards[old.car.id] = cleared
         val cached = dashboards[car.id]?.let { previous ->
             val profile = book.appearance(car.id)
             previous.copy(car = car.copy(name = book.name(car)), profile = profile,
@@ -347,7 +355,7 @@ class MainActivity : ComponentActivity() {
         }
         val id = ++epoch
         subScreen = SubScreen.HOME
-        page = Page.Result(old.copy(busy = "Opening ${book.name(car)}…"))
+        page = Page.Result(cleared.copy(busy = "Opening ${book.name(car)}…"))
         job = scope.launch {
             var candidate: UsGarage? = null
             try {
@@ -504,6 +512,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var epoch by mutableIntStateOf(0)
+    private class RouteReview(val dashboard: Dashboard, val session: Int, val deadline: Long)
+    private var routeReview by mutableStateOf<RouteReview?>(null)
     private var page by mutableStateOf<Page>(Page.Preparing)
     private var subScreen by mutableStateOf(SubScreen.HOME)
     private var presets by mutableStateOf<List<ClimatePreset>>(emptyList())
@@ -660,6 +670,7 @@ class MainActivity : ComponentActivity() {
 
     private fun end(next: Page = if (hasSavedAccess() && Build.VERSION.SDK_INT >= 30) Page.BiometricLock else Page.Login) {
         clearGrace()
+        routeReview = null
         destination = null
         epoch++
         accountMessage = null
@@ -739,6 +750,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         screenVisible = false
+        routeReview = null
+        clearSensitiveView()
         val pendingPrompt = prompt
         prompt = null
         pendingPrompt?.cancel()
@@ -1059,7 +1072,6 @@ class MainActivity : ComponentActivity() {
         val savedSession = store.loadClimateSession()?.takeIf { report.climateOn != false || it.extendedArmed }
         if (savedSession == null && report.climateOn == false) store.clearClimateSession()
         val tripBoost = store.loadTripBoost()
-        val initialCoords = if (report.lat != null && report.lon != null) report.lat!! to report.lon!! else null
 
         publishVehicleSnapshot(car, report, savedSession)
         recordEfficiency(car, report, controls)
@@ -1074,8 +1086,7 @@ class MainActivity : ComponentActivity() {
                 profile = book.appearance(car.id),
                 climate = store.loadManualClimate(controls),
                 climateSession = savedSession,
-                tripBoost = tripBoost,
-                locatedCoord = initialCoords
+                tripBoost = tripBoost
             )
         )
     }
@@ -1160,9 +1171,7 @@ class MainActivity : ComponentActivity() {
                 if (epoch != id) return@launch
                 val current = currentDashboard() ?: d
                 val updatedSession = reconcileClimateSession(current.climateSession, latest)
-                val updatedCoords = if (latest.lat != null && latest.lon != null) {
-                    latest.lat!! to latest.lon!!
-                } else current.locatedCoord
+                if (current.car.id != targetId || latest.vehicleId != targetId) throw Failure("Vehicle identity mismatch.")
 
                 publishVehicleSnapshot(current.car, latest, updatedSession)
                 recordEfficiency(current.car, latest, current.controls)
@@ -1171,17 +1180,15 @@ class MainActivity : ComponentActivity() {
                     id,
                     current.copy(
                         car = current.car.copy(id = targetId, odometerMiles = mergedOdo),
-                        report = latest.copy(vehicleId = targetId),
-                        enrollment = updatedEnrollment,
-                        controls = updatedEnrollment.restrict(current.profile?.equipment),
+                        report = latest,
                         retrieved = Instant.now(),
                         lastSyncWasLive = live,
                         busy = null,
                         syncing = false,
                         notice = null,
                         climateSession = updatedSession,
-                        locatedCoord = updatedCoords
-                    )
+                        fix = selectVehicleFix(current.fix, latest.vehicleFix(targetId), Instant.now())
+                    ).applyServiceAccess(updatedEnrollment)
                 )
             } catch (_: CancellationException) {
                 return@launch
@@ -1355,7 +1362,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     outcome.startsWith("REJECTED:") -> {
                         val diag = parseRejection("Charge limit", outcome.removePrefix("REJECTED:"))
-                        setDashboard(id, cur.copy(busy = null, diagnostic = diag))
+                        setDashboard(id, afterRejection(cur, adapter).copy(busy = null, diagnostic = diag))
                         return@launch
                     }
                     outcome == "BLOCKED" -> {
@@ -1421,14 +1428,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun locateAndOpenMaps(d: Dashboard, deadline: Long, directions: Boolean) {
-        if (currentDashboard() !== d || d.locating || !d.controls.location) return
-        if (subScreen != SubScreen.HEALTH || !screenVisible || SystemClock.elapsedRealtime() >= deadline) return
-        val existing = d.locatedCoord ?: d.report.lat?.let { lat -> d.report.lon?.let { lat to it } }
-        if (existing != null) {
+    private fun navigateToFix(d: Dashboard, deadline: Long, confirmed: Boolean = false) {
+        if (currentDashboard() !== d || !d.controls.location || !d.controls.supported ||
+            !screenVisible || !securelyUnlocked() || subScreen != SubScreen.HEALTH ||
+            SystemClock.elapsedRealtime() >= deadline) return
+        val point = d.fix?.point ?: return
+        if (!confirmed && needsRouteConfirmation(d.fix?.observed, Instant.now())) {
+            routeReview = RouteReview(d, epoch, deadline)
+        } else if (!openVehicleDirections(this, point.first, point.second, d.car.name)) {
+            page = Page.Result(d.copy(notice = "No maps app installed."))
+        }
+    }
+
+    private fun locateAndOpenMaps(d: Dashboard, deadline: Long, directions: Boolean, refresh: Boolean) {
+        if (currentDashboard() !== d || d.locating || !d.controls.supported || !d.controls.location || !securelyUnlocked()) return
+        if (subScreen != SubScreen.HEALTH || !screenVisible || !securelyUnlocked() || SystemClock.elapsedRealtime() >= deadline) return
+        val existing = d.fix?.point
+        if (!refresh && existing != null) {
             if (directions) {
-                if (!openVehicleDirections(this, existing.first, existing.second, d.car.name))
-                    page = Page.Result(d.copy(notice = "No maps app installed."))
+                navigateToFix(d, deadline)
                 return
             }
             if (!d.locationVisible) {
@@ -1443,7 +1461,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (d.busy != null || prompt != null) return
-        // Passive vehicleStatus had no coordinates — perform ONE explicit user-triggered findMyCar call
+        // One explicit request when a refresh is requested or cached coordinates are missing.
         val id = epoch
         page = Page.Result(d.copy(locating = true, busy = "Locating vehicle…", notice = null))
         job = scope.launch {
@@ -1452,39 +1470,60 @@ class MainActivity : ComponentActivity() {
                     end(Page.Error("Session expired."))
                     return@launch
                 }
-                if (!screenVisible || epoch != id || SystemClock.elapsedRealtime() >= deadline) {
+                if (!screenVisible || !securelyUnlocked() || subScreen != SubScreen.HEALTH || epoch != id ||
+                    SystemClock.elapsedRealtime() >= deadline) {
                     setDashboard(id, d.copy(notice = "Location authorization expired."))
                     return@launch
                 }
-                val raw = withContext(Dispatchers.IO) { adapter.locate() }
+                val raw = withContext(Dispatchers.IO) { adapter.locate(true) }
                 if (epoch != id) return@launch
                 val obj = JSONObject(raw)
-                when (obj.optString("status", "UNAVAILABLE")) {
+                val status = obj.optString("status", "UNAVAILABLE")
+                if (status == "HALTED" || status == "EXPIRED") {
+                    end(Page.Error(obj.optString("message", "Session stopped.")))
+                    return@launch
+                }
+                val updated = withContext(Dispatchers.IO) { adapter.capabilities() }
+                if (epoch != id || currentDashboard()?.car?.id != d.car.id) return@launch
+                val active = d.applyServiceAccess(updated)
+                if (!active.controls.location || !active.controls.supported) {
+                    setDashboard(id, active.copy(notice = "Vehicle location is unavailable for this enrollment."))
+                    return@launch
+                }
+                when (status) {
                     "OK" -> {
                         val lat = obj.getDouble("lat")
                         val lon = obj.getDouble("lon")
-                        val current = currentDashboard() ?: d
-                        if (subScreen != SubScreen.HEALTH || !screenVisible || SystemClock.elapsedRealtime() >= deadline) {
+                        require(validFix(lat, lon))
+                        val current = currentDashboard() ?: return@launch
+                        if (epoch != id || current.car.id != d.car.id) return@launch
+                        if (subScreen != SubScreen.HEALTH || !screenVisible || !securelyUnlocked() || SystemClock.elapsedRealtime() >= deadline) {
                             setDashboard(id, current.copy(busy = null, locating = false))
                             return@launch
                         }
+                        val requested = VehicleFix(lat to lon,
+                            runCatching { Instant.parse(obj.optString("observed")) }.getOrNull(),
+                            obj.optDouble("hdop").takeIf { it.isFinite() && it > 0 }, requested = true)
+                        val selected = selectVehicleFix(active.fix, requested, Instant.now())
+                        val located = active.copy(busy = null, locating = false, fix = selected,
+                            locationUntilMs = if (directions) 0L else SystemClock.elapsedRealtime() + 60_000L,
+                            notice = when {
+                                directions -> null
+                                selected !== requested -> "The service returned an older position. Showing the newer fix."
+                                else -> "Compass unlocked. Tap again for Maps."
+                            })
+                        setDashboard(id, located)
                         if (directions) {
-                            val opened = openVehicleDirections(this@MainActivity, lat, lon, current.car.name)
-                            setDashboard(id, current.copy(busy = null, locating = false,
-                                notice = if (opened) null else "No maps app installed."))
+                            navigateToFix(located, deadline)
                             return@launch
                         }
-                        setDashboard(id, current.copy(busy = null, locating = false, locatedCoord = lat to lon,
-                            locationUntilMs = SystemClock.elapsedRealtime() + 60_000L,
-                            notice = "Compass unlocked. Tap again for Maps."))
                         requestLocationPermissionIfNeeded()
                     }
-                    "HALTED", "EXPIRED" -> end(Page.Error(obj.optString("message", "Session stopped.")))
-                    "REJECTED" -> setDashboard(id, d.copy(busy = null, locating = false, notice = null,
+                    "REJECTED" -> setDashboard(id, active.copy(busy = null, locating = false, notice = null,
                         diagnostic = parseRejection("Vehicle location", raw)))
                     else -> {
                         val msg = obj.optString("plain").ifBlank { obj.optString("message", "Vehicle GPS unavailable.") }
-                        setDashboard(id, d.copy(busy = null, locating = false, notice = msg))
+                        setDashboard(id, active.copy(busy = null, locating = false, notice = msg))
                     }
                 }
             } catch (_: CancellationException) {
@@ -1495,13 +1534,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun clearSensitiveView() {
+        val d = currentDashboard() ?: return
+        if (d.locating || d.svm.busyLabel != null) cancelActiveWork()
+        val current = currentDashboard() ?: return
+        if (current.locationUntilMs != 0L || current.svm != SvmUiState()) {
+            page = Page.Result(current.copy(locationUntilMs = 0L, svm = SvmUiState()))
+        }
+    }
+
+    private fun cameraAuthorized(id: Int, carId: String, deadline: Long): Boolean {
+        val current = currentDashboard() ?: return false
+        if (epoch != id || current.car.id != carId) return false
+        if (screenVisible && securelyUnlocked() && subScreen == SubScreen.SURROUND_VIEW &&
+            current.controls.camera && SystemClock.elapsedRealtime() < deadline) return true
+        setDashboard(id, current.copy(busy = null, svm = SvmUiState(lastStatus = "Authorization expired. Tap Read Cached.")))
+        return false
+    }
+
+    private suspend fun afterRejection(d: Dashboard, adapter: PhoneReads): Dashboard =
+        d.applyServiceAccess(withContext(Dispatchers.IO) { adapter.capabilities() })
+
     private fun readSvmCached(d: Dashboard, deadline: Long) {
         if (currentDashboard() !== d || d.busy != null || d.svm.busyLabel != null || !d.controls.camera) return
         val id = epoch
         page = Page.Result(
             d.copy(
                 busy = "Reading Surround View…",
-                svm = d.svm.copy(busyLabel = "Reading cached Surround View…", diagnostic = null, lastStatus = "GET /ac/v2/svm/getSVMDetails")
+                svm = d.svm.copy(busyLabel = "Reading cached Surround View…", diagnostic = null, lastStatus = "Checking saved images")
             )
         )
         job = scope.launch {
@@ -1510,16 +1570,14 @@ class MainActivity : ComponentActivity() {
                     end(Page.Error("Session expired."))
                     return@launch
                 }
-                if (!screenVisible || epoch != id || SystemClock.elapsedRealtime() >= deadline) {
-                    val cur = currentDashboard() ?: d
-                    setDashboard(id, cur.copy(busy = null, svm = cur.svm.copy(busyLabel = null, lastStatus = "Authorization expired")))
-                    return@launch
-                }
+                if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
                 val raw = withContext(Dispatchers.IO) { adapter.svmDetails(true) }
                 if (epoch != id) return@launch
                 val outcome = parseSvmDetailsJson(raw, "Cached")
+                if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
                 val cur = currentDashboard() ?: d
                 when (outcome) {
+                    is SvmParseOutcome.Timestamp -> error("Cached reads must decode the image")
                     is SvmParseOutcome.Ready -> setDashboard(
                         id,
                         cur.copy(
@@ -1538,7 +1596,7 @@ class MainActivity : ComponentActivity() {
                     )
                     is SvmParseOutcome.Rejected -> setDashboard(
                         id,
-                        cur.copy(busy = null, svm = cur.svm.copy(busyLabel = null, lastStatus = "Rejected", diagnostic = outcome.diagnostic))
+                        afterRejection(cur, adapter).copy(busy = null, svm = SvmUiState(lastStatus = "Rejected", diagnostic = outcome.diagnostic))
                     )
                     is SvmParseOutcome.Halted -> end(Page.Error(outcome.reason))
                     is SvmParseOutcome.Unavailable -> setDashboard(
@@ -1573,25 +1631,29 @@ class MainActivity : ComponentActivity() {
                     end(Page.Error("Session expired."))
                     return@launch
                 }
-                if (!screenVisible || epoch != id || SystemClock.elapsedRealtime() >= deadline) {
-                    val cur = currentDashboard() ?: d
-                    setDashboard(id, cur.copy(busy = null, svm = cur.svm.copy(busyLabel = null, lastStatus = "Authorization expired")))
-                    return@launch
-                }
+                if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
 
                 // 1. Read baseline timestamp silently (do not flash stale cached image on entry)
                 val baseRaw = withContext(Dispatchers.IO) { adapter.svmDetails(true) }
                 if (epoch != id) return@launch
-                val baseOutcome = parseSvmDetailsJson(baseRaw, "Cached")
+                val baseOutcome = parseSvmDetailsJson(baseRaw, "Cached") { false }
                 if (baseOutcome is SvmParseOutcome.Halted) {
                     end(Page.Error(baseOutcome.reason))
                     return@launch
                 }
-                val baselineTime = (baseOutcome as? SvmParseOutcome.Ready)?.snapshot?.capturedAtRaw.orEmpty()
+                if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
+                if (baseOutcome !is SvmParseOutcome.Timestamp && baseOutcome !is SvmParseOutcome.Empty) {
+                    val cur = currentDashboard() ?: return@launch
+                    setDashboard(id, afterRejection(cur, adapter).copy(busy = null, svm = SvmUiState(
+                        lastStatus = "Could not check the camera roll. Capture was not sent.",
+                        diagnostic = (baseOutcome as? SvmParseOutcome.Rejected)?.diagnostic)))
+                    return@launch
+                }
+                val baselineTime = (baseOutcome as? SvmParseOutcome.Timestamp)?.raw
                 val curBeforeTrigger = currentDashboard() ?: d
                 setDashboard(id, curBeforeTrigger.copy(svm = curBeforeTrigger.svm.copy(busyLabel = "Waking vehicle cameras…")))
 
-                // 2. Single-shot POST /ac/v2/svm/findMyCarSVM
+                val requestedAt = Instant.now()
                 val capRaw = withContext(Dispatchers.IO) { adapter.svmCapture(true) }
                 if (epoch != id) return@launch
                 val capObj = JSONObject(capRaw)
@@ -1608,46 +1670,41 @@ class MainActivity : ComponentActivity() {
                                 )
                             )
                         )
-                        // 3. Poll getSVMDetails every 15s up to 120s (cancellable on back/stop)
+                        // Poll only within this authorization. Never repeat the capture request.
                         delay(15_000L)
                         var received = false
-                        for (attempt in 1..8) {
+                        for (attempt in 1..3) {
                             if (epoch != id) return@launch
                             cur = currentDashboard() ?: d
-                            if (!screenVisible) {
-                                setDashboard(id, cur.copy(busy = null, svm = cur.svm.copy(
-                                    busyLabel = null, lastStatus = "Capture polling paused. Refresh to check.")))
-                                return@launch
-                            }
+                            if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
                             setDashboard(
                                 id,
-                                cur.copy(svm = cur.svm.copy(busyLabel = "Checking for fresh 360° image ($attempt/8)…"))
+                                cur.copy(svm = cur.svm.copy(busyLabel = "Checking for fresh 360° image ($attempt/3)…"))
                             )
                             val pollRaw = withContext(Dispatchers.IO) { adapter.svmDetails(true) }
                             if (epoch != id) return@launch
                             val elapsedSec = ((SystemClock.elapsedRealtime() - startMs) / 1000L).toInt()
-                            val pollOutcome = parseSvmDetailsJson(pollRaw, "Fresh · ${elapsedSec}s")
+                            val pollOutcome = parseSvmDetailsJson(pollRaw, "Fresh · ${elapsedSec}s") {
+                                isNewCapture(baselineTime, it, requestedAt)
+                            }
+                            if (!cameraAuthorized(id, d.car.id, deadline)) return@launch
                             when (pollOutcome) {
                                 is SvmParseOutcome.Ready -> {
-                                    val isFresh = pollOutcome.snapshot.capturedAtRaw.isNotBlank() &&
-                                        pollOutcome.snapshot.capturedAtRaw != baselineTime
-                                    if (isFresh || baselineTime.isBlank()) {
-                                        val latestCur = currentDashboard() ?: d
-                                        setDashboard(
-                                            id,
-                                            latestCur.copy(
-                                                busy = null,
-                                                svm = latestCur.svm.copy(
-                                                    snapshot = pollOutcome.snapshot,
-                                                    busyLabel = null,
-                                                    lastStatus = "Fresh capture received in ${elapsedSec}s",
-                                                    diagnostic = null
-                                                )
+                                    val latestCur = currentDashboard() ?: d
+                                    setDashboard(
+                                        id,
+                                        latestCur.copy(
+                                            busy = null,
+                                            svm = latestCur.svm.copy(
+                                                snapshot = pollOutcome.snapshot,
+                                                busyLabel = null,
+                                                lastStatus = "Fresh capture received in ${elapsedSec}s",
+                                                diagnostic = null
                                             )
                                         )
-                                        received = true
-                                        break
-                                    }
+                                    )
+                                    received = true
+                                    break
                                 }
                                 is SvmParseOutcome.Halted -> {
                                     end(Page.Error(pollOutcome.reason))
@@ -1657,16 +1714,16 @@ class MainActivity : ComponentActivity() {
                                     val latestCur = currentDashboard() ?: d
                                     setDashboard(
                                         id,
-                                        latestCur.copy(
+                                        afterRejection(latestCur, adapter).copy(
                                             busy = null,
-                                            svm = latestCur.svm.copy(busyLabel = null, lastStatus = "Poll rejected", diagnostic = pollOutcome.diagnostic)
+                                            svm = SvmUiState(busyLabel = null, lastStatus = "Poll rejected", diagnostic = pollOutcome.diagnostic)
                                         )
                                     )
                                     return@launch
                                 }
                                 else -> Unit
                             }
-                            if (attempt < 8) delay(15_000L)
+                            if (attempt < 3) delay(15_000L)
                         }
                         if (!received && epoch == id) {
                             val latestCur = currentDashboard() ?: d
@@ -1676,7 +1733,7 @@ class MainActivity : ComponentActivity() {
                                     busy = null,
                                     svm = latestCur.svm.copy(
                                         busyLabel = null,
-                                        lastStatus = "Timed out after 120s — tap Read Cached to check again"
+                                        lastStatus = "New image unconfirmed. Tap Read Cached to check again."
                                     )
                                 )
                             )
@@ -1687,7 +1744,7 @@ class MainActivity : ComponentActivity() {
                         val code = capObj.optString("code", "ERR")
                         val sub = capObj.optString("subCode", "")
                         val msg = capObj.optString("message", "Rejected")
-                        val plain = capObj.optString("plain", "Genesis rejected Surround View capture.")
+                        val plain = capObj.optString("plain", "The service rejected Surround View capture.")
                         val header = buildString {
                             append("SVM Capture · HTTP $http · Code $code")
                             if (sub.isNotBlank()) append(" ($sub)")
@@ -1695,9 +1752,9 @@ class MainActivity : ComponentActivity() {
                         val latestCur = currentDashboard() ?: d
                         setDashboard(
                             id,
-                            latestCur.copy(
+                            afterRejection(latestCur, adapter).copy(
                                 busy = null,
-                                svm = latestCur.svm.copy(
+                                svm = SvmUiState(
                                     busyLabel = null,
                                     lastStatus = if (sub == "HT_533") "Previous capture still pending (HT_533)" else "Capture rejected",
                                     diagnostic = DiagnosticMessage(header, msg, plain, isError = true, checkSupport = reviewRemoteSupport(http, code, sub))
@@ -1865,7 +1922,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     outcome.startsWith("REJECTED:") -> {
                         val diag = parseRejection(action.title, outcome.removePrefix("REJECTED:")).forRequest(action, safeClimate)
-                        setDashboard(id, d.copy(busy = null, pendingAction = null, diagnostic = diag))
+                        setDashboard(id, afterRejection(d, adapter).copy(busy = null, pendingAction = null, diagnostic = diag))
                         return@launch
                     }
                     outcome == "BLOCKED" -> {
@@ -1974,7 +2031,12 @@ class MainActivity : ComponentActivity() {
                     val stillAlive = withContext(Dispatchers.IO) { adapter.alive() }
                     if (!stillAlive && fresh == null) { end(Page.Error("Session ended.")); return@launch }
 
-                    val nextReport = (fresh ?: working.report).copy(vehicleId = targetId)
+                    val nextReport = fresh ?: working.report
+                    if (working.car.id != targetId || nextReport.vehicleId != targetId) throw Failure("Vehicle identity mismatch.")
+                    val enrollment = if (fresh != null && stillAlive) withContext(Dispatchers.IO) {
+                        adapter.capabilities()
+                    } else working.enrollment
+                    if (epoch != id) return@launch
                     val nextClimateSession = when (action) {
                         Remote.START -> {
                             val anchor = confirmedAt
@@ -2007,10 +2069,6 @@ class MainActivity : ComponentActivity() {
                         PreWarmNotifications.dismiss(carContext, PreWarmNotifications.ID_WALKAWAY)
                     }
 
-                    val nextCoords = if (nextReport.lat != null && nextReport.lon != null) {
-                        nextReport.lat!! to nextReport.lon!!
-                    } else working.locatedCoord
-
                     publishVehicleSnapshot(working.car, nextReport, nextClimateSession)
                     if (fresh != null) recordEfficiency(working.car, nextReport, working.controls)
                     val mergedOdo = nextReport.odometerMiles ?: working.car.odometerMiles ?: book.odometer(targetId)
@@ -2028,8 +2086,8 @@ class MainActivity : ComponentActivity() {
                             confirmation = if (unverifiedDoor) null else action.confirmation(presetName),
                             notice = if (unverifiedDoor) "Door status unconfirmed. $VERIFY" else null,
                             climateSession = nextClimateSession,
-                            locatedCoord = nextCoords
-                        )
+                            fix = selectVehicleFix(working.fix, fresh?.vehicleFix(targetId), Instant.now())
+                        ).applyServiceAccess(enrollment)
                     )
                     return@launch
                 }
@@ -2047,6 +2105,38 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val state = page
         verification?.let { VerificationDialog(it) }
+        routeReview?.let { review ->
+            val dashboard = review.dashboard
+            fun valid() = routeReview === review && currentDashboard() === dashboard &&
+                review.session == epoch && subScreen == SubScreen.HEALTH &&
+                screenVisible && SystemClock.elapsedRealtime() < review.deadline
+            LaunchedEffect(review, state, subScreen) {
+                if (valid()) delay((review.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                if (routeReview === review) routeReview = null
+            }
+            if (valid()) AlertDialog(
+                onDismissRequest = { routeReview = null },
+                title = { Text("Use last known position?") },
+                text = { Text(locationAgeLabel(dashboard.fix?.observed, Instant.now()) +
+                    "\n${dashboard.car.name} may have moved since this position was recorded.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (valid()) {
+                            routeReview = null
+                            locateAndOpenMaps(dashboard, review.deadline, directions = true, refresh = true)
+                        }
+                    }) { Text("Refresh GPS") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        if (valid()) {
+                            routeReview = null
+                            navigateToFix(dashboard, review.deadline, confirmed = true)
+                        }
+                    }) { Text("Use last known") }
+                }
+            )
+        }
         BackHandler(enabled = state is Page.Connect) {
             page = if (linkingGroup != null) Page.Accounts else Page.Login
         }
@@ -2081,11 +2171,14 @@ class MainActivity : ComponentActivity() {
                 when {
                     subScreen == SubScreen.EDIT_PRESET -> subScreen = SubScreen.PRESETS
                     subScreen == SubScreen.EDIT_SCHEDULE -> subScreen = SubScreen.SCHEDULES
-                    subScreen == SubScreen.SURROUND_VIEW -> subScreen = SubScreen.HEALTH
+                    subScreen == SubScreen.SURROUND_VIEW -> {
+                        clearSensitiveView()
+                        subScreen = SubScreen.HEALTH
+                    }
                     subScreen == SubScreen.EFFICIENCY -> subScreen = state.dashboard.controls.efficiencyParent()
                     subScreen == SubScreen.NOTIFICATIONS || subScreen == SubScreen.APPEARANCE || subScreen == SubScreen.HOME_CONTROLS || subScreen == SubScreen.ACTIVITY || subScreen == SubScreen.TELEMETRY || subScreen == SubScreen.ABOUT || subScreen == SubScreen.UNITS -> subScreen = SubScreen.SETTINGS
                     subScreen != SubScreen.HOME -> {
-                        if (subScreen == SubScreen.HEALTH) page = Page.Result(state.dashboard.copy(locationUntilMs = 0L))
+                        if (subScreen == SubScreen.HEALTH) clearSensitiveView()
                         subScreen = SubScreen.HOME
                     }
                 }
@@ -2198,7 +2291,9 @@ class MainActivity : ComponentActivity() {
                         if (it == SubScreen.SURROUND_VIEW && !current.controls.camera) {
                             page = Page.Result(current.copy(notice = "Surround View is marked absent in this vehicle profile."))
                         } else {
-                            if (it != SubScreen.HEALTH && current.locationUntilMs != 0L) page = Page.Result(current.copy(locationUntilMs = 0L))
+                            if (it != subScreen && subScreen in listOf(SubScreen.HEALTH, SubScreen.SURROUND_VIEW)) {
+                                clearSensitiveView()
+                            }
                             subScreen = it
                         }
                     },
@@ -2276,7 +2371,7 @@ class MainActivity : ComponentActivity() {
                     onExtendClimate = ::extendClimate,
                     onSetChargeLimits = { dashboard, ac, dc -> setChargeLimits(dashboard, ac, dc) },
                     onToggleTripBoost = ::toggleTripBoost,
-                    onLocateAndOpenMaps = { d, directions -> authorize(d, "Vehicle location") { locateAndOpenMaps(d, it, directions) } },
+                    onLocateAndOpenMaps = { d, directions, refresh -> authorize(d, "Vehicle location") { locateAndOpenMaps(d, it, directions, refresh) } },
                     onSvmReadCached = { d -> authorize(d, "Surround View") { readSvmCached(d, it) } },
                     onSvmTriggerCapture = { d -> authorize(d, "Capture Surround View") { captureSvmSnapshot(d, it) } },
                     onCancelWork = ::cancelActiveWork,

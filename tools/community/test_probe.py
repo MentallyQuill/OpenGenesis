@@ -333,12 +333,15 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(len(self.http.calls), 3)
 
     def test_charge_limit_timeout_cannot_confirm_with_previous_transaction(self):
-        self.connect_vehicle(Response({}, headers={"tmsTid": "old"}), 502, TimeoutError())
+        self.connect_vehicle(Response({}, headers={"tmsTid": "old"}), 502, {"status": "SUCCESS"}, TimeoutError())
         self.assertEqual(self.garage.set_charge_limits(80, 90), "SUBMITTED")
         self.assertEqual(self.garage.progress("CHARGE_LIMIT", True), "INTERRUPTED")
+        self.assertEqual(self.garage.set_charge_limits(90, 90), "BLOCKED")
+        self.assertEqual(self.http.calls[3:], ["POST", "GET"])
+        self.assertEqual(self.garage.progress("CHARGE_LIMIT", True), "SUCCESS")
         self.assertEqual(self.garage.set_charge_limits(90, 90), "UNKNOWN")
         self.assertEqual(self.garage.progress("CHARGE_LIMIT", True), "UNKNOWN")
-        self.assertEqual(self.http.calls[3:], ["POST", "GET", "POST"])
+        self.assertEqual(self.http.calls[3:], ["POST", "GET", "GET", "POST"])
 
     def test_charging_controls_and_validation(self):
         self.connect_vehicle({}, {}, {})
@@ -353,7 +356,9 @@ class PhoneTest(unittest.TestCase):
         self.connect_vehicle({"coord": {"lat": 37.7749, "lon": -122.4194}})
         # _read never invoked findMyCar
         self.assertEqual(len(self.http.calls), 3)
-        res = json.loads(self.garage.locate())
+        self.assertEqual(json.loads(self.garage.locate())["status"], "BLOCKED")
+        self.assertEqual(len(self.http.calls), 3)
+        res = json.loads(self.garage.locate(True))
         self.assertEqual(res["status"], "OK")
         self.assertAlmostEqual(res["lat"], 37.7749)
         self.assertAlmostEqual(res["lon"], -122.4194)
@@ -362,7 +367,7 @@ class PhoneTest(unittest.TestCase):
         # PIN refusal halts immediately
         self.garage = owner_api.Garage()
         self.connect_vehicle(Response({"errorCode": "IDM_PIN_607", "errorMessage": "Invalid PIN"}))
-        halted = json.loads(self.garage.locate())
+        halted = json.loads(self.garage.locate(True))
         self.assertEqual(halted["status"], "HALTED")
         self.assertFalse(self.garage.alive())
 

@@ -278,6 +278,11 @@ class UsGarage(private val reads: UsReads, private val account: String = UUID.ra
             washerFluidLow = status["washerFluidStatus"].flagOrNum(),
             brakeFluidWarning = status["breakOilStatus"].flagOrNum(),
             keyFobLow = status["smartKeyBatteryWarning"].flagOrNum(),
+            locationHdop = if (validCoords) status["vehicleLocation"].obj()?.get("hdop").real()
+                ?.takeIf { it.isFinite() && it > 0.0 } else null,
+            locationObserved = if (validCoords) runCatching {
+                status["vehicleLocation"].obj()?.get("observed").text()?.let(Instant::parse)
+            }.getOrNull() else null,
             lat = if (validCoords) lat else null,
             lon = if (validCoords) lon else null,
             odometerMiles = status["odometer"].real()?.takeIf { it > 0.0 && it <= 2_000_000.0 }

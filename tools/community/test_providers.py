@@ -1,5 +1,8 @@
 """Offline provider contracts. Requests use the pinned provider clients against in-memory responses."""
+import base64
 import json
+import struct
+import zlib
 import unittest
 from unittest.mock import patch
 from test_probe import Response, Transport, VIN, LOGIN, CAR, owner_api
@@ -34,6 +37,185 @@ class ProviderTest(unittest.TestCase):
         for module in (owner_api, provider_api):
             self.enterContext(patch.object(module, "session", return_value=http))
         return http
+
+    def test_hyundai_location_and_signals(self):
+        coord = {"lat": 39.739234567, "lon": -104.990312345}
+        http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": HY}]},
+                              {"vehicleStatus": STATE}, {"coord": coord}, Response({}, {"transactionId": "light-id"}), {"status": "SUCCESS"})
+        garage = owner_api.make_garage("HYUNDAI")
+        garage.sign_in(EMAIL, "fake", "0000")
+        garage.status("fake-reg", VIN, 2)
+        self.assertTrue(json.loads(garage.controls())["lights"])
+        self.assertEqual(json.loads(garage.locate(True)), dict(status="OK", **coord))
+        self.assertTrue(http.calls[-1][1].endswith("/rcs/rfc/findMyCar"))
+        self.assertEqual(garage.command("LIGHTS", 72, False, "2222", True), "SUBMITTED")
+        self.assertEqual(http.calls[-1][2]["APPCLOUD-VIN"], VIN)
+        self.assertEqual(http.calls[-1][2]["brandIndicator"], "H")
+        self.assertEqual(garage.progress("LIGHTS"), "SUCCESS")
+        self.assertEqual(http.calls[-1][2]["service_type"], "LIGHTS_ONLY")
+        self.assertEqual(http.calls[-1][2]["tid"], "light-id")
+
+    def test_kia_location_and_sync(self):
+        coord = {"lat": 39.739234567, "lon": -104.990312345}
+        data = json.loads(json.dumps(KIA_STATE))
+        data["vehicleInfoList"][0]["lastVehicleInfo"]["location"] = {"coord": coord, "address": "private"}
+        http = self.transport(kia(sid="b"), kia({"vehicleSummary": [KIA]}), kia(data), kia(), kia(data))
+        garage = owner_api.make_garage("KIA")
+        garage.sign_in(EMAIL, "fake", "")
+        report = json.loads(garage.status("kia-id", VIN, 1))["vehicleStatus"]
+        self.assertEqual(report["vehicleLocation"], {"coord": coord})
+        self.assertEqual(garage.command("LIGHTS", 72, False, "2222", True), "BLOCKED")
+        self.assertEqual(json.loads(garage.locate(True)), dict(status="OK", **coord))
+        self.assertTrue(http.calls[-2][1].endswith("rems/rvs"))
+        self.assertTrue(http.calls[-1][1].endswith("cmm/gvi"))
+        self.assertEqual(len(http.calls), 5)
+
+    def test_native_camera_file_above_old_limit_round_trips(self):
+        # A complete 2048 x 1024 RGB PNG using stored DEFLATE blocks.
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+        header = struct.pack(">IIBBBBB", 2048, 1024, 8, 2, 0, 0, 0)
+        pixels = (bytes(1) + bytes(range(256)) * 24) * 1024
+        original = (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) +
+                    chunk(b"IDAT", zlib.compress(pixels, level=0)) + chunk(b"IEND", b""))
+        self.assertGreater(len(original), 6_000_000)
+        encoded = base64.b64encode(original).decode("ascii")
+        for brand in ("GENESIS", "HYUNDAI", "KIA"):
+            with self.subTest(brand=brand):
+                garage = owner_api.make_garage(brand)
+                if brand == "KIA":
+                    data = json.loads(json.dumps(KIA_STATE))
+                    data["vehicleInfoList"][0]["vehicleConfig"]["vehicleFeature"]["locationFeature"] = {"surroundView": True}
+                    self.transport(kia(sid="b"), kia({"vehicleSummary": [KIA]}), kia(data),
+                                   kia({"svmInfos": [{"svmId": 1}]}),
+                                   kia({"svmInfos": [{"svmId": 1, "image": encoded}]}))
+                    garage.sign_in(EMAIL, "fake", "")
+                    garage.status("kia-id", VIN, 1)
+                else:
+                    row = dict(HY if brand == "HYUNDAI" else CAR, svmCapable=True)
+                    self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": row}]},
+                                   {"vehicleStatus": STATE}, {"svmDetails": [{"svmDetail": {"svmImage": encoded}}]})
+                    garage.sign_in(EMAIL, "fake", "0000")
+                    garage.status("fake-reg", VIN, 2)
+                result = json.loads(garage.svm_details(True))
+                self.assertEqual(result["status"], "OK")
+                self.assertTrue(base64.b64decode(result["imageBase64"], validate=True) == original)
+
+    def test_kia_camera_bound_authenticated_and_newest(self):
+        data = json.loads(json.dumps(KIA_STATE))
+        data["vehicleInfoList"][0]["vehicleConfig"]["vehicleFeature"]["locationFeature"] = {"surroundView": True}
+        entries = [{"svmId": n, "location": {"syncDate": {"utc": stamp}}}
+                   for n, stamp in [(1, "20260101000000"), (2, "20260102120000")]]
+        http = self.transport(kia(sid="b"), kia({"vehicleSummary": [KIA]}), kia(data),
+                              kia({"svmInfos": entries}), kia({"svmInfos": [{"svmId": 2, "image": "AAAA"}]}), kia())
+        garage = owner_api.make_garage("KIA")
+        garage.sign_in(EMAIL, "fake", "")
+        garage.status("kia-id", VIN, 1)
+        self.assertEqual(json.loads(garage.svm_capture(False))["status"], "BLOCKED")
+        result = json.loads(garage.svm_details(True))
+        self.assertEqual(result["capturedAt"], "20260102120000")
+        self.assertEqual(result["imageBase64"], "AAAA")
+        self.assertEqual(json.loads(garage.svm_capture(True))["status"], "SUBMITTED")
+        self.assertEqual([c[1].split("/")[-1] for c in http.calls[3:]], ["inquire", "info", "req"])
+        self.assertTrue(all(c[2]["vinkey"] == "kia-key" for c in http.calls[3:]))
+
+    def test_hyundai_camera_requires_positive_evidence(self):
+        for equipped in (False, True):
+            with self.subTest(equipped=equipped):
+                row = dict(HY, svmCapable=equipped)
+                http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": row}]},
+                                      {"vehicleStatus": STATE}, {"svmDetails": []}, Response({}, {"tid": "sample"}))
+                garage = owner_api.make_garage("HYUNDAI")
+                garage.sign_in(EMAIL, "fake", "0000")
+                garage.status("fake-reg", VIN, 2)
+                self.assertEqual(json.loads(garage.svm_details(True))["status"], "EMPTY" if equipped else "UNAVAILABLE")
+                self.assertEqual(json.loads(garage.svm_capture(True))["status"], "SUBMITTED" if equipped else "UNAVAILABLE")
+                self.assertEqual(len(http.calls), 5 if equipped else 3)
+
+    def test_location_metadata_and_invalid_fixes(self):
+        coord = {"lat": 12, "lon": -78}
+        self.assertEqual(owner_api._location_fix({"coord": coord, "syncDate": {"utc": "20260102030405"}}),
+                         {"coord": coord, "observed": "2026-01-02T03:04:05+00:00"})
+        self.assertEqual(owner_api._location_fix({"coord": coord, "accuracy": {"hdop": 6, "pdop": 12}}),
+                         {"coord": coord, "hdop": 6, "pdop": 12})
+        for lat, lon in [(0, 0), (1, 181), (-91, 1), (True, 1), ("nan", 1), (1, "inf")]:
+            self.assertIsNone(owner_api._location_fix({"lat": lat, "lon": lon}))
+
+    def test_kia_refresh_revocation_drops_returned_position(self):
+        denied = json.loads(json.dumps(KIA_STATE))
+        row = denied["vehicleInfoList"][0]
+        row["vehicleConfig"]["vehicleFeature"]["locationFeature"] = {"findMyCar": False}
+        row["lastVehicleInfo"]["location"] = {"coord": {"lat": 10, "lon": 20}}
+        http = self.transport(kia(sid="b"), kia({"vehicleSummary": [KIA]}), kia(KIA_STATE), kia(), kia(denied))
+        garage = owner_api.make_garage("KIA")
+        garage.sign_in(EMAIL, "fake", "")
+        garage.status("kia-id", VIN, 1)
+        self.assertEqual(json.loads(garage.locate(True))["status"], "UNAVAILABLE")
+        self.assertFalse(json.loads(garage.controls())["location"])
+        self.assertEqual(json.loads(garage.locate(True))["status"], "BLOCKED")
+        self.assertEqual(len(http.calls), 5)
+
+    def test_enrollment_denials_win(self):
+        denied = dict(HY, findMyCar=False, hornAndLights="N", svmCapable=False, surroundView=True,
+                      evStatus="EV", remoteCharge=False)
+        caps = provider_api.brand_features(denied, "HYUNDAI")
+        self.assertTrue(caps["lights"])
+        for flag in ("location", "horn_lights", "camera", "charging", "limits"):
+            self.assertFalse(caps[flag], flag)
+
+    def test_location_rejects_cross_vehicle_response(self):
+        self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": HY}]},
+                       {"vehicleStatus": STATE}, {"vehicleStatus": {"vehicleLocation": {
+                           "vin": "OTHER", "coord": {"lat": 10, "lon": 20}}}})
+        garage = owner_api.make_garage("HYUNDAI")
+        garage.sign_in(EMAIL, "fake", "0000")
+        garage.status("fake-reg", VIN, 2)
+        self.assertEqual(json.loads(garage.locate(True))["status"], "HALTED")
+
+    def test_hyundai_horn_only_and_progress(self):
+        row = dict(HY, lightsOnly="N", hornAndLights="Y")
+        http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": row}]},
+                              {"vehicleStatus": STATE}, Response({}, {"tmsTid": "sample"}), {"status": "SUCCESS"})
+        garage = owner_api.make_garage("HYUNDAI")
+        garage.sign_in(EMAIL, "fake", "0000")
+        garage.status("fake-reg", VIN, 2)
+        self.assertEqual(garage.command("LIGHTS", 72, False, "2222", False), "BLOCKED")
+        self.assertEqual(garage.command("HORN_LIGHTS", 72, False, "2222", False), "SUBMITTED")
+        self.assertTrue(http.calls[-1][1].endswith("/rcs/rhl/hnl"))
+        self.assertEqual(garage.progress("HORN_LIGHTS"), "SUCCESS")
+        self.assertEqual(http.calls[-1][2]["service_type"], "HORN_AND_LIGHTS")
+        self.assertEqual(http.calls[-1][2]["tid"], "sample")
+        self.assertEqual(len(http.calls), 5)
+
+    def test_limits_wait_for_existing_transaction(self):
+        row = dict(HY, evStatus="E")
+        http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": row}]},
+                              {"vehicleStatus": STATE}, Response({}, {"tmsTid": "pending"}),
+                              {"status": "SUCCESS"}, Response({}, {"tmsTid": "limits"}))
+        garage = owner_api.make_garage("HYUNDAI")
+        garage.sign_in(EMAIL, "fake", "0000")
+        garage.status("fake-reg", VIN, 2)
+        self.assertEqual(garage.command("LIGHTS", 72, False, "2222", False), "SUBMITTED")
+        self.assertEqual(garage.set_charge_limits(80, 90), "BLOCKED")
+        self.assertEqual(len(http.calls), 4)
+        self.assertEqual(garage.progress("LIGHTS"), "SUCCESS")
+        self.assertEqual(garage.set_charge_limits(80, 90), "SUBMITTED")
+
+    def test_only_definitive_feature_denial_hides_control(self):
+        http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": HY}]},
+                              {"vehicleStatus": STATE}, {"errorCode": "TIMEOUT"},
+                              {"errorCode": "FEATURE_NOT_SUPPORTED"})
+        garage = owner_api.make_garage("HYUNDAI")
+        garage.sign_in(EMAIL, "fake", "0000")
+        garage.status("fake-reg", VIN, 2)
+        for expected in (True, False):
+            self.assertTrue(garage.command("LIGHTS", 72, False, "2222", False).startswith("REJECTED:"))
+            caps = json.loads(garage.controls())
+            self.assertEqual(caps["lights"], expected)
+            self.assertTrue(caps["horn_lights"])
+        self.assertEqual(garage.command("LIGHTS", 72, False, "2222", False), "BLOCKED")
+        self.assertEqual(len(http.calls), 5)
 
     def test_hyundai_sonata(self):
         http = self.transport(LOGIN, {"enrolledVehicleDetails": [{"vehicleDetails": HY}]},

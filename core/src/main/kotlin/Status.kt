@@ -54,7 +54,9 @@ data class Report(
     val odometerMiles: Double? = null,
     val electricRangeMiles: Int? = null,
     val fuelRangeMiles: Int? = null,
-    val combinedRangeMiles: Int? = null
+    val combinedRangeMiles: Int? = null,
+    val locationObserved: Instant? = null,
+    val locationHdop: Double? = null
 ) {
     fun freshAt(now: Instant) = isFreshObservation(observed, now)
 

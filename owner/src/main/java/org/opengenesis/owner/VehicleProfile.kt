@@ -35,7 +35,8 @@ internal fun Controls.permits(action: Remote): Boolean = supported && when (acti
     Remote.LOCK, Remote.UNLOCK -> locks
     Remote.START, Remote.STOP -> climate
     Remote.CHARGE_START, Remote.CHARGE_STOP -> charging && (ev || drive == Drive.PHEV)
-    Remote.LIGHTS, Remote.HORN_LIGHTS -> service == Service.GENESIS
+    Remote.LIGHTS -> lights
+    Remote.HORN_LIGHTS -> hornLights
 }
 
 internal val Drive.isHybrid get() = this == Drive.HEV || this == Drive.PHEV
@@ -192,7 +193,7 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
                         onRefresh = { _, _ -> unavailable() }, onConfirmCommand = { _, _ -> unavailable() },
                         onRunPreset = { _, _ -> unavailable() }, onExtendClimate = { unavailable() },
                         onSetChargeLimits = { _, _, _ -> unavailable() }, onToggleTripBoost = { unavailable() },
-                        onLocateAndOpenMaps = { _, _ -> unavailable() }, onSvmReadCached = { unavailable() },
+                        onLocateAndOpenMaps = { _, _, _ -> unavailable() }, onSvmReadCached = { unavailable() },
                         onSvmTriggerCapture = { unavailable() }, onCancelWork = {}, onClearVault = ::unavailable
                     )
                 }

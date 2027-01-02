@@ -61,6 +61,7 @@ import kotlin.math.tan
  * only written to Pictures/OpenGenesis on explicit opt-in Save, and wiped on onStop / sign-out.
  */
 internal data class SvmSnapshot(
+    val original: ByteArray,
     val composite: ImageBitmap,
     val views: Map<String, ImageBitmap>,
     val dewarpedViews: Map<String, ImageBitmap>,
@@ -85,6 +86,7 @@ internal data class SvmUiState(
 
 internal sealed interface SvmParseOutcome {
     data class Ready(val snapshot: SvmSnapshot) : SvmParseOutcome
+    data class Timestamp(val raw: String) : SvmParseOutcome
     data class Empty(val message: String) : SvmParseOutcome
     data class Rejected(val diagnostic: DiagnosticMessage) : SvmParseOutcome
     data class Halted(val reason: String) : SvmParseOutcome
@@ -113,8 +115,8 @@ private fun dewarpFisheyeBitmap(src: Bitmap, fisheyeFovDeg: Float): Bitmap {
     val fRect = (w / 2.0) / tan(outHalfRad)
     val maxTheta = min(fisheyeHalfRad, 1.46) // keep tan(theta) well-behaved near extreme corners
 
-    val meshW = 24
-    val meshH = 16
+    val meshW = (w / 8).coerceIn(32, 256)
+    val meshH = (h / 8).coerceIn(24, 256)
     val verts = FloatArray((meshW + 1) * (meshH + 1) * 2)
     val cx = w / 2.0
     val cy = h / 2.0
@@ -152,20 +154,44 @@ private fun dewarpFisheyeBitmap(src: Bitmap, fisheyeFovDeg: Float): Bitmap {
     return out
 }
 
-internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): SvmParseOutcome =
+private fun decodeNativeCapture(bytes: ByteArray): Bitmap? {
+    if (bytes.isEmpty()) return null
+    if (Build.VERSION.SDK_INT >= 28) {
+        val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+        return try {
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setOnPartialImageListener { false }
+            }
+        } catch (_: android.graphics.ImageDecoder.DecodeException) {
+            null
+        }
+    }
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inScaled = false
+    options.inSampleSize = 1
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
+
+internal suspend fun parseSvmDetailsJson(
+    rawJson: String, sourceLabel: String, decodeIf: (String) -> Boolean = { true }
+): SvmParseOutcome =
     withContext(Dispatchers.Default) {
         try {
             val obj = JSONObject(rawJson)
             when (obj.optString("status", "UNAVAILABLE")) {
                 "OK" -> {
                     val b64 = obj.optString("imageBase64", "")
-                    if (b64.isBlank()) return@withContext SvmParseOutcome.Empty("Genesis returned no image bytes.")
+                    if (b64.isBlank()) return@withContext SvmParseOutcome.Empty("The service returned no image bytes.")
+                    // Baseline and unchanged polls need no full-size bitmaps.
+                    val stamp = obj.optString("capturedAt", "")
+                    if (!decodeIf(stamp)) return@withContext SvmParseOutcome.Timestamp(stamp)
                     val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    if (bytes.isEmpty() || bytes.size > 6_000_000) {
-                        return@withContext SvmParseOutcome.Unavailable("Decoded image size out of safe bounds.")
-                    }
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: return@withContext SvmParseOutcome.Unavailable("Could not decode Surround View JPEG.")
+                    val bmp = decodeNativeCapture(bytes)
+                        ?: return@withContext SvmParseOutcome.Unavailable("Invalid or incomplete camera image.")
                     val sizesArr = obj.optJSONArray("imageSizes")
                     val sizes = if (sizesArr != null) {
                         List(sizesArr.length()) { sizesArr.optInt(it, 0) }
@@ -185,7 +211,7 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
                         val segH = sizes[1].coerceAtMost(bmp.height)
                         val camW = sizes[2]
                         val topW = sizes[4]
-                        if (segH > 0 && camW > 0 && camW * 4 <= bmp.width) {
+                        if (segH > 0 && camW > 0 && camW <= bmp.width / 4) {
                             val names = listOf("front", "rear", "left", "right")
                             names.forEachIndexed { idx, key ->
                                 val x = idx * camW
@@ -194,13 +220,13 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
                                     rawBitmaps[key] = slice
                                     views[key] = slice.asImageBitmap()
                                     val fov = cameraFovDeg(fovs, idx) ?: fallbackFovs[idx]
-                                    val flat = runCatching { dewarpFisheyeBitmap(slice, fov) }.getOrDefault(slice)
+                                    val flat = dewarpFisheyeBitmap(slice, fov)
                                     dewarpedBitmaps[key] = flat
                                     dewarpedViews[key] = flat.asImageBitmap()
                                 }
                             }
                             val topX = camW * 4
-                            if (topW > 0 && topX + topW <= bmp.width) {
+                            if (topW > 0 && topW <= bmp.width - topX) {
                                 val topSlice = Bitmap.createBitmap(bmp, topX, 0, topW, segH)
                                 rawBitmaps["top"] = topSlice
                                 views["top"] = topSlice.asImageBitmap()
@@ -210,12 +236,13 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
 
                     SvmParseOutcome.Ready(
                         SvmSnapshot(
+                            original = bytes,
                             composite = bmp.asImageBitmap(),
                             views = views,
                             dewarpedViews = dewarpedViews,
                             rawBitmaps = rawBitmaps,
                             dewarpedBitmaps = dewarpedBitmaps,
-                            capturedAtRaw = obj.optString("capturedAt", ""),
+                            capturedAtRaw = stamp,
                             imageSizes = sizes,
                             validAngleOfView = fovs,
                             byteLen = bytes.size,
@@ -232,7 +259,7 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
                     val code = obj.optString("code", "ERR")
                     val sub = obj.optString("subCode", "")
                     val msg = obj.optString("message", "Rejected")
-                    val plain = obj.optString("plain", "Genesis rejected this Surround View request.")
+                    val plain = obj.optString("plain", "The service rejected this Surround View request.")
                     val header = buildString {
                         append("SVM · HTTP $http · Code $code")
                         if (sub.isNotBlank()) append(" ($sub)")
@@ -242,10 +269,20 @@ internal suspend fun parseSvmDetailsJson(rawJson: String, sourceLabel: String): 
                 "HALTED", "EXPIRED" -> SvmParseOutcome.Halted(obj.optString("message", "Session stopped."))
                 else -> SvmParseOutcome.Unavailable(obj.optString("message", "Surround View unavailable."))
             }
+        } catch (_: OutOfMemoryError) {
+            SvmParseOutcome.Unavailable("Not enough memory to open this capture at full resolution.")
         } catch (_: Exception) {
             SvmParseOutcome.Unavailable("Could not parse Surround View response.")
         }
     }
+
+internal fun originalImageFormat(bytes: ByteArray): Pair<String, String>? = when {
+    bytes.size >= 3 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
+        bytes[2] == 0xff.toByte() -> "jpg" to "image/jpeg"
+    bytes.size >= 8 && bytes[0] == 0x89.toByte() && String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> "png" to "image/png"
+    bytes.size >= 12 && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "webp" to "image/webp"
+    else -> null
+}
 
 private suspend fun saveSvmBitmapToPhotos(
     context: Context,
@@ -254,7 +291,8 @@ private suspend fun saveSvmBitmapToPhotos(
     dewarp: Boolean
 ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
-        val bitmapToSave: Bitmap = when (angle) {
+        val bitmapToSave: Bitmap? = when (angle) {
+            "full" -> null
             "grid" -> {
                 val map = if (dewarp && snap.dewarpedBitmaps.isNotEmpty()) snap.dewarpedBitmaps else snap.rawBitmaps
                 val f = map["front"]
@@ -273,26 +311,24 @@ private suspend fun saveSvmBitmapToPhotos(
                     c.drawBitmap(l, 0f, (cellH + gap).toFloat(), null)
                     c.drawBitmap(ri, (cellW + gap).toFloat(), (cellH + gap).toFloat(), null)
                     grid
-                } else {
-                    snap.rawBitmaps.values.firstOrNull() ?: return@runCatching false
-                }
+                } else return@runCatching false
             }
-            "top" -> snap.rawBitmaps["top"] ?: snap.rawBitmaps.values.firstOrNull() ?: return@runCatching false
+            "top" -> snap.rawBitmaps["top"] ?: return@runCatching false
             else -> (if (dewarp) snap.dewarpedBitmaps[angle] else snap.rawBitmaps[angle])
-                ?: snap.rawBitmaps[angle]
-                ?: snap.rawBitmaps.values.firstOrNull()
                 ?: return@runCatching false
         }
 
         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
             .withZone(ZoneId.systemDefault())
             .format(Instant.now())
-        val modeSuffix = if (angle == "top") "" else if (dewarp) "_straight" else "_wide"
-        val fileName = "OpenGenesis_360_${angle}${modeSuffix}_$stamp.jpg"
+        val modeSuffix = if (angle == "top" || angle == "full") "" else if (dewarp) "_straight" else "_wide"
+        val format = if (bitmapToSave == null) originalImageFormat(snap.original) ?: return@runCatching false
+            else "png" to "image/png"
+        val fileName = "OpenGenesis_360_${angle}${modeSuffix}_$stamp.${format.first}"
 
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.MIME_TYPE, format.second)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/OpenGenesis")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -302,21 +338,37 @@ private suspend fun saveSvmBitmapToPhotos(
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
         try {
             resolver.openOutputStream(uri)?.use { out ->
-                if (!bitmapToSave.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
-                    throw IllegalStateException("JPEG compress failed")
+                if (bitmapToSave == null) out.write(snap.original)
+                else if (!bitmapToSave.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    throw IllegalStateException("PNG export failed")
                 }
             } ?: throw IllegalStateException("Output stream unavailable")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                check(resolver.update(uri, values, null, null) == 1)
             }
             true
-        } catch (err: Exception) {
+        } catch (err: Throwable) {
             resolver.delete(uri, null, null)
             throw err
         }
     }.getOrDefault(false)
+}
+
+internal fun cameraTimestamp(raw: String): Instant? = runCatching {
+    if (raw.length == 14 && raw.all(Char::isDigit)) {
+        java.time.LocalDateTime.parse(raw, DateTimeFormatter.ofPattern("uuuuMMddHHmmss")
+            .withResolverStyle(java.time.format.ResolverStyle.STRICT)).toInstant(java.time.ZoneOffset.UTC)
+    } else Instant.parse(raw)
+}.getOrNull()
+
+internal fun isNewCapture(previous: String?, candidate: String, requestedAt: Instant): Boolean {
+    val capturedAt = cameraTimestamp(candidate) ?: return false
+    // null denotes a successfully read empty camera roll. A malformed baseline proves nothing.
+    val requestSecond = requestedAt.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+    if (previous == null) return capturedAt >= requestSecond
+    return capturedAt > (cameraTimestamp(previous) ?: return false) && capturedAt >= requestSecond.minusSeconds(5)
 }
 
 private fun formatSvmTimestampCompact(raw: String): String {
@@ -346,7 +398,8 @@ private val SVM_ANGLE_ITEMS = listOf(
     "rear" to "Rear",
     "left" to "Left",
     "right" to "Right",
-    "grid" to "Grid"
+    "grid" to "Grid",
+    "full" to "Full"
 )
 
 @Composable
@@ -369,18 +422,19 @@ internal fun SurroundViewScreen(
     val canTrigger = !isRunning
     val snap = svm.snapshot
 
-    var angle by remember { mutableStateOf("top") }
+    var angle by remember(snap) { mutableStateOf(when {
+        snap?.views?.containsKey("top") == true -> "top"
+        snap?.views?.containsKey("front") == true -> "front"
+        else -> "full"
+    }) }
     var dewarp by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
-    var saveToast by remember { mutableStateOf<String?>(null) }
+    var saveToast by remember(snap) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(snap) {
         if (snap != null) {
-            if (angle == "top" && !snap.views.containsKey("top")) {
-                angle = if (snap.views.containsKey("front")) "front" else "grid"
-            }
             zoomed = false
         }
     }
@@ -604,9 +658,10 @@ internal fun SurroundViewScreen(
             }
         } else {
             // CAPTURED VIEWER STAGE
-            val showDewarp = angle != "top"
+            val showDewarp = angle != "top" && angle != "full"
             val canZoom = angle != "grid"
             val activeLabel = when (angle) {
+                "full" -> "Original capture"
                 "top" -> "360° Top-Down"
                 "grid" -> "4-Cam · ${if (dewarp) "Straight" else "Wide"}"
                 else -> "${angle.replaceFirstChar { it.uppercase() }} · ${if (dewarp) "Straight" else "Wide"}"
@@ -664,6 +719,7 @@ internal fun SurroundViewScreen(
                     }
                 } else {
                     val bmp = when {
+                        angle == "full" -> snap.composite
                         angle == "top" -> snap.views["top"] ?: snap.composite
                         dewarp -> snap.dewarpedViews[angle] ?: snap.views[angle] ?: snap.composite
                         else -> snap.views[angle] ?: snap.composite
@@ -711,7 +767,7 @@ internal fun SurroundViewScreen(
                             scope.launch {
                                 val ok = saveSvmBitmapToPhotos(context, snap, targetAngle, targetDewarp)
                                 saving = false
-                                val modeTag = if (targetAngle == "top") "" else if (targetDewarp) " (Straight)" else " (Wide)"
+                                val modeTag = if (targetAngle == "top" || targetAngle == "full") "" else if (targetDewarp) " (Straight)" else " (Wide)"
                                 val label = targetAngle.replaceFirstChar { it.uppercase() }
                                 saveToast = if (ok) "Saved $label$modeTag to Photos" else "Could not save photo"
                                 delay(2400)
@@ -723,11 +779,12 @@ internal fun SurroundViewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        if (saveToast != null) CheckGlyph(color = accent, size = 12.dp)
+                        val saved = saveToast?.startsWith("Saved ") == true
+                        if (saved) CheckGlyph(color = accent, size = 12.dp)
                         else DownloadGlyph(color = Platinum, size = 12.dp)
                         Text(
-                            if (saving) "Saving…" else if (saveToast != null) "Saved" else "Save",
-                            color = if (saveToast != null) accent else Platinum,
+                            if (saving) "Saving…" else if (saved) "Saved" else "Save",
+                            color = if (saved) accent else Platinum,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -811,7 +868,7 @@ internal fun SurroundViewScreen(
 
             // One-Thumb Unified Accent Camera Selector (360° | Front | Rear | Left | Right | Grid)
             val availableTabs = SVM_ANGLE_ITEMS.filter { (key, _) ->
-                key == "grid" || snap.views.containsKey(key)
+                key == "full" || (key == "grid" && "front" in snap.views) || snap.views.containsKey(key)
             }.ifEmpty { listOf("top" to "360°") }
             LuxSegmentedControl(
                 items = availableTabs,
@@ -957,7 +1014,7 @@ private fun ZoomableSvmStage(
     var gestureScale by remember(bitmap) { mutableFloatStateOf(1f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
     LaunchedEffect(zoomed) {
-        gestureScale = if (zoomed) 1.75f else 1f
+        gestureScale = if (zoomed) 2f else 1f
         if (!zoomed) offset = Offset.Zero
     }
     Box(
@@ -965,11 +1022,15 @@ private fun ZoomableSvmStage(
             .background(Color(0xFF090B0E))
             .pointerInput(bitmap) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (gestureScale * zoom).coerceIn(1f, 3.5f)
+                    val fit = min(size.width.toFloat() / bitmap.width, size.height.toFloat() / bitmap.height)
+                    if (fit <= 0f) return@detectTransformGestures
+                    val nextScale = (gestureScale * zoom).coerceIn(1f, maxOf(4f, 2f / fit))
+                    val maxX = ((bitmap.width * fit * nextScale - size.width) / 2f).coerceAtLeast(0f)
+                    val maxY = ((bitmap.height * fit * nextScale - size.height) / 2f).coerceAtLeast(0f)
                     gestureScale = nextScale
                     offset = if (nextScale <= 1.02f) Offset.Zero else Offset(
-                        (offset.x + pan.x).coerceIn(-480f, 480f),
-                        (offset.y + pan.y).coerceIn(-360f, 360f)
+                        (offset.x + pan.x).coerceIn(-maxX, maxX),
+                        (offset.y + pan.y).coerceIn(-maxY, maxY)
                     )
                 }
             }
@@ -979,6 +1040,7 @@ private fun ZoomableSvmStage(
         Image(
             bitmap = bitmap,
             contentDescription = "Surround View camera image",
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()

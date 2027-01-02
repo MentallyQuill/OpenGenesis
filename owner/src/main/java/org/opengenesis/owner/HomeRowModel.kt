@@ -38,10 +38,10 @@ internal fun homeCatalog(controls: Controls) = HOME_CONTROL_SPEC_MAP.filterValue
         "climate" -> controls.permits(Remote.START)
         "charge" -> controls.permits(Remote.CHARGE_START)
         "boost" -> controls.permits(Remote.CHARGE_START) && controls.limits
-        "locate", "navigate" -> controls.supported && controls.service == Service.GENESIS && controls.location
-        "capture" -> controls.supported && controls.service == Service.GENESIS && controls.camera
-        "efficiency" -> controls.rangeDestination() != SubScreen.EFFICIENCY
-        else -> spec.command?.let(controls::permits) ?: true
+        "locate", "navigate" -> controls.supported && controls.location
+        "capture" -> controls.supported && controls.camera
+        "efficiency", "activity", "telemetry" -> true
+        else -> spec.command?.let(controls::permits) ?: false
     }
 }
 

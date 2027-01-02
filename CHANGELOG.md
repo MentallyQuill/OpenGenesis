@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.1-alpha.2](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.1-alpha.2) — Android prerelease · Build 24
+
+### Home Rows and vehicle location
+
+- Pin **Locate** and **Navigate** for eligible US Hyundai Bluelink and Kia Connect vehicles. Pin **Efficiency** on any powertrain.
+- Check the age of the last known position in Vehicle Health or tap **Refresh GPS**. Navigate asks before using a position that is at least 15 minutes old or has no reliable timestamp.
+- Keep newer GPS fixes when an older report arrives. The compass accounts for screen rotation and hides the arrow when the heading or phone position is unreliable.
+
+### Remote controls and Surround View
+
+- Add **Flash Lights** and **Horn & Lights** for eligible Hyundai vehicles. Kia US horn and lights remain disabled pending verification.
+- Add Hyundai and Kia **Capture 360°** where the service reports camera support. Select **Full** to save the original image unchanged. Individual angles and grids save as lossless PNG. The previous 6 MB limit has been removed.
+- Prevent overlapping charge-limit changes and hide controls for the session when the service explicitly reports that a feature is unsupported or unavailable under the subscription.
+
 ## [0.9.1-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.1-alpha.1) — Android prerelease · Build 23
 
 - Tap **Edit** above the Home Row to add buttons, drag them between rows, or undo changes before tapping **Done**. Each vehicle keeps its own layout. Rows wrap to fit the screen.

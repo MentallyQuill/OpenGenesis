@@ -1,5 +1,6 @@
 """On-device US owner adapter. Called serially on the Android worker."""
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
 import re
@@ -20,7 +21,6 @@ PROGRESS = HOST + "/ac/v2/rmt/getRunningStatus"
 LOCATE = HOST + "/ac/v2/rcs/rfc/findMyCar"
 SVM_DETAILS_URL = HOST + "/ac/v2/svm/getSVMDetails"
 SVM_CAPTURE_URL = HOST + "/ac/v2/svm/findMyCarSVM"
-MAX_SVM_B64_CHARS = 8_000_000
 
 EV_START = HOST + "/ac/v2/evc/fatc/start"
 EV_STOP = HOST + "/ac/v2/evc/fatc/stop"
@@ -156,6 +156,10 @@ def capabilities(details):
 
     return {
         "supported": supported,
+        "location": supported,
+        "camera": supported,
+        "lights": supported and not _explicit_no(details.get("lightsOnly")),
+        "horn_lights": supported and not _explicit_no(details.get("hornAndLights")),
         "ev": ev,
         "climate": climate,
         "charging": charging,
@@ -192,6 +196,34 @@ def _parse_odometer(value):
     if not (0.0 < num <= 2_000_000.0):
         return None
     return round(num, 1)
+
+
+def _location_fix(obj):
+    coord = _extract_coord(obj)
+    if not coord:
+        return None
+    fix = {"coord": coord}
+    accuracy = obj.get("accuracy")
+    if isinstance(accuracy, dict):
+        # Dimensionless satellite geometry, never an accuracy radius in metres.
+        for field in ("hdop", "pdop"):
+            value = accuracy.get(field)
+            if type(value) in (float, int) and 0 < value < 1000:
+                fix[field] = value
+    sync = obj.get("syncDate")
+    utc = sync.get("utc") if isinstance(sync, dict) else None
+    stamp = utc or obj.get("time")
+    if isinstance(stamp, str):
+        try:
+            dt = (datetime.strptime(stamp, "%Y%m%d%H%M%S") if re.fullmatch(r"[0-9]{14}", stamp)
+                  else datetime.fromisoformat(stamp.replace("Z", "+00:00")))
+            if dt.tzinfo is None and utc:
+                dt = dt.replace(tzinfo=timezone.utc)
+            if dt.tzinfo:
+                fix["observed"] = dt.astimezone(timezone.utc).isoformat()
+        except (ValueError, OverflowError):
+            pass
+    return fix
 
 
 def _extract_coord(obj):
@@ -383,6 +415,7 @@ class Garage:
         self.stage = "new"
         self.bound = None
         self.options = {}
+        self.denied_features = set()
         self.used = set()
         self.ambiguous = set()
         self.tracking = {}
@@ -397,6 +430,7 @@ class Garage:
     def close(self):
         self.cancelled.set()
         self.options.clear()
+        self.denied_features.clear()
         self.used.clear()
         self.ambiguous.clear()
         self.tracking.clear()
@@ -510,7 +544,8 @@ class Garage:
                 url=STATUS, headers=headers)
             payload = await response.json()
             state = payload["vehicleStatus"]
-            for part in (payload, state):
+            location = state.get("vehicleLocation")
+            for part in (payload, state, location if isinstance(location, dict) else {}):
                 for key, expected in (("vin", vin), ("VIN", vin), ("regid", registration)):
                     if key in part and part[key] != expected:
                         raise Stop("Vehicle identity mismatch.")
@@ -632,9 +667,9 @@ class Garage:
             kept["seatHeaterVentInfo"] = {key: seats.get(key) for key in SEATS}
 
         # Passive numeric coordinates only (never street addresses or private metadata).
-        coord = _extract_coord(state.get("vehicleLocation"))
-        if coord is not None:
-            kept["vehicleLocation"] = {"coord": coord}
+        fix = _location_fix(state.get("vehicleLocation"))
+        if fix is not None and self.options[registration].get("location"):
+            kept["vehicleLocation"] = fix
 
         ev = state.get("evStatus")
         if isinstance(ev, dict):
@@ -689,6 +724,21 @@ class Garage:
 
         return json.dumps({"vehicleStatus": kept})
 
+    def _remember_denial(self, error, feature):
+        # Never infer equipment from timeouts, rate limits, or a generic refusal.
+        if not feature or not self.bound:
+            return
+        codes = {error.code.upper(), error.sub_code.upper()}
+        if not (codes & {"FEATURE_NOT_SUPPORTED", "FEATURE_NOT_SUBSCRIBED", "NOT_ENTITLED"} or
+                error.message.strip().lower().rstrip(".") in {
+                    "your vehicle does not support this feature", "feature status is off",
+                    "your vehicle is not subscribed to this service"}):
+            return
+        self.denied_features.add(feature)
+        if feature == "charging":
+            self.denied_features.add("limits")
+        self.options[self.bound[0]].update(dict.fromkeys(self.denied_features, False))
+
     def controls(self):
         if not self.bound or self.stage != "ready":
             return "{}"
@@ -717,6 +767,10 @@ class Garage:
             return "BLOCKED"
         route = self._route_for(action, caps["ev"])
         if route is None:
+            return "BLOCKED"
+        if action in ("LOCK", "UNLOCK") and not caps.get("locks", True):
+            return "BLOCKED"
+        if action in ("LIGHTS", "HORN_LIGHTS") and not caps.get(action.lower()):
             return "BLOCKED"
         if action == "UNLOCK" and authenticated is not True:
             return "BLOCKED"
@@ -786,6 +840,9 @@ class Garage:
                 self.used.discard(action)
             return "SUBMITTED"
         except CommandRejected as err:
+            self._remember_denial(err, {"LOCK": "locks", "UNLOCK": "locks", "START": "climate",
+                "STOP": "climate", "CHARGE_START": "charging", "CHARGE_STOP": "charging",
+                "LIGHTS": "lights", "HORN_LIGHTS": "horn_lights"}.get(action))
             self.used.discard(action)
             return "REJECTED:" + json.dumps({
                 "http": err.http_status,
@@ -811,7 +868,7 @@ class Garage:
             self.close()
             return "EXPIRED"
         caps = self.options[self.bound[0]]
-        if not caps.get("charging") or not caps.get("limits", True):
+        if self.tracking or not caps.get("charging") or not caps.get("limits", True):
             return "BLOCKED"
         if (type(ac_limit) is not int or type(dc_limit) is not int
                 or ac_limit not in VALID_CHARGE_LIMITS or dc_limit not in VALID_CHARGE_LIMITS):
@@ -827,6 +884,7 @@ class Garage:
             asyncio.run(self._send("CHARGE_LIMIT", CHARGE_LIMIT_URL, body))
             return "SUBMITTED"
         except CommandRejected as err:
+            self._remember_denial(err, "limits")
             return "REJECTED:" + json.dumps({
                 "http": err.http_status,
                 "code": err.code,
@@ -843,21 +901,26 @@ class Garage:
             if not self.cancelled.is_set():
                 self.stage = "ready"
 
-    def locate(self):
+    def locate(self, authenticated=False):
         """Explicit user-triggered vehicle locate. Never called in background polling."""
         if (self.cancelled.is_set() or self.stage != "ready" or not self.bound
                 or time.monotonic() >= self.expires or not self.client._is_token_valid()):
             self.close()
             return json.dumps({"status": "EXPIRED"})
+        if authenticated is not True or not self.options[self.bound[0]].get("location"):
+            return json.dumps({"status": "BLOCKED", "message": "Location unavailable or not authorized."})
         if self.locate_blocked:
             return json.dumps({"status": "BLOCKED", "message": "Locate disabled after PIN/auth refusal."})
         self.stage = "sending"
         try:
-            coord = asyncio.run(self._locate())
-            if coord is None:
+            fix = asyncio.run(self._locate())
+            if fix is None:
                 return json.dumps({"status": "UNAVAILABLE", "message": "Vehicle did not report GPS coordinates."})
-            return json.dumps({"status": "OK", "lat": coord["lat"], "lon": coord["lon"]})
+            result = {"status": "OK", **fix["coord"]}
+            result.update({k: fix[k] for k in ("observed", "hdop", "pdop") if k in fix})
+            return json.dumps(result)
         except CommandRejected as err:
+            self._remember_denial(err, "location")
             return json.dumps({
                 "status": "REJECTED",
                 "http": err.http_status,
@@ -887,9 +950,14 @@ class Garage:
             response = await client._get_request_with_logging_and_errors_raised(
                 url=LOCATE, headers=client._get_vehicle_headers(car))
             payload = await response.json()
-            return (_extract_coord(payload)
-                    or _extract_coord(payload.get("vehicleLocation"))
-                    or _extract_coord(payload.get("vehicleStatus", {}).get("vehicleLocation")))
+            nested = (payload.get("vehicleStatus") or {}).get("vehicleLocation")
+            for part in (payload, payload.get("vehicleLocation"), payload.get("vehicleStatus"), nested):
+                if isinstance(part, dict) and any(part.get(k, v) != v for k, v in
+                        (("vin", car["vin"]), ("VIN", car["vin"]), ("regid", car["regid"]))):
+                    raise Stop("Vehicle identity mismatch.")
+            return (_location_fix(payload)
+                    or _location_fix(payload.get("vehicleLocation"))
+                    or _location_fix(nested))
 
     def svm_details(self, authenticated=False):
         """Read latest cached Surround View Monitor composite image (no vehicle wake)."""
@@ -897,12 +965,15 @@ class Garage:
                 or time.monotonic() >= self.expires or not self.client._is_token_valid()):
             self.close()
             return json.dumps({"status": "EXPIRED"})
-        if authenticated is not True:
-            return json.dumps({"status": "BLOCKED", "message": "Authentication required."})
+        if authenticated is not True or not self.options[self.bound[0]].get("camera"):
+            return json.dumps({"status": "BLOCKED", "message": "Camera unavailable or not authorized."})
         self.stage = "sending"
         try:
             return json.dumps(asyncio.run(self._svm_details()))
+        except MemoryError:
+            return '{"status":"UNAVAILABLE","message":"Not enough memory to load the full-resolution capture."}'
         except CommandRejected as err:
+            self._remember_denial(err, "camera")
             return json.dumps({
                 "status": "REJECTED",
                 "http": err.http_status,
@@ -938,11 +1009,13 @@ class Garage:
             detail = first.get("svmDetail") if isinstance(first, dict) else {}
             if not isinstance(detail, dict):
                 detail = {}
+            for part in (payload, first, detail):
+                if isinstance(part, dict) and any(part.get(k, v) != v for k, v in
+                        (("vin", car["vin"]), ("VIN", car["vin"]), ("regid", car["regid"]))):
+                    raise Stop("Camera vehicle identity mismatch.")
             img_b64 = detail.get("svmImage")
             if not isinstance(img_b64, str) or not img_b64:
-                return {"status": "EMPTY", "message": "No cached Surround View image returned by Genesis."}
-            if len(img_b64) > MAX_SVM_B64_CHARS:
-                return {"status": "UNAVAILABLE", "message": "Surround View image exceeded size safety limit."}
+                return {"status": "EMPTY", "message": "No cached Surround View image available."}
             gps = detail.get("gpsDetail") if isinstance(detail.get("gpsDetail"), dict) else {}
             raw_time = gps.get("time")
             sizes = []
@@ -976,13 +1049,14 @@ class Garage:
                 or time.monotonic() >= self.expires or not self.client._is_token_valid()):
             self.close()
             return json.dumps({"status": "EXPIRED"})
-        if authenticated is not True:
-            return json.dumps({"status": "BLOCKED", "message": "Authentication required."})
+        if authenticated is not True or not self.options[self.bound[0]].get("camera"):
+            return json.dumps({"status": "BLOCKED", "message": "Camera unavailable or not authorized."})
         self.stage = "sending"
         try:
             tid = asyncio.run(self._svm_capture())
             return json.dumps({"status": "SUBMITTED", "tid": tid or ""})
         except CommandRejected as err:
+            self._remember_denial(err, "camera")
             if err.sub_code == "HT_533":
                 return json.dumps({
                     "status": "PENDING_PREVIOUS",
@@ -1046,8 +1120,11 @@ class Garage:
         async with session() as http:
             client.api_session.session = http
             client.api_session.allow("POST", route)
+            headers = client._get_vehicle_headers(car)
+            if action in ("LIGHTS", "HORN_LIGHTS"):
+                headers["APPCLOUD-VIN"] = car["vin"]
             response = await client._post_request_with_logging_and_errors_raised(
-                url=route, json_body=body, headers=client._get_vehicle_headers(car))
+                url=route, json_body=body, headers=headers)
             tid = client._get_transaction_id(response)
             if tid and not self.cancelled.is_set():
                 self.tracking[action] = tid
