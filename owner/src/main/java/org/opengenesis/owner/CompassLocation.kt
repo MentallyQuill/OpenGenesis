@@ -316,3 +316,15 @@ internal fun rememberLiveLocationState(active: Boolean, permissionTick: Int): St
 
     return location
 }
+
+internal fun openVehicleDirections(context: Context, lat: Double, lon: Double, label: String): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lon"))
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (_: android.content.ActivityNotFoundException) {
+        openRawLocationInMaps(context, lat, lon, label)
+    } catch (_: SecurityException) {
+        false
+    }
+}

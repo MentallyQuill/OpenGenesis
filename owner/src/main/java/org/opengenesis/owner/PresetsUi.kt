@@ -1,6 +1,5 @@
 package org.opengenesis.owner
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,14 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,30 +67,7 @@ internal fun HomePresetsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "PRESETS",
-                color = Titanium,
-                fontSize = 11.sp,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Row(
-                modifier = Modifier
-                    .clip(TrackRadius)
-                    .clickable(onClick = onOpenPresets)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text("All", color = Titanium, fontSize = 12.sp)
-                ChevronGlyph(color = Titanium, size = 12.dp)
-            }
-        }
+        HomeSectionHeader("Presets", "All", onOpenPresets)
 
         if (homePresets.isEmpty()) {
             Box(
@@ -288,48 +262,38 @@ internal fun PresetsScreen(
 
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val slotBounds = remember { mutableStateMapOf<Int, Rect>() }
-    var libraryBounds by remember { mutableStateOf<Rect?>(null) }
     var activeDrag by remember { mutableStateOf<ActivePresetDrag?>(null) }
     var hoveredSlot by remember { mutableStateOf<Int?>(null) }
-    var hoveredUnpin by remember { mutableStateOf(false) }
-
+    val haptic = LocalHapticFeedback.current
     val currentSlots by rememberUpdatedState(homePresetSlots)
     val saveSlotsCb by rememberUpdatedState(onSaveHomePresetSlots)
 
-    fun updateHover(rootPos: Offset, fromSlot: Int?) {
-        val hitSlot = slotBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key
-        val hitUnpin = hitSlot == null && fromSlot != null && (libraryBounds?.contains(rootPos) == true)
-        if (hitSlot != hoveredSlot && hitSlot != null) {
-        }
-        hoveredSlot = hitSlot
-        hoveredUnpin = hitUnpin
+    fun updateHover(rootPos: Offset) {
+        val hit = slotBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key
+        if (hit != hoveredSlot && hit != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        hoveredSlot = hit
     }
 
-    fun finishDrop() {
-        val drag = activeDrag
+    fun startDrag(preset: ClimatePreset, slot: Int?, rootPt: Offset) {
+        activeDrag = ActivePresetDrag(preset, slot, rootPt)
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        updateHover(rootPt)
+    }
+
+    fun finishDrag(target: Int?) {
+        val drag = activeDrag ?: return
         activeDrag = null
-        val targetSlot = hoveredSlot
-        val unpin = hoveredUnpin
         hoveredSlot = null
-        hoveredUnpin = false
-        if (drag == null) return
-
-        val next = MutableList(4) { idx -> currentSlots.getOrNull(idx) }
-        if (targetSlot != null && targetSlot in 0..3) {
-            val existingAtTarget = next[targetSlot]
-            val prevIdx = drag.fromSlot ?: next.indexOf(drag.preset.id).takeIf { it >= 0 }
-            next[targetSlot] = drag.preset.id
-            if (prevIdx != null && prevIdx != targetSlot && prevIdx in 0..3) {
-                next[prevIdx] = existingAtTarget
-            }
-            saveSlotsCb(next)
-        } else if (drag.fromSlot != null && (unpin || slotBounds.values.none { it.contains(drag.pointerRoot) })) {
-            if (drag.fromSlot in 0..3) {
-                next[drag.fromSlot] = null
-                saveSlotsCb(next)
-            }
-        }
+        if (target == null) return
+        val next = MutableList(4) { currentSlots.getOrNull(it) }
+        val previous = drag.fromSlot ?: next.indexOf(drag.preset.id)
+        if (previous == target) return
+        if (previous in next.indices) next[previous] = next[target]
+        next[target] = drag.preset.id
+        saveSlotsCb(next)
     }
+
+    fun finishDrop() = finishDrag(hoveredSlot)
 
     val filledCount = homePresetSlots.count { it != null && it in presetsById }
     val hasRow2 = homePresetSlots.drop(2).any { it != null && it in presetsById }
@@ -359,12 +323,9 @@ internal fun PresetsScreen(
                 }
             )
 
-            // Accented Home Screen Pinning Box (4 slots · Row 2 appears automatically when Slot 3 or 4 is filled)
+            // The dashboard only shows a second row once a lower slot is filled.
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .luxCardSurface(appearance, accentBorder = true, radiusDp = 13.dp)
-                    .padding(12.dp),
+                modifier = Modifier.pinWorkspace(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -388,11 +349,11 @@ internal fun PresetsScreen(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PinGap)) {
                     listOf(0 to 1, 2 to 3).forEach { (leftIdx, rightIdx) ->
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(PinGap)
                         ) {
                             listOf(leftIdx, rightIdx).forEach { slotIdx ->
                                 val pid = homePresetSlots.getOrNull(slotIdx)
@@ -405,6 +366,7 @@ internal fun PresetsScreen(
                                     preset = p,
                                     isHovered = isHovered,
                                     isBeingDragged = isBeingDragged,
+                                    showRemove = activeDrag == null,
                                     onMeasured = { rect -> slotBounds[slotIdx] = rect },
                                     onUnpin = {
                                         val next = MutableList(4) { i -> currentSlots.getOrNull(i) }
@@ -412,21 +374,18 @@ internal fun PresetsScreen(
                                         saveSlotsCb(next)
                                     },
                                     onStartDrag = { preset, rootPt ->
-                                        activeDrag = ActivePresetDrag(preset, slotIdx, rootPt)
-                                        updateHover(rootPt, slotIdx)
+                                        startDrag(preset, slotIdx, rootPt)
                                     },
                                     onMoveDrag = { delta ->
                                         activeDrag?.let { cur ->
                                             val nextPt = cur.pointerRoot + delta
                                             activeDrag = cur.copy(pointerRoot = nextPt)
-                                            updateHover(nextPt, slotIdx)
+                                            updateHover(nextPt)
                                         }
                                     },
                                     onEndDrag = ::finishDrop,
                                     onCancelDrag = {
-                                        activeDrag = null
-                                        hoveredSlot = null
-                                        hoveredUnpin = false
+                                        finishDrag(null)
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -436,26 +395,15 @@ internal fun PresetsScreen(
                 }
 
                 Text(
-                    "Drag presets into slots 1–4 · Drag out or tap − to clear a slot",
+                    "Drag into a slot. Tap − to unpin.",
                     color = Titanium,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
 
-            // All Presets Library (also acts as drop-to-unpin zone when dragging a slot out)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .then(
-                        if (hoveredUnpin) Modifier
-                            .background(accent.copy(alpha = 0.06f))
-                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(6.dp)
-                        else Modifier
-                    )
-                    .onGloballyPositioned { libraryBounds = it.boundsInRoot() },
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -464,8 +412,8 @@ internal fun PresetsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        if (hoveredUnpin) "DROP HERE TO CLEAR SLOT" else "ALL PRESETS",
-                        color = if (hoveredUnpin) accent else Titanium,
+                        "ALL PRESETS",
+                        color = Titanium,
                         fontSize = 11.sp,
                         letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.Medium
@@ -508,22 +456,19 @@ internal fun PresetsScreen(
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { localOffset ->
                                             val rootPt = cardOrigin + localOffset
-                                            activeDrag = ActivePresetDrag(preset, null, rootPt)
-                                            updateHover(rootPt, null)
+                                            startDrag(preset, null, rootPt)
                                         },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
                                             activeDrag?.let { cur ->
                                                 val nextPt = cur.pointerRoot + dragAmount
                                                 activeDrag = cur.copy(pointerRoot = nextPt)
-                                                updateHover(nextPt, null)
+                                                updateHover(nextPt)
                                             }
                                         },
                                         onDragEnd = ::finishDrop,
                                         onDragCancel = {
-                                            activeDrag = null
-                                            hoveredSlot = null
-                                            hoveredUnpin = false
+                                            finishDrag(null)
                                         }
                                     )
                                 },
@@ -541,22 +486,19 @@ internal fun PresetsScreen(
                                             detectDragGestures(
                                                 onDragStart = { localOffset ->
                                                     val rootPt = gripOrigin + localOffset
-                                                    activeDrag = ActivePresetDrag(preset, null, rootPt)
-                                                    updateHover(rootPt, null)
+                                                    startDrag(preset, null, rootPt)
                                                 },
                                                 onDrag = { change, dragAmount ->
                                                     change.consume()
                                                     activeDrag?.let { cur ->
                                                         val nextPt = cur.pointerRoot + dragAmount
                                                         activeDrag = cur.copy(pointerRoot = nextPt)
-                                                        updateHover(nextPt, null)
+                                                        updateHover(nextPt)
                                                     }
                                                 },
                                                 onDragEnd = ::finishDrop,
                                                 onDragCancel = {
-                                                    activeDrag = null
-                                                    hoveredSlot = null
-                                                    hoveredUnpin = false
+                                                    finishDrag(null)
                                                 }
                                             )
                                         },
@@ -594,16 +536,9 @@ internal fun PresetsScreen(
 
         // Lightweight floating ghost chip following pointer during drag
         activeDrag?.let { drag ->
-            val rel = drag.pointerRoot - rootOrigin
             Row(
                 modifier = Modifier
-                    .graphicsLayer {
-                        translationX = (rel.x - 160f).coerceAtLeast(8f)
-                        translationY = (rel.y - 68f).coerceAtLeast(8f)
-                        scaleX = 1.03f
-                        scaleY = 1.03f
-                        shadowElevation = 14f
-                    }
+                    .pinLift(drag.pointerRoot, rootOrigin)
                     .luxCardSurface(appearance, accentBorder = true, radiusDp = 10.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -737,6 +672,7 @@ private fun HomePresetSlotCard(
     preset: ClimatePreset?,
     isHovered: Boolean,
     isBeingDragged: Boolean,
+    showRemove: Boolean,
     onMeasured: (Rect) -> Unit,
     onUnpin: () -> Unit,
     onStartDrag: (ClimatePreset, Offset) -> Unit,
@@ -749,11 +685,10 @@ private fun HomePresetSlotCard(
     val accent = appearance.accent
     val units = LocalUnits.current
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val shape = RoundedCornerShape(10.dp)
 
     Box(
         modifier = modifier
-            .heightIn(min = 66.dp)
+            .heightIn(min = PinStride - PinGap)
             .alpha(if (isBeingDragged) 0.35f else 1f)
             .onGloballyPositioned { coords ->
                 val rect = coords.boundsInRoot()
@@ -765,25 +700,10 @@ private fun HomePresetSlotCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 66.dp)
-                    .clip(shape)
-                    .background(if (isHovered) accent.copy(alpha = 0.12f) else Color(0x6608090B)),
+                    .heightIn(min = PinStride - PinGap)
+                    .pinTarget(isHovered, empty = true),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(Modifier.matchParentSize()) {
-                    val sw = if (isHovered) 1.5.dp.toPx() else 1.dp.toPx()
-                    val half = sw / 2f
-                    drawRoundRect(
-                        color = if (isHovered) accent else Color.White.copy(alpha = 0.12f),
-                        topLeft = Offset(half, half),
-                        size = Size(size.width - sw, size.height - sw),
-                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                        style = Stroke(
-                            width = sw,
-                            pathEffect = if (isHovered) null else PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                        )
-                    )
-                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -810,14 +730,8 @@ private fun HomePresetSlotCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 66.dp)
-                    .clip(shape)
-                    .background(if (isHovered) accent.copy(alpha = 0.12f) else Color(0xB8111317))
-                    .border(
-                        width = if (isHovered) 1.5.dp else 1.dp,
-                        color = if (isHovered) accent else accent.copy(alpha = 0.24f),
-                        shape = shape
-                    )
+                    .heightIn(min = PinStride - PinGap)
+                    .pinTarget(isHovered)
                     .pointerInput(preset.id, slotIdx) {
                         detectDragGestures(
                             onDragStart = { localOffset ->
@@ -860,16 +774,7 @@ private fun HomePresetSlotCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .clickable(onClick = onUnpin),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MinusGlyph(color = Titanium, size = 11.dp)
-                    }
+                    PinMinus(preset.name, showRemove, remove = onUnpin)
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(

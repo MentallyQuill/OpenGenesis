@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1-alpha.1](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.1-alpha.1) — Android prerelease · Build 23
+
+- Tap **Edit** above the Home Row to add buttons, drag them between rows, or undo changes before tapping **Done**. Each vehicle keeps its own layout. Rows wrap to fit the screen.
+- Pin dedicated Climate Start and Climate Stop buttons, charging controls, or shortcuts such as Locate, Navigate and Capture 360°. Choices depend on the vehicle profile and connected service.
+- The editor shows which saved buttons are unavailable on the current vehicle. Existing presets and schedules stay in their own sections.
+- Hold a pinned button to reorder it. The shorter hold time makes it easier to move buttons between rows. In both Home Row and Presets, dropping outside the editor cancels the move. Tap the minus button to remove a pin.
+
 ## [0.9.0](https://github.com/MentallyQuill/OpenGenesis/releases/tag/v0.9.0) — Stable Android release · Build 22
 
 [User manual](docs/guide.md) · [Quick start PDF](docs/user-manual/OpenGenesis-Quick-Start-0.9.0.pdf) · [Installation](docs/install.md)

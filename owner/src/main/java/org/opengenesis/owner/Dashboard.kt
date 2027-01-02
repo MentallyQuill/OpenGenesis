@@ -131,8 +131,8 @@ internal fun appVersionName(context: android.content.Context): String = runCatch
         @Suppress("DEPRECATION")
         pm.getPackageInfo(context.packageName, 0)
     }
-    info.versionName?.takeIf { it.isNotBlank() } ?: "0.9.0-rc.1"
-}.getOrDefault("0.9.0-rc.1")
+    info.versionName?.takeIf { it.isNotBlank() } ?: "0.9.1-alpha.1"
+}.getOrDefault("0.9.1-alpha.1")
 
 internal fun appVersionLabel(context: android.content.Context): String = "v${appVersionName(context)}"
 
@@ -377,7 +377,7 @@ internal fun VehicleApp(
     onExtendClimate: (Dashboard) -> Unit,
     onSetChargeLimits: (Dashboard, Int, Int) -> Unit,
     onToggleTripBoost: (Dashboard) -> Unit,
-    onLocateAndOpenMaps: (Dashboard) -> Unit,
+    onLocateAndOpenMaps: (Dashboard, Boolean) -> Unit,
     onSvmReadCached: (Dashboard) -> Unit,
     onSvmTriggerCapture: (Dashboard) -> Unit,
     onCancelWork: () -> Unit,
@@ -431,6 +431,33 @@ internal fun VehicleApp(
         editingScheduleId = null
         onNavigate(SubScreen.EDIT_SCHEDULE)
     }
+    var shortcut by remember(d.car.id) { mutableStateOf<SubScreen?>(null) }
+    var pendingShortcut by remember(d.car.id) { mutableStateOf<String?>(null) }
+    fun backFromShortcut(parent: SubScreen) {
+        onNavigate(if (shortcut == subScreen) SubScreen.HOME else parent)
+        shortcut = null
+    }
+    androidx.activity.compose.BackHandler(enabled = shortcut == subScreen) {
+        shortcut = null
+        onNavigate(SubScreen.HOME)
+    }
+    LaunchedEffect(subScreen, pendingShortcut) {
+        if (subScreen == SubScreen.HOME) {
+            if (pendingShortcut == null) shortcut = null
+            return@LaunchedEffect
+        }
+        val action = pendingShortcut
+        pendingShortcut = null
+        if (subScreen != shortcut) {
+            shortcut = null
+            return@LaunchedEffect
+        }
+        when (action) {
+            "capture" -> onSvmTriggerCapture(d)
+            "locate", "navigate" -> onLocateAndOpenMaps(d, action == "navigate")
+        }
+    }
+    var homeRowSaved by remember(d.car.id) { mutableStateOf(false) }
     var homeControlsOrigin by remember { mutableStateOf(SubScreen.SETTINGS) }
     androidx.activity.compose.BackHandler(enabled = subScreen == SubScreen.EDIT_PRESET) { onNavigate(presetOrigin) }
     androidx.activity.compose.BackHandler(enabled = subScreen == SubScreen.HOME_CONTROLS) { onNavigate(homeControlsOrigin) }
@@ -555,22 +582,34 @@ internal fun VehicleApp(
                     onSettings = { onNavigate(SubScreen.SETTINGS) },
                     onOpenCharging = { onNavigate(d.controls.rangeDestination()) },
                     onOpenHealth = { onNavigate(SubScreen.HEALTH) },
-                    onLock = { if (!occupied()) dialogAction = Remote.LOCK },
-                    onUnlock = { if (!occupied()) dialogAction = Remote.UNLOCK },
-                    onToggleClimate = {
-                        val active = d.history.climateIlluminated(d.report, now)
-                        if (!occupied()) dialogAction = if (active) Remote.STOP else Remote.START
-                    },
-                    onLights = { if (!occupied()) onConfirmCommand(d, Remote.LIGHTS) },
-                    onHorn = { if (!occupied()) dialogAction = Remote.HORN_LIGHTS },
-                    onToggleCharge = {
-                        if (d.report.pluggedIn != true) {
-                            onNavigate(SubScreen.CHARGING)
-                        } else {
-                            val active = d.history.chargingIlluminated(d.report, now)
-                            if (!occupied()) dialogAction = if (active) Remote.CHARGE_STOP else Remote.CHARGE_START
+                    onHomeAction = action@{ id ->
+                        if (id !in homeCatalog(d.controls)) return@action
+                        val destination = when (id) {
+                            "capture" -> SubScreen.SURROUND_VIEW
+                            "locate", "navigate" -> SubScreen.HEALTH
+                            "activity" -> SubScreen.ACTIVITY
+                            "telemetry" -> SubScreen.TELEMETRY
+                            "efficiency" -> SubScreen.EFFICIENCY
+                            else -> null
+                        }
+                        if (destination != null) {
+                            if (id in listOf("capture", "locate", "navigate") && occupied()) return@action
+                            shortcut = destination
+                            pendingShortcut = id
+                            onNavigate(destination)
+                        } else if (!occupied()) {
+                            when {
+                                id == "boost" -> onToggleTripBoost(d)
+                                id == "lights" -> onConfirmCommand(d, Remote.LIGHTS)
+                                id == "charge" && d.report.pluggedIn != true -> onNavigate(d.controls.rangeDestination())
+                                else -> dialogAction = homeCommand(id,
+                                    d.history.climateIlluminated(d.report, now),
+                                    d.history.chargingIlluminated(d.report, now))
+                            }
                         }
                     },
+                    homeRowSaved = homeRowSaved,
+                    onFlashShown = { homeRowSaved = false },
                     onCustomizeHomeControls = {
                         homeControlsOrigin = SubScreen.HOME
                         onNavigate(SubScreen.HOME_CONTROLS)
@@ -610,7 +649,7 @@ internal fun VehicleApp(
                     carName = d.car.name,
                     report = d.report,
                     svm = d.svm,
-                    onBack = { onNavigate(SubScreen.HEALTH) },
+                    onBack = { backFromShortcut(SubScreen.HEALTH) },
                     onReadCached = { if (!occupied()) onSvmReadCached(d) },
                     onTriggerCapture = { if (!occupied()) onSvmTriggerCapture(d) },
                     onCancel = onCancelWork,
@@ -658,18 +697,19 @@ internal fun VehicleApp(
                         onUpdatePrefs(prefs.copy(units = prefs.units.cycleEfficiencyUnit(d.controls.ev)))
                     },
                     onOpenUnits = { onNavigate(SubScreen.UNITS) },
-                    onBack = { onNavigate(d.controls.efficiencyParent()) }
+                    onBack = { backFromShortcut(d.controls.efficiencyParent()) }
                 )
 
                 SubScreen.HEALTH -> VehicleHealthScreen(
                     d = d,
                     now = now,
                     liveLocation = liveLocation,
+                    showLocation = shortcut == SubScreen.HEALTH,
                     onBack = { onNavigate(SubScreen.HOME) },
                     onSync = { if (!occupied()) onRefresh(d, true) },
                     onLights = { if (!occupied()) onConfirmCommand(d, Remote.LIGHTS) },
                     onHorn = { if (!occupied()) dialogAction = Remote.HORN_LIGHTS },
-                    onLocationClick = { if (!occupied()) onLocateAndOpenMaps(d) },
+                    onLocationClick = { if (!occupied()) onLocateAndOpenMaps(d, false) },
                     onOpenSurroundView = { onNavigate(SubScreen.SURROUND_VIEW) }
                 )
 
@@ -830,23 +870,25 @@ internal fun VehicleApp(
 
                 SubScreen.HOME_CONTROLS -> HomeControlsScreen(
                     d = d,
-                    now = now,
                     prefs = prefs,
-                    onUpdateControls = { next -> onUpdatePrefs(prefs.copy(homeControls = sanitizeHomeControls(next))) },
+                    onUpdateControls = { next ->
+                        homeRowSaved = homeControlsOrigin == SubScreen.HOME
+                        onUpdatePrefs(prefs.copy(homeControls = sanitizeHomeControls(next)))
+                    },
                     onBack = { onNavigate(homeControlsOrigin) }
                 )
 
                 SubScreen.ACTIVITY -> ActivityScreen(
                     d = d,
                     now = now,
-                    onBack = { onNavigate(SubScreen.SETTINGS) }
+                    onBack = { backFromShortcut(SubScreen.SETTINGS) }
                 )
 
                 SubScreen.TELEMETRY -> TelemetryScreen(
                     d = d,
                     odometerMiles = d.report.odometerMiles ?: d.car.odometerMiles,
                     efficiencyCapacity = efficiencyCapacity,
-                    onBack = { onNavigate(SubScreen.SETTINGS) },
+                    onBack = { backFromShortcut(SubScreen.SETTINGS) },
                     onCachedRefresh = { if (!occupied()) { onRefresh(d, false); onNavigate(SubScreen.HOME) } },
                     onLiveRefresh = { if (!occupied()) { onRefresh(d, true); onNavigate(SubScreen.HOME) } }
                 )
@@ -959,12 +1001,9 @@ private fun HomeScreen(
     onSettings: () -> Unit,
     onOpenCharging: () -> Unit,
     onOpenHealth: () -> Unit,
-    onLock: () -> Unit,
-    onUnlock: () -> Unit,
-    onToggleClimate: () -> Unit,
-    onLights: () -> Unit,
-    onHorn: () -> Unit,
-    onToggleCharge: () -> Unit,
+    onHomeAction: (String) -> Unit,
+    homeRowSaved: Boolean,
+    onFlashShown: () -> Unit,
     onCustomizeHomeControls: () -> Unit,
     onTempStep: (Int) -> Unit,
     onExtendClimate: () -> Unit,
@@ -1372,22 +1411,7 @@ private fun HomeScreen(
             }
         }
 
-        // Modular Primary Controls (1-5 auto-resizing · Long-press any tile to customize)
-        val pinnedHomeControls = remember(prefs.homeControls, d.controls) {
-            effectiveHomeControls(prefs.homeControls, d.controls)
-        }
-        ModularHomeControlRow(
-            controlIds = pinnedHomeControls,
-            d = d,
-            now = now,
-            onLock = onLock,
-            onUnlock = onUnlock,
-            onToggleClimate = onToggleClimate,
-            onLights = onLights,
-            onHorn = onHorn,
-            onToggleCharge = onToggleCharge,
-            onLongPressCustomize = onCustomizeHomeControls
-        )
+        HomeControlGrid(d, now, prefs.homeControls, onHomeAction, onCustomizeHomeControls, homeRowSaved, onFlashShown)
 
         // Upfront Compact Temperature Strip (- 78° + · inline +10m · feature icons ›)
         if (d.controls.climate) {
@@ -2602,6 +2626,7 @@ private fun VehicleHealthScreen(
     d: Dashboard,
     now: Instant,
     liveLocation: State<LiveLocationState>,
+    showLocation: Boolean,
     onBack: () -> Unit,
     onSync: () -> Unit,
     onLights: () -> Unit,
@@ -2616,10 +2641,13 @@ private fun VehicleHealthScreen(
     val r = d.report
     val cautions = remember(r, units) { buildHealthCautions(r, units) }
 
+    // Location is the last card. Keep its initial position separate from normal Health visits.
+    val scroll = if (showLocation) remember { androidx.compose.foundation.ScrollState(Int.MAX_VALUE) }
+        else rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         ScreenHeader(
@@ -3717,7 +3745,7 @@ private fun SettingsScreen(
     ) {
         ScreenHeader(title = "Settings", onBack = onBack)
 
-        // Appearance + Home Controls + Notifications & Guards
+        // Appearance + Home Row + Notifications & Guards
         Column(
             Modifier
                 .fillMaxWidth()
@@ -3759,7 +3787,7 @@ private fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Home Controls", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Home Row", color = Platinum, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
                         homeControlsSummary(prefs.homeControls, d.controls),
                         color = Titanium,

@@ -1421,10 +1421,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun locateAndOpenMaps(d: Dashboard, deadline: Long) {
+    private fun locateAndOpenMaps(d: Dashboard, deadline: Long, directions: Boolean) {
         if (currentDashboard() !== d || d.locating || !d.controls.location) return
+        if (subScreen != SubScreen.HEALTH || !screenVisible || SystemClock.elapsedRealtime() >= deadline) return
         val existing = d.locatedCoord ?: d.report.lat?.let { lat -> d.report.lon?.let { lat to it } }
         if (existing != null) {
+            if (directions) {
+                if (!openVehicleDirections(this, existing.first, existing.second, d.car.name))
+                    page = Page.Result(d.copy(notice = "No maps app installed."))
+                return
+            }
             if (!d.locationVisible) {
                 page = Page.Result(d.copy(locationUntilMs = SystemClock.elapsedRealtime() + 60_000L, notice = "Compass unlocked. Tap again for Maps."))
                 requestLocationPermissionIfNeeded()
@@ -1460,6 +1466,12 @@ class MainActivity : ComponentActivity() {
                         val current = currentDashboard() ?: d
                         if (subScreen != SubScreen.HEALTH || !screenVisible || SystemClock.elapsedRealtime() >= deadline) {
                             setDashboard(id, current.copy(busy = null, locating = false))
+                            return@launch
+                        }
+                        if (directions) {
+                            val opened = openVehicleDirections(this@MainActivity, lat, lon, current.car.name)
+                            setDashboard(id, current.copy(busy = null, locating = false,
+                                notice = if (opened) null else "No maps app installed."))
                             return@launch
                         }
                         setDashboard(id, current.copy(busy = null, locating = false, locatedCoord = lat to lon,
@@ -2264,7 +2276,7 @@ class MainActivity : ComponentActivity() {
                     onExtendClimate = ::extendClimate,
                     onSetChargeLimits = { dashboard, ac, dc -> setChargeLimits(dashboard, ac, dc) },
                     onToggleTripBoost = ::toggleTripBoost,
-                    onLocateAndOpenMaps = { d -> authorize(d, "Vehicle location") { locateAndOpenMaps(d, it) } },
+                    onLocateAndOpenMaps = { d, directions -> authorize(d, "Vehicle location") { locateAndOpenMaps(d, it, directions) } },
                     onSvmReadCached = { d -> authorize(d, "Surround View") { readSvmCached(d, it) } },
                     onSvmTriggerCapture = { d -> authorize(d, "Capture Surround View") { captureSvmSnapshot(d, it) } },
                     onCancelWork = ::cancelActiveWork,

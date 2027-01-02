@@ -192,7 +192,7 @@ internal fun VehiclePreview(profile: GarageAppearance, exit: () -> Unit) {
                         onRefresh = { _, _ -> unavailable() }, onConfirmCommand = { _, _ -> unavailable() },
                         onRunPreset = { _, _ -> unavailable() }, onExtendClimate = { unavailable() },
                         onSetChargeLimits = { _, _, _ -> unavailable() }, onToggleTripBoost = { unavailable() },
-                        onLocateAndOpenMaps = { unavailable() }, onSvmReadCached = { unavailable() },
+                        onLocateAndOpenMaps = { _, _ -> unavailable() }, onSvmReadCached = { unavailable() },
                         onSvmTriggerCapture = { unavailable() }, onCancelWork = {}, onClearVault = ::unavailable
                     )
                 }
